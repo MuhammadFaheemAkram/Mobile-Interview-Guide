@@ -16,8 +16,8 @@ import { pageText } from '../site';
 
 const paths = pathData as CareerPath[];
 
-const textLink = 'font-bold text-brand-700 underline decoration-2 underline-offset-4 dark:text-brand-300';
-const h2 = 'text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white';
+const textLink = 'text-link';
+const h2 = 'text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100';
 
 export function PathsIndexPage() {
   usePageMeta('/paths', pageText.paths.title, pageText.paths.description);
@@ -26,9 +26,9 @@ export function PathsIndexPage() {
   const groups = [...new Set(summaries.map((path) => path.group))];
 
   return (
-    <div className="guide-surface mx-auto max-w-4xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
-      <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">Career paths</h1>
-      <p className="mt-3 max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+    <div className="mx-auto max-w-4xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+      <h1 className="text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.625rem]">Career paths</h1>
+      <p className="mt-3 max-w-2xl lede">
         A path is for the next months, not for the next interview. It puts topics of this guide in a good order, says why each stage is there, and ends with something you built.
       </p>
       {own && (
@@ -54,7 +54,7 @@ export function PathsIndexPage() {
       <h2 className={`${h2} mt-14`}>Or pick a ready-made one</h2>
       {groups.map((group) => (
         <section key={group} className="mt-7">
-          <h3 className="home-group-label">{group}</h3>
+          <h3 className="label !text-base">{group}</h3>
           <div className="mt-3 grid gap-4 md:grid-cols-2">
             {summaries
               .filter((path) => path.group === group)
@@ -82,7 +82,7 @@ function PathCard({ path }: { path: PathSummary }) {
         {path.title} <ChevronRight className="shrink-0" />
       </span>
       <span className="coach-card__copy">{path.summary}</span>
-      <span className="coach-card__copy mt-auto pt-2 font-bold">
+      <span className="coach-card__copy mt-auto pt-2 font-semibold">
         {plural(path.stages, 'stage')} · {plural(path.topics, 'topic')} · about {duration(path.minutes)}
       </span>
     </Link>
@@ -115,20 +115,20 @@ export function PathPage({ slug }: { slug: string }) {
   const compared = COMPARED.some(([id]) => id === slug) && choice.from !== slug && backgroundOf(choice.from)?.group === 'mobile';
 
   return (
-    <div className="guide-surface mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
-      <nav className="mb-3 text-sm font-semibold text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
+    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+      <nav className="mb-3 text-[0.9375rem] text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
         <Link to="/paths" className="inline-flex min-h-8 items-center hover:underline">
           Career paths
         </Link>
       </nav>
-      <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-4xl">{path.title}</h1>
-      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">{path.summary}</p>
+      <h1 className="text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.625rem]">{path.title}</h1>
+      <p className="mt-3 lede">{path.summary}</p>
 
       {active ? (
         <>
           <div className="mt-6">
             <ProgressBar value={view.done} max={view.total} label="Path progress" />
-            <p className="mt-2 text-sm font-semibold text-slate-600 dark:text-slate-400">
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
               {view.done} of {view.total} steps done
               {view.minutesLeft > 0 && ` · about ${duration(view.minutesLeft)} of reading left`}
             </p>
@@ -152,7 +152,7 @@ export function PathPage({ slug }: { slug: string }) {
             </p>
           )}
           <details className="group mt-4">
-            <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 font-bold text-brand-700 dark:text-brand-300 [&::-webkit-details-marker]:hidden">
+            <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 font-semibold text-brand-700 dark:text-brand-300 [&::-webkit-details-marker]:hidden">
               <ChevronDown width={18} height={18} className="-rotate-90 transition-transform group-open:rotate-0" /> Change my answers
             </summary>
             <div className="card mt-2 p-5 sm:p-6">
@@ -219,7 +219,7 @@ export function PathPage({ slug }: { slug: string }) {
       </section>
 
       <section className="mt-12 rounded-2xl bg-slate-100 p-5 dark:bg-slate-900 sm:p-6">
-        <h2 className="font-extrabold text-slate-900 dark:text-white">What this guide doesn't cover</h2>
+        <h2 className="font-semibold text-slate-900 dark:text-slate-100">What this guide doesn't cover</h2>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 leading-relaxed text-slate-700 dark:text-slate-300">
           {path.gaps.map((line) => (
             <li key={line}>{line}</li>
@@ -231,7 +231,7 @@ export function PathPage({ slug }: { slug: string }) {
         <h2 className={h2}>And then</h2>
         <ul className="mt-3">
           <li>
-            <Link to={`/plan?track=${summary.tracks[0]}`} className="inline-flex min-h-11 items-center gap-1 font-bold text-brand-700 hover:underline dark:text-brand-300">
+            <Link to={`/plan?track=${summary.tracks[0]}`} className="inline-flex min-h-11 items-center gap-1 font-semibold text-brand-700 hover:underline dark:text-brand-300">
               An interview is booked: make a plan for the days left <ChevronRight width={16} height={16} className="shrink-0" />
             </Link>
           </li>
@@ -239,7 +239,7 @@ export function PathPage({ slug }: { slug: string }) {
             .flatMap((id) => summaries.find((item) => item.slug === id) ?? [])
             .map((item) => (
               <li key={item.slug}>
-                <Link to={`/paths/${item.slug}`} className="inline-flex min-h-11 items-center gap-1 font-bold text-brand-700 hover:underline dark:text-brand-300">
+                <Link to={`/paths/${item.slug}`} className="inline-flex min-h-11 items-center gap-1 font-semibold text-brand-700 hover:underline dark:text-brand-300">
                   {item.title} <ChevronRight width={16} height={16} className="shrink-0" />
                 </Link>
               </li>
@@ -272,7 +272,7 @@ export function PathPage({ slug }: { slug: string }) {
 }
 
 function Answers({ path, choice, onChange }: { path: CareerPath; choice: PathChoice; onChange: (next: Partial<PathChoice>) => void }) {
-  const label = 'mb-2 text-sm font-extrabold text-slate-900 dark:text-white';
+  const label = 'mb-2 text-sm font-semibold text-slate-900 dark:text-slate-100';
   return (
     <div className="space-y-5">
       {path.from.length > 1 && (
@@ -315,10 +315,10 @@ function TopicRow({ item: { platform, topic }, done }: { item: TopicRef; done: b
       <Tick on={done} label={topic.title} onClick={() => setDone(topic.id, !done)} />
       <Link to={`/${topic.id}`} className="group flex min-w-0 flex-1 items-center gap-3 py-3 pr-4">
         <span className="min-w-0 flex-1">
-          <span className={`block font-bold leading-snug group-hover:text-brand-700 dark:group-hover:text-brand-300 ${done ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>{topic.title}</span>
+          <span className={`block font-semibold leading-snug group-hover:text-brand-700 dark:group-hover:text-brand-300 ${done ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-slate-100'}`}>{topic.title}</span>
           <span className="mt-0.5 block text-sm text-slate-600 dark:text-slate-400">{platform.name}</span>
         </span>
-        <span className="shrink-0 text-sm font-semibold tabular-nums text-slate-500 dark:text-slate-400">{duration(topic.minutes)}</span>
+        <span className="shrink-0 text-sm tabular-nums text-slate-500 dark:text-slate-400">{duration(topic.minutes)}</span>
       </Link>
     </li>
   );
@@ -346,15 +346,15 @@ function Stage({
       <details className="card group overflow-hidden" open={open}>
         <summary className="flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-3.5 sm:px-5 [&::-webkit-details-marker]:hidden">
           <span
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-extrabold tabular-nums ${
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums ${
               complete && !known ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
             }`}
           >
             {complete && !known ? <CheckIcon width={18} height={18} strokeWidth={3} aria-label="Finished" /> : number}
           </span>
           <span className="min-w-0 flex-1">
-            <span className={`block text-lg font-extrabold leading-snug tracking-tight ${known ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-white'}`}>{stage.title}</span>
-            <span className="mt-0.5 block text-sm font-semibold text-slate-500 dark:text-slate-400">
+            <span className={`block text-lg font-semibold leading-snug tracking-tight ${known ? 'text-slate-500 dark:text-slate-400' : 'text-slate-900 dark:text-slate-100'}`}>{stage.title}</span>
+            <span className="mt-0.5 block text-sm text-slate-500 dark:text-slate-400">
               {known ? 'Left out, you know this' : `${item.done > 0 ? `${item.done} of ${item.total} done` : plural(topics.length, 'topic')} · ${duration(item.minutes)}`}
             </span>
           </span>
@@ -364,7 +364,7 @@ function Stage({
           <p className="leading-relaxed text-slate-700 dark:text-slate-300">{stage.why}</p>
           {note && (
             <p className="mt-3 rounded-xl bg-sky-50 px-4 py-3 leading-relaxed text-slate-700 dark:bg-sky-950/40 dark:text-slate-300">
-              <strong className="text-slate-900 dark:text-white">{from === 'new' ? 'If you are new:' : from === 'backend' ? 'From backend or web:' : `From ${backgroundOf(from)!.name}:`}</strong> {note}
+              <strong className="text-slate-900 dark:text-slate-100">{from === 'new' ? 'If you are new:' : from === 'backend' ? 'From backend or web:' : `From ${backgroundOf(from)!.name}:`}</strong> {note}
             </p>
           )}
         </div>
@@ -377,17 +377,17 @@ function Stage({
           <div className="flex items-stretch border-t border-slate-200 bg-amber-50/70 dark:border-slate-800 dark:bg-amber-950/20">
             <Tick on={built} label={`Project: ${stage.title}`} onClick={() => setBuild(stage.id, !built)} />
             <p className="min-w-0 flex-1 py-3.5 pr-4 leading-relaxed text-slate-700 dark:text-slate-300">
-              <strong className="text-slate-900 dark:text-white">Build it:</strong> {stage.build}
+              <strong className="text-slate-900 dark:text-slate-100">Build it:</strong> {stage.build}
             </p>
           </div>
         )}
         <div className="border-t border-slate-200 px-4 py-4 dark:border-slate-800 sm:px-5">
           <p className="leading-relaxed text-slate-700 dark:text-slate-300">
-            <strong className="text-slate-900 dark:text-white">Move on when:</strong> {stage.ready}
+            <strong className="text-slate-900 dark:text-slate-100">Move on when:</strong> {stage.ready}
           </p>
           {more.length > 0 && (
             <details className="group/more mt-2">
-              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-bold text-brand-700 dark:text-brand-300 [&::-webkit-details-marker]:hidden">
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-brand-700 dark:text-brand-300 [&::-webkit-details-marker]:hidden">
                 <ChevronDown width={16} height={16} className="-rotate-90 transition-transform group-open/more:rotate-0" /> {plural(more.length, 'topic')} to go deeper
               </summary>
               <ul className="space-y-1 border-l-2 border-slate-200 pl-4 dark:border-slate-700">

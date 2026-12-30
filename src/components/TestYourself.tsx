@@ -15,7 +15,7 @@ export function TestYourself({ refInfo: { platform, topic } }: { refInfo: TopicR
   return (
     <section className="card no-print mt-8 p-5 sm:p-6" aria-labelledby="test-yourself">
       <div className="flex items-center justify-between gap-4">
-        <h2 id="test-yourself" className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+        <h2 id="test-yourself" className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
           Test yourself
         </h2>
         <Stars count={score.stars} size={24} />

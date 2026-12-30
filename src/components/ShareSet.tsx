@@ -39,14 +39,14 @@ export function ShareSet({ platform, ids }: { platform: Platform; ids: string[] 
         </span>
       </div>
       {copied === 'by-hand' && (
-        <label className="mt-3 block text-sm font-semibold text-slate-600 dark:text-slate-400">
+        <label className="mt-3 block text-sm text-slate-600 dark:text-slate-400">
           Copy this link:
           <input
             ref={field}
             readOnly
             value={url}
             onFocus={(event) => event.currentTarget.select()}
-            className="mt-1 block min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            className="mt-1 block min-h-12 w-full rounded-xl border border-slate-300 bg-panel px-3 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
           />
         </label>
       )}

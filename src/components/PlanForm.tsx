@@ -29,7 +29,7 @@ export function PlanForm({ initial = {}, fixedTrack = false, submitLabel, onSubm
   const platform = findPlatform(track);
   const withDesign = platform !== undefined && designFor(platform) !== undefined;
   const ready = track !== undefined && days !== undefined;
-  const legend = 'mb-2.5 text-base font-extrabold text-slate-900 dark:text-white';
+  const legend = 'mb-2.5 text-base font-semibold text-slate-900 dark:text-slate-100';
 
   return (
     <form
@@ -89,7 +89,7 @@ export function PlanForm({ initial = {}, fixedTrack = false, submitLabel, onSubm
                 const day = parseIsoDay(event.target.value);
                 if (day !== null && day > today()) setDays(Math.min(180, day - today()));
               }}
-              className="mt-1 min-h-11 rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              className="mt-1 min-h-11 rounded-xl border border-slate-300 bg-panel px-3 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             />
           </div>
         )}

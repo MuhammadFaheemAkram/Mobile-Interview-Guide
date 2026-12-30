@@ -2,20 +2,20 @@ import type { CSSProperties } from 'react';
 import type { Platform } from '../content/types';
 
 const BADGE_TEXT: Record<string, string> = {
-  ios: 'i',
-  android: 'A',
-  flutter: 'F',
-  'react-native': 'R',
-  'system-design': '◇',
+  ios: 'iOS',
+  android: 'An',
+  flutter: 'Fl',
+  'react-native': 'RN',
+  'system-design': 'SD',
   python: 'Py',
-  devops: '∞',
-  'app-security': '•••',
-  'cyber-security': '◉',
+  devops: 'DO',
+  'app-security': 'AS',
+  'cyber-security': 'CS',
   'sql-and-data': 'SQL',
   'ai-engineering': 'AI',
 };
 
-export function TrackBadge({ platform, size = 'md' }: { platform: Platform; size?: 'md' | 'lg' }) {
+export function TrackBadge({ platform, size = 'md' }: { platform: Platform; size?: 'sm' | 'md' | 'lg' }) {
   return (
     <span
       className={`track-badge track-badge--${size}`}

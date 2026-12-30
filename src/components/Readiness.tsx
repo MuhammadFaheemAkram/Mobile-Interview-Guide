@@ -13,14 +13,8 @@ export function ReadinessRing({ score, size = 104 }: { score: number; size?: num
   return (
     <span className="readiness-ring" style={{ width: size, height: size }} role="img" aria-label={`Readiness ${score} of 100`}>
       <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden="true">
-        <defs>
-          <linearGradient id="readiness-fill" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="var(--color-brand-500)" />
-            <stop offset="1" stopColor="oklch(0.62 0.19 302)" />
-          </linearGradient>
-        </defs>
         <circle cx="50" cy="50" r="42" className="readiness-ring__track" />
-        {score > 0 && <circle cx="50" cy="50" r="42" className="readiness-ring__value" stroke="url(#readiness-fill)" strokeDasharray={length} strokeDashoffset={length * (1 - score / 100)} />}
+        {score > 0 && <circle cx="50" cy="50" r="42" className="readiness-ring__value"  strokeDasharray={length} strokeDashoffset={length * (1 - score / 100)} />}
       </svg>
       <span className="readiness-ring__number" aria-hidden="true">
         {score}
@@ -33,7 +27,7 @@ function Part({ name, value, of, text }: { name: string; value: number; of: numb
   return (
     <div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <dt className="font-bold text-slate-900 dark:text-white">{name}</dt>
+        <dt className="font-semibold text-slate-900 dark:text-slate-100">{name}</dt>
         <dd className="text-sm tabular-nums text-slate-600 dark:text-slate-400">{text}</dd>
       </div>
       <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800" aria-hidden="true">
@@ -52,11 +46,11 @@ export function ReadinessPanel({ platform, className = '' }: { platform: Platfor
       <div className="flex items-center gap-5">
         <ReadinessRing score={score} />
         <div className="min-w-0">
-          <h2 id="readiness" className="text-xl font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white">
+          <h2 id="readiness" className="text-xl font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100">
             {platform.name} readiness
           </h2>
           <p className="mt-1 leading-snug text-slate-600 dark:text-slate-300">{readinessWords(result)}</p>
-          <p className="mt-1 text-sm font-semibold text-slate-600 dark:text-slate-400">
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
             {stars} of {plural(starsOf, 'star')}
           </p>
         </div>
@@ -66,7 +60,7 @@ export function ReadinessPanel({ platform, className = '' }: { platform: Platfor
         <Part name="Said out loud" value={spoken.sum} of={spoken.of} text={`${spoken.answered} of ${spoken.of} answered`} />
       </dl>
       <details className="mt-4">
-        <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-bold text-brand-700 dark:text-brand-300">How this is counted</summary>
+        <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold text-brand-700 dark:text-brand-300">How this is counted</summary>
         <div className="space-y-2 pb-1 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
           {quick.of > 0 && (
             <p>

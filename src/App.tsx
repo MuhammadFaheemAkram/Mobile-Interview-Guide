@@ -4,6 +4,7 @@ import { useRoute } from './lib/router';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { SearchDialog } from './components/SearchDialog';
+import { Footer } from './components/Footer';
 import { CloseIcon } from './components/Icons';
 import { HomePage } from './pages/HomePage';
 import { PlatformPage } from './pages/PlatformPage';
@@ -59,11 +60,12 @@ export default function App() {
   if (notFound) page = <NotFound />;
 
   // The drill and the timed round are quiet pages with one thing to do.
-  const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound && !['drill', 'shared', 'round'].includes(sectionSlug ?? ''));
+  const focused = Boolean(platform && ['drill', 'shared', 'round'].includes(sectionSlug ?? ''));
+  const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound && !focused);
 
   return (
     <div className="min-h-screen overflow-x-clip">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:font-bold">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-panel focus:px-3 focus:py-2 focus:font-semibold dark:focus:bg-panel-dark">
         Skip to content
       </a>
       <Header platformId={platform?.id} onMenu={hasSidebar ? () => setDrawer(true) : undefined} onSearch={() => setSearch(true)} />
@@ -74,14 +76,17 @@ export default function App() {
             <Sidebar platform={platform} activeSection={sectionSlug} activeTopic={topic?.topic.id} />
           </aside>
         )}
-        <main id="main" className="relative min-w-0 flex-1">
-          <Suspense fallback={<div className="min-h-[70vh]" />}>{page}</Suspense>
-        </main>
+        <div className="min-w-0 flex-1">
+          <main id="main" className="relative min-h-[calc(100dvh-var(--header-h)-8rem)]">
+            <Suspense fallback={<div className="min-h-[70vh]" />}>{page}</Suspense>
+          </main>
+          {!focused && <Footer />}
+        </div>
       </div>
 
       {hasSidebar && platform && drawer && (
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
-          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={() => setDrawer(false)} />
+          <div className="absolute inset-0 bg-slate-950/50" onClick={() => setDrawer(false)} />
           <div className="absolute inset-y-0 left-0 flex w-[86%] max-w-sm flex-col bg-paper shadow-2xl dark:bg-paper-dark">
             <button type="button" className="icon-button absolute right-2 top-3 z-10" aria-label="Close navigation" onClick={() => setDrawer(false)}>
               <CloseIcon />

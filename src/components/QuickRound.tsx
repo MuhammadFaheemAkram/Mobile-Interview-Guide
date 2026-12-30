@@ -14,7 +14,7 @@ import { ReadinessRing } from './Readiness';
 import { Stars } from './Stars';
 import { InlineCode, primaryButton, quietButton, secondaryButton } from './ui';
 
-const heading = 'font-extrabold tracking-tight text-slate-900 dark:text-white';
+const heading = 'font-semibold tracking-tight text-slate-900 dark:text-slate-100';
 const muted = 'text-slate-600 dark:text-slate-400';
 const LETTERS = ['A', 'B', 'C', 'D'];
 
@@ -89,7 +89,7 @@ function QuestionView({ question, pick, onPick, line, onLine }: { question: Quic
       {pick && ref && (
         <Link
           to={question.kind === 'choice' ? `/${question.topic}#q${question.number}` : `/${question.topic}`}
-          className="mt-5 inline-flex min-h-11 items-center gap-1 font-bold text-brand-700 hover:underline dark:text-brand-300"
+          className="mt-5 inline-flex min-h-11 items-center gap-1 font-semibold text-brand-700 hover:underline dark:text-brand-300"
         >
           {question.kind === 'choice' ? 'Read the full answer' : `Read about it in ${ref.topic.title}`} <ChevronRight width={16} height={16} className="shrink-0" />
         </Link>
@@ -127,7 +127,7 @@ function OptionCard({ option, letter, output, state, picked, onPick }: { option:
         {(state === 'right' || state === 'picked') && (
           <span className="quiz-option__tag">{state === 'right' ? (picked ? 'Your answer, and it is right' : 'The right answer') : 'Your answer'}</span>
         )}
-        <span className="block font-bold">{text}</span>
+        <span className="block font-semibold">{text}</span>
         <span className="quiz-option__why">
           <InlineCode text={option.why} />
         </span>
@@ -153,7 +153,7 @@ function BugAnswer({ question, line }: { question: Extract<QuickQuestion, { kind
           <CheckIcon width={16} height={16} strokeWidth={3.5} />
         </span>
         <div className="min-w-0 flex-1 self-center">
-          <span className="block font-bold">
+          <span className="block font-semibold">
             {question.bug.length > 1 ? `The bug is in lines ${question.bug.slice(0, -1).join(', ')} and ${question.bug.at(-1)}` : `The bug is in line ${question.bug[0]}`}
           </span>
           <span className="quiz-option__why">
@@ -162,17 +162,17 @@ function BugAnswer({ question, line }: { question: Extract<QuickQuestion, { kind
         </div>
       </div>
       <div>
-        <h2 className={`text-sm font-bold ${muted}`}>Repaired</h2>
+        <h2 className={`font-sans text-sm font-semibold ${muted}`}>Repaired</h2>
         <div className="code-fix">
           <CodeLines code={dedent(question.fix)} language={question.language} />
         </div>
       </div>
       <div>
-        <h2 className={`text-sm font-bold ${muted}`}>These lines are fine</h2>
+        <h2 className={`font-sans text-sm font-semibold ${muted}`}>These lines are fine</h2>
         <ul className="mt-2 space-y-2.5">
           {fine.map((item) => (
             <li key={item.line} className="flex gap-3 leading-relaxed text-slate-700 dark:text-slate-300">
-              <span className="w-14 shrink-0 font-bold tabular-nums text-slate-900 dark:text-white">Line {item.line}</span>
+              <span className="w-14 shrink-0 font-semibold tabular-nums text-slate-900 dark:text-slate-100">Line {item.line}</span>
               <span>
                 <InlineCode text={item.why} />
               </span>
@@ -301,7 +301,7 @@ export function QuickRound({ platform, set }: { platform: Platform; set: QuickSe
         <h1 className={`text-2xl ${heading}`}>{text}</h1>
         {(failed || queue) && (
           <>
-            <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+            <p className="mt-3 lede">
               {failed ? 'If you are offline, open the drill once with a connection. The quiz then works without one.' : 'Start with the questions an interviewer is most likely to ask.'}
             </p>
             {failed ? (
@@ -331,7 +331,7 @@ export function QuickRound({ platform, set }: { platform: Platform; set: QuickSe
     <div className="mx-auto flex min-h-[calc(100dvh-var(--header-h))] max-w-3xl flex-col px-4 pt-5 sm:px-8 sm:pt-8">
       <div className="flex items-center gap-4">
         <RoundBar results={first} size={size} position={position} />
-        <Link to={`/${platform.id}/drill`} className="-my-2 inline-flex min-h-11 items-center text-sm font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
+        <Link to={`/${platform.id}/drill`} className="-my-2 inline-flex min-h-11 items-center text-sm font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100">
           Stop
         </Link>
       </div>
@@ -393,18 +393,18 @@ function QuickSummary({ platform, set, answers, before, onAgain }: { platform: P
 
   return (
     <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-14">
-      <p className={`text-sm font-bold ${muted}`}>{single ? single.topic.title : `${platform.name} quick quiz`}</p>
+      <p className={`text-sm font-semibold ${muted}`}>{single ? single.topic.title : `${platform.name} quick quiz`}</p>
       <h1 ref={title} tabIndex={-1} className={`mt-2 text-4xl !outline-none !ring-0 ${heading}`}>
         {right} of {first.length} right
       </h1>
-      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+      <p className="mt-3 lede">
         {missed.length === 0 ? 'All of them at the first try. Now say them out loud: an interview offers no options.' : `${plural(missed.length, 'question comes', 'questions come')} back tomorrow. Read the reasons again below.`}
       </p>
 
       <div className="card mt-6 flex items-center gap-5 p-5">
         <ReadinessRing score={score} size={88} />
         <div className="min-w-0">
-          <p className="font-extrabold text-slate-900 dark:text-white">{platform.name} readiness</p>
+          <p className="font-semibold text-slate-900 dark:text-slate-100">{platform.name} readiness</p>
           <p className={`mt-0.5 leading-snug ${muted}`}>{gain > 0 ? `Up ${gain} from ${before!.score}` : gain < 0 ? `Down ${-gain} from ${before!.score}` : score > 0 ? 'About the same as before' : 'It moves with your first right answers'}</p>
         </div>
       </div>
@@ -415,7 +415,7 @@ function QuickSummary({ platform, set, answers, before, onAgain }: { platform: P
           <ul className="card mt-3 divide-y divide-slate-100 dark:divide-slate-800">
             {earned.map((item) => (
               <li key={item.id} className="flex items-center gap-4 px-5 py-3.5">
-                <span className="min-w-0 flex-1 font-bold leading-snug text-slate-900 dark:text-white">{item.title}</span>
+                <span className="min-w-0 flex-1 font-semibold leading-snug text-slate-900 dark:text-slate-100">{item.title}</span>
                 <Stars count={item.stars} fresh={item.fresh} size={22} className="shrink-0" />
               </li>
             ))}
@@ -432,7 +432,7 @@ function QuickSummary({ platform, set, answers, before, onAgain }: { platform: P
               return (
                 <li key={question.id}>
                   <Link to={question.kind === 'choice' ? `/${question.topic}#q${question.number}` : `/${question.topic}`} className="group block px-5 py-4">
-                    <span className="block font-bold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">
+                    <span className="block font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">
                       <InlineCode text={question.ask} />
                     </span>
                     <span className="mt-1.5 block leading-relaxed text-slate-700 dark:text-slate-300">

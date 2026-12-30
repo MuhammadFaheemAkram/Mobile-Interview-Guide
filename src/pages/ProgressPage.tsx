@@ -59,25 +59,25 @@ export function ProgressPage() {
   };
 
   return (
-    <div className="guide-surface mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
-      <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">Your progress</h1>
-      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+    <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+      <h1 className="text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.625rem]">Your progress</h1>
+      <p className="mt-3 lede">
         There is no account. Your progress stays in this browser, so a new phone or a cleared browser starts empty. Save a copy now and then, and restore it anywhere.
       </p>
-      <p className="mt-6 font-bold text-slate-900 dark:text-white">
+      <p className="mt-6 font-semibold text-slate-900 dark:text-slate-100">
         {empty ? 'Nothing to save on this device yet.' : `On this device: ${describe({ done, drill, quiz, plan, rounds, path, builds })}.`}
       </p>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <section className="card flex flex-col p-5">
-          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Save a copy</h2>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Save a copy</h2>
           <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Downloads one small file with your finished topics, quiz and drill answers, design rounds, plan, career path and reading settings.</p>
           <button type="button" className={`${primaryButton} mt-auto`} disabled={empty} onClick={save}>
             Save progress
           </button>
         </section>
         <section className="card flex flex-col p-5">
-          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Restore a copy</h2>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Restore a copy</h2>
           <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Adds a saved file to what is here. Finished topics and answers from both are kept. There is one plan and one career path at a time, so the newer one stays.</p>
           <input ref={input} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(event) => {
             void choose(event.target.files?.[0]);
@@ -93,7 +93,7 @@ export function ProgressPage() {
       <div aria-live="polite">
         {found && (
           <div className="card mt-4 border-brand-400 p-5 dark:border-brand-500">
-            <p className="font-bold text-slate-900 dark:text-white">
+            <p className="font-semibold text-slate-900 dark:text-slate-100">
               {found.savedAt && !Number.isNaN(Date.parse(found.savedAt)) ? `Saved on ${dayLabel(dayOf(Date.parse(found.savedAt)))}: ` : 'This file holds '}
               {describe(found)}.
             </p>

@@ -24,15 +24,15 @@ export function MyPathPanel() {
   const { current, next } = view ?? {};
   return (
     <section className="card my-path" aria-labelledby="my-path">
-      <p className="section-eyebrow">Your career path</p>
-      <h2 id="my-path" className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+      <p className="label">Your career path</p>
+      <h2 id="my-path" className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
         <Link to={to} className="hover:text-brand-700 dark:hover:text-brand-300">
           {path.title}
         </Link>
       </h2>
       <div className="mt-4 max-w-xl">
         <ProgressBar value={view?.done ?? 0} max={view?.total ?? 1} label="Path progress" />
-        <p className="mt-2 text-sm font-semibold text-slate-600 dark:text-slate-400">
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
           {!view
             ? 'Loading your progress…'
             : current
@@ -75,11 +75,11 @@ export function PathNext({ topicId }: { topicId: string }) {
       <p className="min-w-0 flex-1 font-semibold text-slate-700 dark:text-slate-300">
         {next ? (
           <>
-            Next on your path: <span className="font-bold text-slate-900 dark:text-white">{next.topic.title}</span>
+            Next on your path: <span className="font-semibold text-slate-900 dark:text-slate-100">{next.topic.title}</span>
           </>
         ) : (
           <>
-            That was the last open topic of stage {stage.number}, <span className="font-bold text-slate-900 dark:text-white">{stage.stage.title}</span>.
+            That was the last open topic of stage {stage.number}, <span className="font-semibold text-slate-900 dark:text-slate-100">{stage.stage.title}</span>.
             {stage.stage.build ? ' Its project is next.' : later ? ` Stage ${later.number} is next.` : ''}
           </>
         )}

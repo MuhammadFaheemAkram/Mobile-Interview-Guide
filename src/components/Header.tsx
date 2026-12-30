@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
-import { findPath, paths, platformGroups, platforms } from '../content';
-import { Link } from '../lib/router';
+import { useCallback, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { comparisons, findPath, findPlatform, paths } from '../content';
+import { COMPARED } from '../content/compare';
+import { allTracks, barName, hintOf, isMenu, navEntries, type NavEntry } from '../content/nav';
+import type { Platform } from '../content/types';
+import { Link, useRoute } from '../lib/router';
 import { setFontSize, setTheme, useFontSize, useMyPath, usePlan, useTheme, type FontSize } from '../lib/storage';
 import { SITE_NAME } from '../site';
-import { ChecklistIcon, ChevronDown, LogoMark, MenuIcon, MoonIcon, PathIcon, SearchIcon, SunIcon, TextSizeIcon } from './Icons';
+import { ChecklistIcon, ChevronDown, ChevronRight, LogoMark, MenuIcon, MoonIcon, PathIcon, SearchIcon, SunIcon, TextSizeIcon } from './Icons';
+import { TrackBadge } from './TrackBadge';
 
 interface HeaderProps {
   platformId?: string;
@@ -11,224 +15,293 @@ interface HeaderProps {
   onSearch: () => void;
 }
 
-const SIZES: { id: FontSize; label: string }[] = [
-  { id: 'sm', label: 'Small' },
-  { id: 'md', label: 'Medium' },
-  { id: 'lg', label: 'Large' },
-  { id: 'xl', label: 'Extra large' },
+const SIZES: { id: FontSize; label: string; px: number }[] = [
+  { id: 'sm', label: 'Small', px: 14 },
+  { id: 'md', label: 'Medium', px: 17 },
+  { id: 'lg', label: 'Large', px: 20 },
+  { id: 'xl', label: 'Extra large', px: 23 },
 ];
 
-/** A menu that a click outside or Escape closes. */
-function useMenu() {
+/**
+ * A button and the panel it opens. A click outside, Escape, opening a page or tabbing past the end
+ * closes it. The arrow keys move through what is in the panel.
+ */
+function Dropdown({
+  label,
+  name,
+  className,
+  panelClass,
+  wrapperClass = 'relative h-full',
+  children,
+}: {
+  label: ReactNode;
+  /** The button's name for screen readers, when its text isn't enough. */
+  name?: string;
+  className: string;
+  panelClass: string;
+  wrapperClass?: string;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const { path } = useRoute();
+
+  useEffect(() => setOpen(false), [path]);
 
   useEffect(() => {
     if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+    const outside = (event: PointerEvent) => {
+      if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', onKey);
-    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
   }, [open]);
 
-  return { open, setOpen, ref };
-}
+  const items = useCallback(() => Array.from(panel.current?.querySelectorAll<HTMLElement>('a, button') ?? []), []);
 
-/** How many tracks fit in the bar on every screen from tablets up. */
-const ALWAYS_IN_BAR = 5;
-/** The next ones move from the menu to the bar when there is room. Tailwind needs whole class names. */
-const WITH_ROOM = [
-  { bar: 'hidden lg:block', menu: 'lg:hidden', more: 'hidden lg:inline' },
-  { bar: 'hidden xl:block', menu: 'xl:hidden', more: 'hidden xl:inline' },
-];
-const IN_BAR = ALWAYS_IN_BAR + WITH_ROOM.length;
-/** While the open track is one from the menu, its name needs the room of the last ones in the bar. */
-const TIGHT = [WITH_ROOM[1], { bar: 'hidden', menu: '', more: 'hidden' }];
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && open) {
+      event.stopPropagation();
+      setOpen(false);
+      button.current?.focus();
+      return;
+    }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    if (!open) {
+      setOpen(true);
+      requestAnimationFrame(() => items()[0]?.focus());
+      return;
+    }
+    const list = items();
+    const at = list.indexOf(document.activeElement as HTMLElement);
+    list[(at + step + list.length) % list.length]?.focus();
+  };
 
-const placeOf = (id?: string) => platforms.findIndex((platform) => platform.id === id);
-const roomRules = (platformId?: string) => (placeOf(platformId) >= IN_BAR ? TIGHT : WITH_ROOM);
-
-/** The tracks that don't fit in the bar. Shows the name of the open one. */
-function MoreTracks({ platformId }: { platformId?: string }) {
-  const { open, setOpen, ref } = useMenu();
-  if (platforms.length <= ALWAYS_IN_BAR) return null;
-  const roomFor = (id: string) => roomRules(platformId)[placeOf(id) - ALWAYS_IN_BAR];
-  const current = platforms.slice(ALWAYS_IN_BAR).find((platform) => platform.id === platformId);
-  const room = current && roomFor(current.id);
+  // Tabbing out of the panel closes it. A tap on empty space inside moves the focus nowhere, so it stays.
+  const onBlur = (event: FocusEvent) => {
+    if (event.relatedTarget && !wrapper.current?.contains(event.relatedTarget as Node)) setOpen(false);
+  };
 
   return (
-    <div className="relative hidden shrink-0 md:block" ref={ref}>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label={current ? `${current.name}, more tracks` : 'More tracks'}
-        onClick={() => setOpen((value) => !value)}
-        className="guide-track-nav-link flex items-center gap-0.5 whitespace-nowrap rounded-lg px-1 text-[13px] font-semibold tracking-tight transition-colors lg:text-sm lg:tracking-normal xl:px-2"
-      >
-        {current && <span className={`guide-track-nav-link is-active max-w-[10.75rem] truncate rounded-lg px-1.5 py-1.5 xl:max-w-none xl:px-2 ${room?.menu ?? ''}`}>{current.name}</span>}
-        <span className={`py-1.5 ${current ? (room?.more ?? 'hidden') : ''}`}>More</span>
-        <ChevronDown width={16} height={16} className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+    <div className={wrapperClass} ref={wrapper} onKeyDown={onKeyDown} onBlur={onBlur}>
+      <button ref={button} type="button" className={className} aria-expanded={open} aria-controls={open ? id : undefined} aria-label={name} onClick={() => setOpen((value) => !value)}>
+        {label}
       </button>
       {open && (
-        <div className="absolute right-0 top-11 z-50 max-h-[calc(100vh-5rem)] w-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-          {platformGroups.map((group) => {
-            const items = group.platforms.filter((platform) => platforms.indexOf(platform) >= ALWAYS_IN_BAR);
-            if (!items.length) return null;
-            return (
-              <div key={group.name} className={items.length === 1 ? (roomFor(items[0].id)?.menu ?? '') : ''}>
-                <p className="px-2.5 pb-1 pt-2 text-xs font-bold text-slate-500 dark:text-slate-400">{group.name}</p>
-                {items.map((platform) => (
-                  <Link
-                    key={platform.id}
-                    to={`/${platform.id}`}
-                    onClick={() => setOpen(false)}
-                    aria-current={platform.id === platformId ? 'page' : undefined}
-                    className={`flex min-h-10 items-center gap-2.5 rounded-lg px-2.5 text-sm font-semibold ${
-                      platform.id === platformId
-                        ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200'
-                        : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: platform.accent }} aria-hidden="true" />
-                    {platform.name}
-                  </Link>
-                ))}
-              </div>
-            );
-          })}
+        <div
+          ref={panel}
+          id={id}
+          className={`menu-panel menu-panel--drop absolute z-50 ${panelClass}`}
+          onClick={(event) => {
+            // The page a link points to may be the open one, which changes no address.
+            if ((event.target as HTMLElement).closest('a')) setOpen(false);
+          }}
+        >
+          {children}
         </div>
       )}
     </div>
   );
 }
 
-function TextSizeMenu() {
-  const size = useFontSize();
-  const { open, setOpen, ref } = useMenu();
+const chevron = 'shrink-0 transition-transform [[aria-expanded=true]>&]:rotate-180';
 
+function TrackItem({ platform, current }: { platform: Platform; current: boolean }) {
   return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        className="icon-button"
-        aria-label="Text size"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <TextSizeIcon />
-      </button>
-      {open && (
-        <div className="absolute right-0 top-11 z-50 w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-          <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Text size</p>
-          {SIZES.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              onClick={() => {
-                setFontSize(option.id);
-                setOpen(false);
-              }}
-              className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm font-semibold ${
-                size === option.id
-                  ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200'
-                  : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
-              }`}
-            >
-              {option.label}
-              <span
-                className="font-bold"
-                style={{ fontSize: { sm: 12, md: 14, lg: 16, xl: 18 }[option.id] }}
-                aria-hidden="true"
-              >
-                Aa
-              </span>
-            </button>
-          ))}
+    <li>
+      <Link to={`/${platform.id}`} aria-current={current ? 'page' : undefined} className="menu-item">
+        <TrackBadge platform={platform} size="sm" />
+        <span className="min-w-0">
+          <span className="menu-item__name">{platform.name}</span>
+          <span className="menu-item__hint">{hintOf(platform) ?? platform.tagline}</span>
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+const comparesHere = (entry: NavEntry) => comparisons.length > 0 && entry.platforms.some((platform) => COMPARED.some(([id]) => id === platform.id));
+
+function CompareLink() {
+  return (
+    <Link to="/compare" className="flex min-h-11 items-center justify-between gap-2 rounded-xl px-2.5 text-[0.9375rem] font-semibold text-brand-700 transition-colors hover:bg-slate-100 dark:text-brand-300 dark:hover:bg-slate-800">
+      Compare all four platforms <ChevronRight width={16} height={16} />
+    </Link>
+  );
+}
+
+/** Laptop: every field in the bar. Mobile and Security open to their tracks. */
+function TrackBar({ platformId }: { platformId?: string }) {
+  return (
+    <nav className="hidden h-full items-center xl:flex" aria-label="Tracks">
+      {navEntries.map((entry) => {
+        const active = entry.platforms.some((platform) => platform.id === platformId);
+        if (!isMenu(entry)) {
+          const [platform] = entry.platforms;
+          return (
+            <Link key={platform.id} to={`/${platform.id}`} className={`nav-link ${active ? 'is-active' : ''}`} aria-current={active ? 'true' : undefined}>
+              {barName(platform)}
+            </Link>
+          );
+        }
+        return (
+          <Dropdown
+            key={entry.name}
+            className={`nav-link ${active ? 'is-active' : ''}`}
+            panelClass="left-0 top-[calc(100%-0.25rem)] w-[20rem] p-2"
+            label={
+              <>
+                {entry.name} <ChevronDown width={16} height={16} className={chevron} />
+              </>
+            }
+          >
+            <ul>
+              {entry.platforms.map((platform) => (
+                <TrackItem key={platform.id} platform={platform} current={platform.id === platformId} />
+              ))}
+            </ul>
+            {comparesHere(entry) && (
+              <div className="mt-2 border-t border-slate-200 pt-2 dark:border-slate-800">
+                <CompareLink />
+              </div>
+            )}
+          </Dropdown>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Phone and tablet: one button with the open track's name, and every track under its group. */
+function TrackPicker({ platformId }: { platformId?: string }) {
+  const current = findPlatform(platformId);
+  return (
+    <Dropdown
+      wrapperClass="flex h-full min-w-0 items-center sm:relative xl:hidden"
+      className="nav-link min-w-0 !px-2"
+      name={current ? `${current.name}, choose another track` : undefined}
+      panelClass="inset-x-3 top-[calc(100%+0.25rem)] max-h-[calc(100dvh-var(--header-h)-1rem)] overflow-y-auto overscroll-contain p-2 sm:inset-x-auto sm:left-0 sm:w-[37rem] sm:p-3"
+      label={
+        <>
+          <span className="truncate">{current ? barName(current) : 'Tracks'}</span> <ChevronDown width={16} height={16} className={chevron} />
+        </>
+      }
+    >
+      <div className="gap-x-4 sm:columns-2">
+        {allTracks.map((entry) => (
+          <section key={entry.name} className="mb-3 break-inside-avoid" aria-label={entry.name}>
+            <p className="label px-2.5 pb-1 pt-2">{entry.name}</p>
+            <ul>
+              {entry.platforms.map((platform) => (
+                <TrackItem key={platform.id} platform={platform} current={platform.id === platformId} />
+              ))}
+            </ul>
+            {comparesHere(entry) && <CompareLink />}
+          </section>
+        ))}
+      </div>
+      {paths.length > 0 && (
+        <div className="border-t border-slate-200 pt-2 dark:border-slate-800">
+          <Link to="/paths" className="flex min-h-11 items-center gap-2.5 rounded-xl px-2.5 text-[0.9375rem] font-semibold text-brand-700 transition-colors hover:bg-slate-100 dark:text-brand-300 dark:hover:bg-slate-800">
+            <PathIcon width={18} height={18} /> Career paths
+          </Link>
         </div>
       )}
-    </div>
+    </Dropdown>
+  );
+}
+
+/** Text size and light or dark, together: both are about how a page reads. */
+function ReadingMenu() {
+  const size = useFontSize();
+  const theme = useTheme();
+  const option = 'flex min-h-11 items-center justify-center gap-2 rounded-lg text-[0.9375rem] font-semibold transition-colors';
+  const state = (on: boolean) =>
+    on ? 'bg-panel text-slate-900 ring-1 ring-slate-300 dark:bg-slate-950 dark:text-slate-100 dark:ring-slate-600' : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100';
+  const track = 'mt-2 grid gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800';
+
+  return (
+    <Dropdown wrapperClass="relative" className="icon-button" name="Text size and colours" panelClass="right-0 top-[calc(100%+0.5rem)] w-[17rem] p-4" label={<TextSizeIcon />}>
+      <p className="label" id="reading-size">
+        Text size
+      </p>
+      <div className={`${track} grid-cols-4`} role="group" aria-labelledby="reading-size">
+        {SIZES.map(({ id, label, px }) => (
+          <button key={id} type="button" aria-pressed={size === id} aria-label={label} title={label} onClick={() => setFontSize(id)} className={`${option} ${state(size === id)} font-serif`} style={{ fontSize: px }}>
+            Aa
+          </button>
+        ))}
+      </div>
+      <p className="label mt-4" id="reading-theme">
+        Page
+      </p>
+      <div className={`${track} grid-cols-2`} role="group" aria-labelledby="reading-theme">
+        {(
+          [
+            ['light', 'Light', <SunIcon key="light" width={18} height={18} />],
+            ['dark', 'Dark', <MoonIcon key="dark" width={18} height={18} />],
+          ] as const
+        ).map(([id, label, icon]) => (
+          <button key={id} type="button" aria-pressed={theme === id} onClick={() => setTheme(id)} className={`${option} ${state(theme === id)}`}>
+            {icon} {label}
+          </button>
+        ))}
+      </div>
+    </Dropdown>
   );
 }
 
 export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
-  const theme = useTheme();
   const plan = usePlan();
   const path = findPath(useMyPath()?.slug);
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
   return (
-    <header className="guide-header sticky top-0 z-40 h-[var(--header-h)] border-b border-slate-200/80 backdrop-blur-md dark:border-slate-800/80">
-      <div className="mx-auto flex h-full max-w-[90rem] items-center gap-2 px-3 sm:px-5">
+    <header className="site-header">
+      <div className="mx-auto flex h-full max-w-[90rem] items-center gap-1 px-2 sm:gap-2 sm:px-6">
         {onMenu && (
-          <button type="button" className="icon-button lg:hidden" aria-label="Open navigation" onClick={onMenu}>
+          <button type="button" className="icon-button lg:hidden" aria-label="Topics of this track" onClick={onMenu}>
             <MenuIcon />
           </button>
         )}
-        <Link to="/" aria-label={SITE_NAME} className="flex shrink-0 items-center gap-2.5 rounded-lg pr-2 font-extrabold md:pr-0 lg:pr-2 tracking-tight text-slate-900 dark:text-white">
+        <Link to="/" aria-label={`${SITE_NAME}, home`} className="flex h-11 shrink-0 items-center gap-2.5 rounded-xl px-1.5 text-[1.0625rem] font-semibold tracking-tight text-slate-900 dark:text-slate-100 xl:mr-3">
           <LogoMark />
-          <span className="hidden sm:inline md:hidden xl:inline">{SITE_NAME}</span>
+          <span className={`whitespace-nowrap ${onMenu ? 'hidden md:inline' : 'hidden min-[416px]:inline'}`}>{SITE_NAME}</span>
         </Link>
 
-        <nav className="hidden min-w-0 items-center gap-px overflow-x-auto lg:gap-0.5 [scrollbar-width:none] md:flex xl:ml-4 xl:gap-1" aria-label="Tracks">
-          {platforms.slice(0, IN_BAR).map((platform, index) => (
-            <Link
-              key={platform.id}
-              to={`/${platform.id}`}
-              className={`guide-track-nav-link shrink-0 whitespace-nowrap rounded-lg px-1 py-1.5 text-[13px] font-semibold tracking-tight lg:px-1.5 lg:text-sm lg:tracking-normal xl:px-2 2xl:px-2.5 transition-colors ${platform.id === platformId ? 'is-active' : ''} ${roomRules(platformId)[index - ALWAYS_IN_BAR]?.bar ?? ''}`}
-            >
-              {platform.name}
-            </Link>
-          ))}
-        </nav>
-        <MoreTracks platformId={platformId} />
+        <TrackBar platformId={platformId} />
+        <TrackPicker platformId={platformId} />
 
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center sm:gap-1">
           {paths.length > 0 && (
-            <Link
-              to={path ? `/paths/${path.slug}` : '/paths'}
-              aria-label={path ? 'My career path' : 'Career paths'}
-              className={`guide-header-plan ${onMenu ? 'hidden lg:inline-flex' : 'inline-flex'} h-10 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-sm font-bold`}
-            >
-              <PathIcon width={18} height={18} />
-              <span className="max-[419px]:hidden md:max-xl:hidden">{path ? 'My path' : 'Paths'}</span>
+            <Link to={path ? `/paths/${path.slug}` : '/paths'} className="header-link hidden sm:inline-flex">
+              <PathIcon width={18} height={18} className="xl:max-2xl:hidden" />
+              {path ? 'My path' : 'Paths'}
             </Link>
           )}
-          <Link
-            to="/plan"
-            className="guide-header-plan inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-sm font-bold"
-          >
-            <ChecklistIcon width={18} height={18} />
-            <span className="max-[359px]:sr-only md:max-lg:sr-only">{plan ? 'My plan' : 'Plan'}</span>
+          <Link to="/plan" aria-label={plan ? 'My plan' : 'Plan'} className="header-link max-sm:w-11 max-sm:justify-center max-sm:px-0">
+            <ChecklistIcon width={20} height={20} className="sm:h-[18px] sm:w-[18px] xl:max-2xl:hidden" />
+            <span className="hidden sm:inline">{plan ? 'My plan' : 'Plan'}</span>
           </Link>
+          <button type="button" onClick={onSearch} aria-label="Search" className="icon-button 2xl:hidden">
+            <SearchIcon />
+          </button>
           <button
             type="button"
             onClick={onSearch}
-            className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200 sm:w-40 md:w-auto lg:w-32 xl:w-44 2xl:w-56"
             aria-label="Search"
+            className="mx-2 hidden h-10 w-52 items-center gap-2 rounded-xl border border-slate-300 bg-panel px-3 text-[0.9375rem] text-slate-500 transition-colors hover:border-slate-400 dark:border-slate-700 dark:bg-panel-dark dark:text-slate-400 dark:hover:border-slate-600 2xl:flex"
           >
             <SearchIcon width={18} height={18} />
-            <span className="hidden sm:inline md:hidden lg:inline">Search</span>
-            <kbd className="ml-auto hidden rounded-md border border-slate-200 px-1.5 font-sans text-[11px] font-semibold text-slate-400 dark:border-slate-700 sm:inline md:hidden xl:inline">
-              {isMac ? '⌘K' : 'Ctrl K'}
-            </kbd>
+            Search
+            <kbd className="ml-auto font-sans text-[0.8125rem]">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
           </button>
-          <TextSizeMenu />
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-          >
-            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-          </button>
+          <ReadingMenu />
         </div>
       </div>
     </header>

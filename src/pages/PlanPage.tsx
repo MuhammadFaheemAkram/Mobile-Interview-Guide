@@ -20,9 +20,9 @@ export function PlanPage() {
   const switching = Boolean(plan && platform && wanted && wanted.id !== plan.track);
   if (plan && platform && !switching) return <PlanView plan={plan} trackName={platform.name} />;
   return (
-    <div className="guide-surface mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
-      <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">Make a plan for the days you have</h1>
-      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+      <h1 className="text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.625rem]">Make a plan for the days you have</h1>
+      <p className="mt-3 lede">
         Answer three questions and get a list for each day, with the most important work first.
       </p>
       <div className="card mt-8 p-5 sm:p-7">
@@ -65,11 +65,11 @@ function PlanView({ plan, trackName }: { plan: Plan; trackName: string }) {
           : `Your ${trackName} interview was ${relativeDayInline(plan.interview)}`;
 
   return (
-    <div className="guide-surface mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
-      <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-4xl">{heading}</h1>
+    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+      <h1 className="text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.625rem]">{heading}</h1>
       <div className="mt-5">
         <ProgressBar value={finished} max={total} label="Plan progress" />
-        <p className="mt-2 text-sm font-semibold text-slate-600 dark:text-slate-400">
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
           {finished} of {total} done
           {current && open.length > 0 && ` · ${duration(minutesLeft)} left today`}
         </p>
@@ -105,7 +105,7 @@ function PlanView({ plan, trackName }: { plan: Plan; trackName: string }) {
       {daysLeft === 0 && <InterviewDay plan={plan} />}
       {daysLeft < 0 && (
         <div className="card mt-6 p-5 sm:p-7">
-          <p className="text-lg font-bold text-slate-900 dark:text-white">How did it go?</p>
+          <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">How did it go?</p>
           <p className="mt-2 leading-relaxed text-slate-600 dark:text-slate-300">
             Write down the questions that surprised you while you remember them, then drill those sections. If there is another round, set the new date and the plan starts from what you haven't done.
           </p>
@@ -122,7 +122,7 @@ function PlanView({ plan, trackName }: { plan: Plan; trackName: string }) {
 
       {late.length > 0 && daysLeft >= 1 && (
         <section className="mt-8 rounded-2xl border border-amber-300 bg-amber-50 p-5 dark:border-amber-700 dark:bg-amber-950/30">
-          <h2 className="font-extrabold text-slate-900 dark:text-white">{plural(late.length, 'item is', 'items are')} open from earlier days</h2>
+          <h2 className="font-semibold text-slate-900 dark:text-slate-100">{plural(late.length, 'item is', 'items are')} open from earlier days</h2>
           <p className="mt-1 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
             Spread them over the days left, and the plan drops the least important work if it no longer fits.
           </p>
@@ -146,7 +146,7 @@ function PlanView({ plan, trackName }: { plan: Plan; trackName: string }) {
 
       {upcoming.length > 0 && (
         <section className="mt-10 space-y-3">
-          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Coming up</h2>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Coming up</h2>
           {upcoming.map((day, index) => (
             <DayDetails key={day.day} plan={plan} label={relativeDay(day.day)} day={day} open={index === 0 && upcoming.length < 4} />
           ))}
@@ -155,7 +155,7 @@ function PlanView({ plan, trackName }: { plan: Plan; trackName: string }) {
 
       {past.length > 0 && (
         <section className="mt-10 space-y-3">
-          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Earlier</h2>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Earlier</h2>
           {past.map((day) => (
             <DayDetails
               key={day.day}
@@ -203,8 +203,8 @@ function PlanView({ plan, trackName }: { plan: Plan; trackName: string }) {
 function DayHeading({ label, minutes }: { label: string; minutes: number }) {
   return (
     <div className="mb-3 flex items-baseline justify-between gap-3">
-      <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">{label}</h2>
-      {minutes > 0 && <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">about {duration(minutes)}</span>}
+      <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{label}</h2>
+      {minutes > 0 && <span className="text-sm text-slate-500 dark:text-slate-400">about {duration(minutes)}</span>}
     </div>
   );
 }
@@ -212,10 +212,10 @@ function DayHeading({ label, minutes }: { label: string; minutes: number }) {
 function DayDetails({ plan, label, day, open }: { plan: Plan; label: string; day: PlanDay; open?: boolean }) {
   return (
     <details className="group" open={open}>
-      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl px-1 font-bold text-slate-800 dark:text-slate-200 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl px-1 font-semibold text-slate-800 dark:text-slate-200 [&::-webkit-details-marker]:hidden">
         <ChevronDown width={18} height={18} className="-rotate-90 shrink-0 text-slate-500 transition-transform group-open:rotate-0" />
         <span className="flex-1">{label}</span>
-        <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">
+        <span className="text-sm text-slate-500 dark:text-slate-400">
           {plural(day.items.length + (day.carry ? 1 : 0), 'item')} · {duration(day.minutes)}
         </span>
       </summary>
@@ -243,7 +243,7 @@ function InterviewDay({ plan }: { plan: Plan }) {
           <li key={to} className="border-t border-slate-100 dark:border-slate-800">
             <Link to={to} className="group flex items-center gap-3 px-5 py-4">
               <span className="flex-1">
-                <span className="block font-bold text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">{title}</span>
+                <span className="block font-semibold text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">{title}</span>
                 <span className="block text-sm text-slate-600 dark:text-slate-400">{hint}</span>
               </span>
               <ChevronRight className="shrink-0 text-slate-400" />
@@ -281,7 +281,7 @@ function LeftOut({ plan }: { plan: Plan }) {
   if (!topics.length && !shortOnly.length && !questions && !items.length) return null;
   return (
     <section className="mt-10 rounded-2xl bg-slate-100 p-5 dark:bg-slate-900">
-      <h2 className="font-extrabold text-slate-900 dark:text-white">What didn't fit</h2>
+      <h2 className="font-semibold text-slate-900 dark:text-slate-100">What didn't fit</h2>
       <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-400">
         {plural(plan.days.length, 'day')} at {plural(plan.hours, 'hour')} a day is {plural(plan.days.length * plan.hours, 'hour')}, so the least important work is left out:
       </p>

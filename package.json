@@ -14,8 +14,9 @@
     "check:content": "node scripts/check-content.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/public-sans": "^6.0.2",
+    "@fontsource-variable/source-serif-4": "^6.0.3",
     "@fontsource/jetbrains-mono": "^5.2.8",
-    "@fontsource/manrope": "^5.2.8",
     "github-slugger": "^2.0.0",
     "mdast-util-to-string": "^4.0.0",
     "mermaid": "^11.12.0",

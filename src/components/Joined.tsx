@@ -4,7 +4,7 @@ import { Link } from '../lib/router';
 import { ChevronRight, ClockIcon } from './Icons';
 
 const roundPath = ({ platform, topic }: TopicRef) => `/${platform.id}/round?case=${topic.slug}`;
-const action = 'inline-flex min-h-11 items-center gap-1.5 font-bold text-brand-700 hover:underline dark:text-brand-300';
+const action = 'inline-flex min-h-11 items-center gap-1.5 font-semibold text-brand-700 hover:underline dark:text-brand-300';
 
 /** At the top of a design case that has a timed round: better tried first than read first. */
 export function TryRound({ refInfo }: { refInfo: TopicRef }) {
@@ -25,7 +25,7 @@ export function JoinedLinks({ refInfo }: { refInfo: TopicRef }) {
   if (!sides.length && !joined.length) return null;
   return (
     <div className="mt-8">
-      <h2 className="text-sm font-bold text-slate-600 dark:text-slate-400">{sides.length ? 'One side of this case in depth' : 'The app and its server in one answer'}</h2>
+      <h2 className="text-sm text-slate-600 dark:text-slate-400">{sides.length ? 'One side of this case in depth' : 'The app and its server in one answer'}</h2>
       <ul className="mt-1">
         {sides.map(({ platform, topic }) => (
           <li key={topic.id}>

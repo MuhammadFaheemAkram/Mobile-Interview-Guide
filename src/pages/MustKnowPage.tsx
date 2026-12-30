@@ -42,14 +42,14 @@ export function MustKnowPage({ platform }: { platform: Platform }) {
   }, [platform.id]);
 
   return (
-    <div className="guide-surface mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
-      <nav className="text-sm font-semibold text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
-        <Link to={`/${platform.id}`} className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-white">
+    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+      <nav className="text-[0.9375rem] text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
+        <Link to={`/${platform.id}`} className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
           <ChevronLeft width={14} height={14} /> {platform.name}
         </Link>
       </nav>
-      <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">{platform.name}: what you must know</h1>
-      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+      <h1 className="mt-3 text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.625rem]">{platform.name}: what you must know</h1>
+      <p className="mt-3 lede">
         A senior interviewer is likely to ask these, and a weak answer can cost you the round. Both lists run from most to least important, so start at the top and stop where your time ends.
       </p>
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
@@ -66,7 +66,7 @@ export function MustKnowPage({ platform }: { platform: Platform }) {
         )}
       </div>
 
-      <h2 className="mt-12 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">{plural(topics.length, 'must-know topic')}</h2>
+      <h2 className="mt-12 text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">{plural(topics.length, 'must-know topic')}</h2>
       <p className="mt-1 text-slate-600 dark:text-slate-400">
         About {duration(shortTime)} in short form, {duration(fullTime)} in full.
       </p>
@@ -74,9 +74,9 @@ export function MustKnowPage({ platform }: { platform: Platform }) {
         {topics.map(({ topic, section }, index) => (
           <li key={topic.id}>
             <Link to={`/${topic.id}?view=short`} className="group flex items-center gap-4 px-4 py-3.5 sm:px-5">
-              <span className="w-6 shrink-0 text-right text-sm font-bold tabular-nums text-slate-500 dark:text-slate-400">{index + 1}</span>
+              <span className="w-6 shrink-0 text-right text-sm tabular-nums text-slate-500 dark:text-slate-400">{index + 1}</span>
               <span className="min-w-0 flex-1">
-                <span className="block font-bold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">{topic.title}</span>
+                <span className="block font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">{topic.title}</span>
                 <span className="mt-0.5 block text-sm text-slate-600 dark:text-slate-400">
                   {section.title} · {topic.short ?? topic.minutes} min short, {topic.minutes} min full
                 </span>
@@ -87,7 +87,7 @@ export function MustKnowPage({ platform }: { platform: Platform }) {
         ))}
       </ol>
 
-      <h2 className="mt-12 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">{platform.critical.length} critical questions</h2>
+      <h2 className="mt-12 text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">{platform.critical.length} critical questions</h2>
       <p className="mt-1 text-slate-600 dark:text-slate-400">
         {answered ? `You have answered ${answered} in the drill. ` : ''}Tap one to read its answer.
       </p>
@@ -98,11 +98,11 @@ export function MustKnowPage({ platform }: { platform: Platform }) {
           return (
             <li key={question.id}>
               <Link to={`/${question.topic}#q${question.number}`} className="group flex items-start gap-4 px-4 py-3.5 sm:px-5">
-                <span className="w-6 shrink-0 pt-0.5 text-right text-sm font-bold tabular-nums text-slate-500 dark:text-slate-400">{index + 1}</span>
+                <span className="w-6 shrink-0 pt-0.5 text-right text-sm tabular-nums text-slate-500 dark:text-slate-400">{index + 1}</span>
                 <span className="min-w-0 flex-1 font-semibold leading-snug text-slate-800 group-hover:text-brand-700 dark:text-slate-200 dark:group-hover:text-brand-300">
                   <InlineCode text={question.text} />
                 </span>
-                {card && <span className={`shrink-0 pt-0.5 text-sm font-bold ${RESULT[card.result][1]}`}>{RESULT[card.result][0]}</span>}
+                {card && <span className={`shrink-0 pt-0.5 text-sm font-semibold ${RESULT[card.result][1]}`}>{RESULT[card.result][0]}</span>}
               </Link>
             </li>
           );

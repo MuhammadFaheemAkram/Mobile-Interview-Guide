@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
-import { comparisons, findPath, findPlatform, findTopic, paths, platformGroups, platforms, platformStats, roundsOf, roundTracks } from '../content';
+import { comparisons, findPath, findPlatform, findTopic, paths, platforms, platformStats, roundsOf, roundTracks } from '../content';
 import { COMPARED } from '../content/compare';
+import { allTracks } from '../content/nav';
 import type { Platform } from '../content/types';
 import { MyPathPanel } from '../components/MyPath';
 import { PlanForm } from '../components/PlanForm';
 import { itemPath, itemTitle, PlanItemList } from '../components/PlanItems';
 import { PathPreview } from '../components/PhoneShowcase';
-import { BookIcon, ChecklistIcon, ClockIcon, ChevronRight, PathIcon } from '../components/Icons';
+import { ChevronRight } from '../components/Icons';
 import { TrackBadge } from '../components/TrackBadge';
 import { primaryButton, ProgressBar, secondaryButton } from '../components/ui';
 import { duration, plural } from '../lib/day';
@@ -16,21 +17,18 @@ import { Link, navigate } from '../lib/router';
 import { readiness } from '../lib/score';
 import { dueCards, startPlan, useDone, useDrill, useLastRead, useMyPath, usePlan, useQuick } from '../lib/storage';
 
-const HOME_FEATURES: { title: string; text: string; icon: ReactNode }[] = [
+const HOME_FEATURES: { title: string; text: string }[] = [
   {
     title: 'Short or full',
     text: 'Every topic has a short version of a few minutes: the overview, the traps, the critical questions and a recap.',
-    icon: <BookIcon width={20} height={20} />,
   },
   {
     title: 'Answer, don’t only read',
     text: 'Quick quizzes and code questions are marked at once. What you miss comes back the next day, and topics have stars to earn.',
-    icon: <ClockIcon width={20} height={20} />,
   },
   {
     title: 'Yours, on this device',
     text: 'No account. It works offline for pages you have opened, and you can save your progress to a file.',
-    icon: <ChecklistIcon width={20} height={20} />,
   },
 ];
 
@@ -47,74 +45,83 @@ export function HomePage() {
     .slice(0, 4);
 
   return (
-    <div className="guide-surface guide-surface--home mx-auto max-w-6xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
-      {activePlan && <TodayPanel plan={activePlan} />}
+    <div className="mx-auto max-w-6xl px-4 pb-24 sm:px-8">
+      {activePlan ? <TodayPanel plan={activePlan} /> : <Welcome />}
       {onPath && <MyPathPanel />}
-      {!activePlan && <StartPanel />}
-      {!onPath && paths.length > 0 && <PathsTeaser />}
 
       {resume.length > 0 && (
-        <section className="home-section mt-12">
-          <p className="section-eyebrow">Pick up where you left off</p>
-          <h2 className="home-section-title">Continue reading</h2>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <section className="mt-16" aria-labelledby="resume-heading">
+          <h2 id="resume-heading" className="section-title">
+            Continue reading
+          </h2>
+          <ul className="mt-5 grid border-t border-slate-200 dark:border-slate-800 sm:grid-cols-2 sm:gap-x-12">
             {resume.map(({ platform, section, topic }) => (
-              <Link key={topic.id} to={`/${topic.id}`} className="card group flex items-center gap-4 p-4 hover:border-brand-300 dark:hover:border-brand-700">
-                <span className="h-10 w-1.5 shrink-0 rounded-full" style={{ background: platform.accent }} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-semibold text-slate-500 dark:text-slate-400">
-                    {platform.name} · {section.title}
+              <li key={topic.id} className="border-b border-slate-200 dark:border-slate-800">
+                <Link to={`/${topic.id}`} className="group flex items-center gap-4 py-4">
+                  <TrackBadge platform={platform} size="sm" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">{topic.title}</span>
+                    <span className="mt-0.5 block text-sm text-slate-600 dark:text-slate-400">{section.title}</span>
                   </span>
-                  <span className="block truncate font-bold text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">
-                    {topic.title}
-                  </span>
-                </span>
-                <ChevronRight className="shrink-0 text-slate-400" />
-              </Link>
+                  <ChevronRight className="shrink-0 text-slate-400" />
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         </section>
       )}
 
-      <section className="home-section mt-16" aria-labelledby="explore-heading">
-        <p className="section-eyebrow">A library behind every plan and path</p>
-        <h2 id="explore-heading" className="home-section-title">Or look something up</h2>
-        <p className="home-section-intro">Every track, with concepts, internals, full answers and system design.</p>
-        {platformGroups.map((group) => (
-          <div key={group.name} className="mt-8">
-            <h3 className="home-group-label">{group.name}</h3>
-            <div className="mt-3 grid gap-4 md:grid-cols-2">
+      {!activePlan && <PlanSection />}
+      {!onPath && paths.length > 0 && <PathsTeaser />}
+
+      <section className="mt-24" aria-labelledby="explore-heading">
+        <h2 id="explore-heading" className="section-title">
+          Or look something up
+        </h2>
+        <p className="lede mt-3 max-w-[40rem]">Every track, with concepts, internals, full answers and system design.</p>
+        {allTracks.map((group) => (
+          <section key={group.name} className="mt-12 lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-x-10" aria-labelledby={`group-${group.platforms[0].id}`}>
+            <h3 id={`group-${group.platforms[0].id}`} className="mb-3 text-[1.0625rem] font-semibold text-slate-900 dark:text-slate-100 lg:mb-0 lg:pt-6">
+              {group.name}
+            </h3>
+            <div className="border-b border-slate-200 dark:border-slate-800">
               {group.platforms.map((platform) => (
-                <TrackCard key={platform.id} platform={platform} done={done} />
+                <TrackRow key={platform.id} platform={platform} done={done} />
               ))}
+              {comparisons.length > 0 && group.platforms.some((platform) => COMPARED.some(([id]) => id === platform.id)) && (
+                <ExtraRow to="/compare" title="One question, four platforms">
+                  {comparisons.length} questions answered side by side for iOS, Android, Flutter and React Native. For lead roles, and for anyone changing platform.
+                </ExtraRow>
+              )}
               {group.platforms
                 .filter((platform) => roundTracks.includes(platform))
                 .map((platform) => (
-                  <WideCard key={`${platform.id}-round`} to={`/${platform.id}/round`} title="Timed design round" tone="night">
+                  <ExtraRow key={`${platform.id}-round`} to={`/${platform.id}/round`} title="Timed design round">
                     45 minutes on the clock, one of {roundsOf(platform).length} cases, and the sample answer hidden until you stop. Then score yourself: mid-level, senior or staff.
-                  </WideCard>
+                  </ExtraRow>
                 ))}
             </div>
-            {comparisons.length > 0 && group.platforms.some((platform) => COMPARED.some(([id]) => id === platform.id)) && (
-              <WideCard className="mt-4" to="/compare" title="One question, four platforms" tone="spotlight">
-                {comparisons.length} questions answered side by side for iOS, Android, Flutter and React Native. For lead roles, and for anyone changing platform.
-              </WideCard>
-            )}
-          </div>
+          </section>
         ))}
       </section>
 
-      <section className="home-benefits mt-16" aria-label="How the guide works">
-        {HOME_FEATURES.map(({ title, text, icon }) => (
-          <article key={title} className="home-benefit card">
-            <span className="home-benefit-icon" aria-hidden="true">{icon}</span>
-            <h3>{title}</h3>
-            <p>{text}</p>
-          </article>
-        ))}
-        <Link to="/progress" className="home-progress-link">
-          Save or restore your progress <ChevronRight width={17} height={17} />
-        </Link>
+      <section className="mt-24 border-t border-slate-200 pt-12 dark:border-slate-800" aria-labelledby="how-heading">
+        <h2 id="how-heading" className="section-title">
+          How the guide works
+        </h2>
+        <dl className="mt-8 grid gap-8 md:grid-cols-3 md:gap-12">
+          {HOME_FEATURES.map(({ title, text }) => (
+            <div key={title}>
+              <dt className="text-[1.0625rem] font-semibold text-slate-900 dark:text-slate-100">{title}</dt>
+              <dd className="mt-2 leading-relaxed text-slate-600 dark:text-slate-300">{text}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-8">
+          <Link to="/progress" className="text-link">
+            Save or restore your progress
+          </Link>
+        </p>
       </section>
     </div>
   );
@@ -124,99 +131,90 @@ export function HomePage() {
 function PathsTeaser() {
   const main = paths.find((path) => path.featured) ?? paths[0];
   return (
-    <section id="career-paths" className="home-section mt-16" aria-labelledby="paths-heading">
-      <p className="section-eyebrow">No interview date?</p>
-      <h2 id="paths-heading" className="home-section-title">Follow a career path.</h2>
-      <p className="home-section-intro max-w-3xl">For the next months instead of the next interview. Each path puts topics in order, says why each stage is there, and has you build something real.</p>
-      <WideCard className="mt-6" to={`/paths/${main.slug}`} title={main.title} tone="spotlight">
-        {main.summary} {plural(main.stages, 'stage')}, about {duration(main.minutes)} of reading.
-      </WideCard>
-      <ul className="path-chips">
-        {paths
-          .filter((path) => path !== main)
-          .map((path) => (
-            <li key={path.slug}>
-              <Link to={`/paths/${path.slug}`}>{path.title}</Link>
-            </li>
-          ))}
+    <section id="career-paths" className="mt-24 scroll-mt-24 lg:grid lg:grid-cols-2 lg:gap-x-16" aria-labelledby="paths-heading">
+      <div>
+        <h2 id="paths-heading" className="section-title">
+          No interview date? Follow a career path.
+        </h2>
+        <p className="lede mt-3">For the next months instead of the next interview. Each path puts topics in order, says why each stage is there, and has you build something real.</p>
+        <Link to="/paths" className={`${secondaryButton} mt-6 w-full sm:w-auto`}>
+          Answer five questions, get your path
+        </Link>
+      </div>
+      <ul className="mt-8 border-b border-slate-200 dark:border-slate-800 lg:mt-1">
+        {[main, ...paths.filter((path) => path !== main)].slice(0, 6).map((path) => (
+          <li key={path.slug} className="border-t border-slate-200 dark:border-slate-800">
+            <Link to={`/paths/${path.slug}`} className="group flex items-center gap-4 py-3.5">
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">{path.title}</span>
+                <span className="mt-0.5 block text-sm text-slate-600 dark:text-slate-400">
+                  {plural(path.stages, 'stage')}, about {duration(path.minutes)} of reading
+                </span>
+              </span>
+              <ChevronRight className="shrink-0 text-slate-400" />
+            </Link>
+          </li>
+        ))}
+        {paths.length > 6 && (
+          <li className="border-t border-slate-200 py-3.5 dark:border-slate-800">
+            <Link to="/paths" className="text-link">
+              See all {paths.length} career paths
+            </Link>
+          </li>
+        )}
       </ul>
-      <Link to="/paths" className="home-plan-link">
-        <PathIcon width={18} height={18} /> Answer five questions, get your path <ChevronRight width={18} height={18} />
-      </Link>
     </section>
   );
 }
 
-function WideCard({
-  to,
-  title,
-  className = '',
-  tone = 'default',
-  children,
-}: {
-  to: string;
-  title: string;
-  className?: string;
-  tone?: 'default' | 'spotlight' | 'night';
-  children: ReactNode;
-}) {
+function Welcome() {
   return (
-    <Link to={to} className={`wide-feature wide-feature--${tone} group ${className}`}>
-      <span className="wide-feature-copy">
-        <span className="wide-feature-title">{title}</span>
-        <span className="wide-feature-description">{children}</span>
-      </span>
-      <span className="wide-feature-arrow" aria-hidden="true"><ChevronRight /></span>
-    </Link>
+    <section className="band hero" aria-labelledby="home-title">
+      <div>
+        <h1 id="home-title" className="hero__title">
+          Interview coming up? Start with what matters.
+        </h1>
+        <p className="hero__lede">
+          Say when it is and how much time you have. You get a list for today, with the topics and questions a senior interviewer is most likely to ask at the top. No date yet? Follow a career path instead, for example from mobile to AI engineer.
+        </p>
+        <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+          <a className="button-light" href="#build-plan">
+            Build my interview plan
+          </a>
+          <Link className="button-ghost" to="/paths">
+            Find my career path
+          </Link>
+        </div>
+        <p className="hero__facts">
+          <span>
+            {platforms.length} tracks, {paths.length} career paths
+          </span>
+          <span>No sign-up</span>
+          <span>Built for your phone</span>
+        </p>
+      </div>
+      <PathPreview />
+    </section>
   );
 }
 
-function StartPanel() {
+function PlanSection() {
   return (
-    <>
-      <section className="home-hero" aria-labelledby="home-title">
-        <div className="home-hero-copy">
-          <p className="home-eyebrow"><span className="home-eyebrow-orbit" aria-hidden="true">✦</span> Interview plans and career paths</p>
-          <h1 id="home-title" className="home-headline">
-            Interview coming up?<br />Start with <span className="home-headline-accent">what matters.</span>
-          </h1>
-          <p className="home-lede">
-            Say when it is and how much time you have. You get a list for today, with the topics and questions a senior interviewer is most likely to ask at the top. No date yet? Follow a career path instead, for example from mobile to AI engineer.
-          </p>
-          <div className="home-facts" aria-label="Guide highlights">
-            <span><span className="home-fact-mark" aria-hidden="true">✦</span> {platforms.length} tracks, {paths.length} career paths</span>
-            <span><span className="home-fact-mark" aria-hidden="true">✓</span> No sign-up</span>
-            <span><span className="home-fact-mark" aria-hidden="true">⌁</span> Built for your phone</span>
-          </div>
-          <div className="home-actions">
-            <a className="home-plan-link" href="#build-plan">
-              <ChecklistIcon width={18} height={18} /> Build my interview plan <ChevronRight width={18} height={18} />
-            </a>
-            <Link className="home-plan-link home-plan-link--quiet" to="/paths">
-              <PathIcon width={18} height={18} /> Find my career path <ChevronRight width={18} height={18} />
-            </Link>
-          </div>
-        </div>
-        <PathPreview />
-      </section>
-
-      <section id="build-plan" className="home-plan-section" aria-labelledby="home-plan-title">
-        <div className="home-plan-heading">
-          <p className="section-eyebrow">Make it fit your week</p>
-          <h2 id="home-plan-title" className="home-section-title">A plan that starts with your time.</h2>
-          <p className="home-section-intro">Choose your track, interview date and daily study time. Your first list is ready right away.</p>
-        </div>
-        <div className="home-plan-panel card">
-          <PlanForm
-            submitLabel="Make my plan"
-            onSubmit={(choice) => {
-              startPlan(choice);
-              navigate('/plan');
-            }}
-          />
-        </div>
-      </section>
-    </>
+    <section id="build-plan" className="mt-16 scroll-mt-20 sm:mt-24" aria-labelledby="home-plan-title">
+      <h2 id="home-plan-title" className="section-title">
+        A plan that starts with your time
+      </h2>
+      <p className="lede mt-3 max-w-[40rem]">Choose your track, interview date and daily study time. Your first list is ready right away.</p>
+      <div className="card mt-8 p-5 sm:p-8">
+        <PlanForm
+          submitLabel="Make my plan"
+          onSubmit={(choice) => {
+            startPlan(choice);
+            navigate('/plan');
+          }}
+        />
+      </div>
+    </section>
   );
 }
 
@@ -229,26 +227,25 @@ function TodayPanel({ plan }: { plan: Plan }) {
   const shown = open.slice(0, 5);
 
   return (
-    <section className="home-hero home-today" aria-labelledby="today-title">
+    <section className="grid items-start gap-x-16 gap-y-10 pt-12 sm:pt-16 lg:grid-cols-2" aria-labelledby="today-title">
       <div>
-        <div className="home-today-heading">
-          <TrackBadge platform={track} />
-          <div>
-            <p className="section-eyebrow">Your interview plan</p>
-            <h1 id="today-title" className="home-today-title">
-              {daysLeft > 1 ? `${daysLeft} days to go` : daysLeft === 1 ? "It's tomorrow" : daysLeft === 0 ? "It's today" : 'How did it go?'}
-            </h1>
-          </div>
-        </div>
-        <p className="home-lede home-today-lede">
-          {track.name} interview. {daysLeft >= 1 && (open.length ? `About ${duration(minutesLeft)} left on today's list.` : "Today's list is done.")}
+        <p className="flex items-center gap-3 font-semibold text-slate-600 dark:text-slate-300">
+          <TrackBadge platform={track} size="sm" /> {track.name} interview
+        </p>
+        <h1 id="today-title" className="mt-5 text-[2.75rem] font-semibold leading-[1.05] tracking-tight text-slate-900 dark:text-slate-100 sm:text-[3.5rem]">
+          {daysLeft > 1 ? `${daysLeft} days to go` : daysLeft === 1 ? "It's tomorrow" : daysLeft === 0 ? "It's today" : 'How did it go?'}
+        </h1>
+        <p className="lede mt-4">
+          {daysLeft >= 1 && (open.length ? `About ${duration(minutesLeft)} left on today's list.` : "Today's list is done.")}
           {daysLeft === 0 && 'Warm up, then trust what you have done.'}
         </p>
-        <div className="home-today-progress">
+        <div className="mt-6 max-w-sm">
           <ProgressBar value={finished} max={total} label="Plan progress" />
-          <p>{finished} of {total} done</p>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+            {finished} of {total} done
+          </p>
         </div>
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row lg:flex-col lg:items-start xl:flex-row">
+        <div className="mt-7 flex flex-col gap-3 sm:flex-row lg:flex-col lg:items-start xl:flex-row">
           {next && daysLeft >= 1 ? (
             <Link to={itemPath(plan, next)} className={primaryButton}>Start: {itemTitle(next)}</Link>
           ) : (
@@ -257,28 +254,33 @@ function TodayPanel({ plan }: { plan: Plan }) {
           {next && daysLeft >= 1 && <Link to="/plan" className={secondaryButton}>See the whole plan</Link>}
         </div>
         {due > 0 && daysLeft >= 0 && (
-          <p className="mt-5 font-semibold text-slate-700 dark:text-slate-300">
-            <Link to={`/${plan.track}/drill?set=due`} className="text-brand-700 underline decoration-2 underline-offset-4 dark:text-brand-300">
+          <p className="mt-5">
+            <Link to={`/${plan.track}/drill?set=due`} className="text-link">
               {plural(due, 'question you missed is', 'questions you missed are')} back today
             </Link>
           </p>
         )}
       </div>
-      <div className="home-today-list">
+      <div>
         {shown.length > 0 && daysLeft >= 1 && (
-          <div className="today-list-panel card">
-            <h2>Today</h2>
+          <>
+            <h2 className="mb-3 text-xl font-semibold text-slate-900 dark:text-slate-100">Today</h2>
             <PlanItemList plan={plan} items={shown} />
             {open.length > shown.length && (
-              <Link to="/plan" className="mt-3 inline-flex min-h-11 items-center gap-1 font-bold text-brand-700 hover:underline dark:text-brand-300">
-                And {open.length - shown.length} more <ChevronRight width={16} height={16} />
-              </Link>
+              <p className="mt-4">
+                <Link to="/plan" className="text-link">
+                  And {open.length - shown.length} more
+                </Link>
+              </p>
             )}
-          </div>
+          </>
         )}
         {late.length > 0 && daysLeft >= 1 && (
-          <p className="mt-4 text-sm font-semibold text-slate-600 dark:text-slate-400">
-            {plural(late.length, 'item is', 'items are')} open from earlier days. <Link to="/plan" className="underline">Spread them out in the plan</Link>
+          <p className="mt-4 text-slate-600 dark:text-slate-400">
+            {plural(late.length, 'item is', 'items are')} open from earlier days.{' '}
+            <Link to="/plan" className="text-link">
+              Spread them out in the plan
+            </Link>
           </p>
         )}
       </div>
@@ -286,35 +288,54 @@ function TodayPanel({ plan }: { plan: Plan }) {
   );
 }
 
-function TrackCard({ platform, done }: { platform: Platform; done: Record<string, number> }) {
+function TrackRow({ platform, done }: { platform: Platform; done: Record<string, number> }) {
   const stats = platformStats(platform);
   const ready = platform.status === 'ready' && stats.topics > 0;
   const completed = platform.sections.flatMap((section) => section.topics).filter((topic) => done[topic.id]).length;
   const { score } = readiness(platform, useDrill(), useQuick());
-  const link = 'inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-bold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-900/40';
 
   return (
-    <article className="track-card card">
-      <div className="track-card-heading">
-        <TrackBadge platform={platform} />
-        <h4 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-          <Link to={`/${platform.id}`} className="hover:text-brand-700 dark:hover:text-brand-300">{platform.name}</Link>
+    <article className="track-row">
+      <TrackBadge platform={platform} />
+      <div className="min-w-0">
+        <h4 className="text-lg font-semibold leading-snug text-slate-900 dark:text-slate-100">
+          <Link to={`/${platform.id}`} className="hover:text-brand-700 dark:hover:text-brand-300">
+            {platform.name}
+          </Link>
+          {!ready && <span className="chip ml-3 bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">Coming next</span>}
         </h4>
-        {!ready && <span className="chip ml-auto bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">Coming next</span>}
-      </div>
-      <p className="mt-3 leading-relaxed text-slate-600 dark:text-slate-300">{platform.tagline}</p>
-      {ready && (
-        <>
-          <p className="mt-3 text-sm font-semibold text-slate-500 dark:text-slate-400">
-            {stats.topics} topics · {stats.questions.toLocaleString()} questions{completed > 0 && ` · ${completed} done`}{score > 0 && ` · readiness ${score}`}
+        <p className="mt-1 max-w-[36rem] leading-relaxed text-slate-600 dark:text-slate-300">{platform.tagline}</p>
+        {ready && (
+          <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
+            {stats.topics} topics, {stats.questions.toLocaleString()} questions
+            {completed > 0 && `, ${completed} done`}
+            {score > 0 && `, readiness ${score}`}
           </p>
-          <div className="track-card-actions -mx-3 mt-auto flex flex-wrap pt-3">
-            <Link to={`/${platform.id}/must-know`} className={link}>Must know</Link>
-            <Link to={`/${platform.id}/drill`} className={link}>Quick drill</Link>
-            <Link to={`/${platform.id}`} className={link}>All topics</Link>
-          </div>
-        </>
+        )}
+      </div>
+      {ready && (
+        <p className="track-row__links">
+          <Link to={`/${platform.id}/must-know`} aria-label={`Must know, ${platform.name}`}>
+            Must know
+          </Link>
+          <Link to={`/${platform.id}/drill`} aria-label={`Quick drill, ${platform.name}`}>
+            Quick drill
+          </Link>
+        </p>
       )}
     </article>
+  );
+}
+
+/** Something that belongs to a group of tracks without being one. */
+function ExtraRow({ to, title, children }: { to: string; title: string; children: ReactNode }) {
+  return (
+    <Link to={to} className="group flex items-center gap-5 border-t border-slate-200 py-6 dark:border-slate-800 sm:pl-16">
+      <span className="min-w-0 flex-1">
+        <span className="block text-lg font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">{title}</span>
+        <span className="mt-1 block max-w-[40rem] leading-relaxed text-slate-600 dark:text-slate-300">{children}</span>
+      </span>
+      <ChevronRight className="shrink-0 text-slate-400" />
+    </Link>
   );
 }

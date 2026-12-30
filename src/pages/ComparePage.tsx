@@ -3,7 +3,7 @@ import { comparisons, findTopic, loadTopicBody } from '../content';
 import { COMPARED, splitComparison, type ComparedId, type ComparisonMeta } from '../content/compare';
 import { CompareTable } from '../components/CompareTable';
 import { ChevronLeft, ChevronRight } from '../components/Icons';
-import { InlineCode } from '../components/ui';
+import { InlineCode, Segmented } from '../components/ui';
 import { usePageMeta } from '../lib/meta';
 import { prerenderedArticle } from '../lib/prerendered';
 import { Link } from '../lib/router';
@@ -12,7 +12,7 @@ import { Markdown } from '../markdown/lazy';
 import { pageText } from '../site';
 
 const article = 'article prose prose-slate dark:prose-invert';
-const heading = 'text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white';
+const heading = 'text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100';
 
 /** One question, answered for four platforms. */
 export function ComparePage({ page }: { page: ComparisonMeta }) {
@@ -39,15 +39,15 @@ export function ComparePage({ page }: { page: ComparisonMeta }) {
 
   return (
     <div className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-8 lg:pt-10">
-      <nav className="mb-4 text-sm font-semibold text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
-        <Link to="/compare" className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-white">
+      <nav className="mb-4 text-[0.9375rem] text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
+        <Link to="/compare" className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
           <ChevronLeft width={14} height={14} /> {pageText.compare.title}
         </Link>
       </nav>
-      <h1 className="max-w-reading text-[1.75rem] font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-4xl sm:leading-tight">{page.question}</h1>
+      <h1 className="max-w-reading text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.625rem]">{page.question}</h1>
 
       {failed && (
-        <p className="mt-6 text-lg text-slate-600 dark:text-slate-300">This page could not load. If you are offline, open it again once you are connected.</p>
+        <p className="mt-6 lede">This page could not load. If you are offline, open it again once you are connected.</p>
       )}
       {!parts && !failed && (ready ? <div dangerouslySetInnerHTML={{ __html: ready }} /> : <div className="min-h-[70vh]" />)}
       {parts && (
@@ -89,12 +89,12 @@ function Neighbour({ page, label }: { page?: ComparisonMeta; label: 'Previous' |
   const next = label === 'Next';
   return (
     <Link to={`/compare/${page.slug}`} className={`card group p-4 hover:border-brand-300 dark:hover:border-brand-700 ${next ? 'text-right' : ''}`}>
-      <span className={`flex items-center gap-1 text-sm font-semibold text-slate-500 dark:text-slate-400 ${next ? 'justify-end' : ''}`}>
+      <span className={`flex items-center gap-1 text-sm text-slate-500 dark:text-slate-400 ${next ? 'justify-end' : ''}`}>
         {!next && <ChevronLeft width={14} height={14} />}
         {label}
         {next && <ChevronRight width={14} height={14} />}
       </span>
-      <span className="mt-1 block font-bold text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">{page.title}</span>
+      <span className="mt-1 block font-semibold text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">{page.title}</span>
     </Link>
   );
 }
@@ -127,29 +127,13 @@ function Answer({ page, id, text, onChoose, label }: { page: ComparisonMeta; id:
   return (
     <section className="min-w-0" aria-label={COMPARED.find(([other]) => other === id)![1]}>
       {/* Stays in reach while reading, so the same line of two answers is one tap apart. */}
-      <div className="no-print sticky top-[var(--header-h)] z-20 -mx-4 bg-paper/95 px-4 py-2 backdrop-blur dark:bg-paper-dark/95 sm:-mx-8 sm:px-8 lg:mx-0 lg:px-0">
-        <div className="grid grid-cols-4 gap-1 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800" role="group" aria-label={label}>
-          {COMPARED.map(([other, name]) => (
-            <button
-              key={other}
-              type="button"
-              aria-pressed={other === id}
-              onClick={() => onChoose(other)}
-              className={`min-h-11 rounded-xl px-1 text-sm font-bold leading-tight transition-colors ${
-                other === id
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white'
-                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-              }`}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
+      <div className="no-print sticky top-[var(--header-h)] z-20 -mx-4 bg-paper px-4 py-2 dark:bg-paper-dark sm:-mx-8 sm:px-8 lg:mx-0 lg:px-0">
+        <Segmented fill label={label} options={COMPARED.map(([value, name]) => ({ value, name }))} value={id} onChange={onChoose} />
       </div>
       <div className={`${article} compare-answer`}>
         <Markdown key={id} source={text} />
       </div>
-      <h3 className="mt-6 text-sm font-bold text-slate-600 dark:text-slate-400">The full answers</h3>
+      <h3 className="mt-6 text-sm text-slate-600 dark:text-slate-400">The full answers</h3>
       <ul className="mt-1">
         {page.from[id].map(([topic, number, question]) => (
           <li key={`${topic}#${number}`}>
@@ -173,18 +157,18 @@ function Answer({ page, id, text, onChoose, label }: { page: ComparisonMeta; id:
 export function CompareIndexPage() {
   usePageMeta('/compare', pageText.compare.title, pageText.compare.description);
   return (
-    <div className="guide-surface mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
-      <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">{pageText.compare.title}</h1>
-      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+      <h1 className="text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.625rem]">{pageText.compare.title}</h1>
+      <p className="mt-3 lede">
         A lead is asked about the platforms they don't write every day, and so is anyone changing platform. Each page answers one question for iOS, Android, Flutter and React Native, with the same small task in code for all four.
       </p>
       <ol className="card mt-8 divide-y divide-slate-100 dark:divide-slate-800">
         {comparisons.map((page, index) => (
           <li key={page.slug}>
             <Link to={`/compare/${page.slug}`} className="group flex items-start gap-4 px-4 py-4 sm:px-5">
-              <span className="w-6 shrink-0 pt-0.5 text-right text-sm font-bold tabular-nums text-slate-500 dark:text-slate-400">{index + 1}</span>
+              <span className="w-6 shrink-0 pt-0.5 text-right text-sm tabular-nums text-slate-500 dark:text-slate-400">{index + 1}</span>
               <span className="min-w-0 flex-1">
-                <span className="block font-bold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">{page.question}</span>
+                <span className="block font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">{page.question}</span>
                 <span className="mt-1 block text-sm leading-relaxed text-slate-600 dark:text-slate-400">{page.summary}</span>
               </span>
               <ChevronRight className="mt-0.5 shrink-0 text-slate-400" />

@@ -232,8 +232,8 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center p-0 sm:p-6 sm:pt-[10vh]" role="dialog" aria-modal="true" aria-label="Search">
-      <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative flex h-full w-full flex-col overflow-hidden bg-white shadow-2xl dark:bg-slate-900 sm:h-auto sm:max-h-[75vh] sm:max-w-2xl sm:rounded-2xl sm:border sm:border-slate-200 sm:dark:border-slate-700">
+      <div className="absolute inset-0 bg-slate-950/50" onClick={onClose} />
+      <div className="relative flex h-full w-full flex-col overflow-hidden bg-panel shadow-2xl dark:bg-slate-900 sm:h-auto sm:max-h-[75vh] sm:max-w-2xl sm:rounded-2xl sm:border sm:border-slate-200 sm:dark:border-slate-700">
         <div className="flex items-center gap-3 border-b border-slate-200 px-4 dark:border-slate-800">
           <SearchIcon className="shrink-0 text-slate-400" />
           <input
@@ -242,7 +242,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
             placeholder="Search topics, questions, concepts…"
-            className="h-14 flex-1 bg-transparent text-base text-slate-900 outline-none placeholder:text-slate-400 focus-visible:ring-0 focus-visible:ring-offset-0 dark:text-white"
+            className="h-14 flex-1 bg-transparent text-base text-slate-900 outline-none placeholder:text-slate-500 focus-visible:ring-0 focus-visible:ring-offset-0 dark:text-slate-100"
             enterKeyHint="search"
             autoComplete="off"
             spellCheck={false}
@@ -269,7 +269,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
                 }}
                 className={`rounded-full px-3 py-1 font-semibold transition-colors ${
                   everywhere === option.value
-                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                    ? 'bg-slate-900 text-white dark:bg-panel dark:text-slate-900'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
                 }`}
               >
@@ -317,7 +317,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
                   <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                     {ref ? `${ref.platform.name} · ${ref.section.title}` : compared ? 'One question, four platforms' : path ? 'Career path' : hit.topic}
                   </div>
-                  <div className="mt-0.5 font-bold text-slate-900 dark:text-white">
+                  <div className="mt-0.5 font-semibold text-slate-900 dark:text-slate-100">
                     <Highlight text={isTitle ? hit.heading : `${title}${hit.heading ? ` › ${hit.heading}` : ''}`} terms={terms} />
                   </div>
                   {hit.snippet && (
@@ -330,7 +330,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
             );
           })}
         </ul>
-        <div className="hidden border-t border-slate-200 px-4 py-2 text-xs text-slate-400 dark:border-slate-800 sm:block">
+        <div className="hidden border-t border-slate-200 px-4 py-2 text-xs text-slate-500 dark:text-slate-400 dark:border-slate-800 sm:block">
           ↑ ↓ to move · Enter to open · Esc to close
         </div>
       </div>

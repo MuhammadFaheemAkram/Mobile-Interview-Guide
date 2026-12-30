@@ -17,7 +17,7 @@ const AWAY = 60_000;
 /** The clock doesn't take the box away from somebody who is typing. */
 const TYPING = 8_000;
 
-const heading = 'font-extrabold tracking-tight text-slate-900 dark:text-white';
+const heading = 'font-semibold tracking-tight text-slate-900 dark:text-slate-100';
 const muted = 'text-slate-600 dark:text-slate-400';
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -44,8 +44,8 @@ export function RoundPage({ platform }: { platform: Platform }) {
 
 function Breadcrumb({ to, children }: { to: string; children: string }) {
   return (
-    <nav className="text-sm font-semibold text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
-      <Link to={to} className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-white">
+    <nav className="text-[0.9375rem] text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
+      <Link to={to} className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
         <ChevronLeft width={14} height={14} /> {children}
       </Link>
     </nav>
@@ -75,8 +75,8 @@ function RoundIndex({ platform, cases }: { platform: Platform; cases: TopicRef[]
   return (
     <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <Breadcrumb to={`/${platform.id}`}>{platform.name}</Breadcrumb>
-      <h1 className={`mt-3 text-3xl sm:text-4xl ${heading}`}>Timed design round</h1>
-      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+      <h1 className={`mt-3 text-[2rem] leading-tight sm:text-[2.625rem] ${heading}`}>Timed design round</h1>
+      <p className="mt-3 lede">
         One question and {ROUND_MINUTES} minutes, like the real interview. The clock moves you through six steps while you type notes. The sample answer stays hidden until you stop, and then you score yourself against it.
       </p>
 
@@ -104,9 +104,9 @@ function RoundIndex({ platform, cases }: { platform: Platform; cases: TopicRef[]
                     <li key={item.topic.id}>
                       <Link to={roundPath(item)} className="group flex items-center gap-4 px-4 py-4 sm:px-5">
                         <span className="min-w-0 flex-1">
-                          <span className="block font-bold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">{item.topic.title}</span>
+                          <span className="block font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">{item.topic.title}</span>
                           <span className={`mt-0.5 block text-sm leading-relaxed ${muted}`}>{item.topic.round}</span>
-                          {last && <span className="mt-1 block text-sm font-bold text-emerald-700 dark:text-emerald-300">{last}</span>}
+                          {last && <span className="mt-1 block text-sm font-semibold text-emerald-700 dark:text-emerald-300">{last}</span>}
                         </span>
                         <ChevronRight className="shrink-0 text-slate-400" />
                       </Link>
@@ -134,21 +134,21 @@ function RoundReady({ platform, refInfo, other }: { platform: Platform; refInfo:
   return (
     <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <Breadcrumb to={`/${platform.id}/round`}>All cases</Breadcrumb>
-      <h1 className={`mt-3 text-3xl sm:text-4xl ${heading}`}>{topic.title}</h1>
-      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+      <h1 className={`mt-3 text-[2rem] leading-tight sm:text-[2.625rem] ${heading}`}>{topic.title}</h1>
+      <p className="mt-3 lede">
         {ROUND_MINUTES} minutes in six steps. Talk out loud as you would to an interviewer, draw on paper, and type the short version here. The question appears when the clock starts.
       </p>
-      {last && <p className="mt-3 font-bold text-emerald-700 dark:text-emerald-300">Your last round: {last}</p>}
+      {last && <p className="mt-3 font-semibold text-emerald-700 dark:text-emerald-300">Your last round: {last}</p>}
 
       <ol className="card mt-6 divide-y divide-slate-100 dark:divide-slate-800">
         {STEPS.map((step, index) => (
           <li key={step.name} className="flex items-baseline gap-4 px-4 py-3 sm:px-5">
-            <span className="w-4 shrink-0 text-sm font-bold tabular-nums text-slate-500 dark:text-slate-400">{index + 1}</span>
+            <span className="w-4 shrink-0 text-sm tabular-nums text-slate-500 dark:text-slate-400">{index + 1}</span>
             <span className="min-w-0 flex-1">
-              <span className="font-bold text-slate-900 dark:text-white">{step.name}</span>
+              <span className="font-semibold text-slate-900 dark:text-slate-100">{step.name}</span>
               <span className={`mt-0.5 block text-sm ${muted}`}>{step.goal}</span>
             </span>
-            <span className="shrink-0 text-sm font-semibold tabular-nums text-slate-500 dark:text-slate-400">{step.minutes} min</span>
+            <span className="shrink-0 text-sm tabular-nums text-slate-500 dark:text-slate-400">{step.minutes} min</span>
           </li>
         ))}
       </ol>
@@ -156,7 +156,7 @@ function RoundReady({ platform, refInfo, other }: { platform: Platform; refInfo:
       {running && (
         <p className="mt-6 rounded-xl bg-amber-50 px-4 py-3 leading-relaxed text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
           You have a round open: {running.topic.title}.{' '}
-          <Link to={roundPath(running)} className="font-bold underline underline-offset-4">
+          <Link to={roundPath(running)} className="font-semibold underline underline-offset-4">
             Go on with it
           </Link>
           , or start here and lose its notes.
@@ -215,7 +215,7 @@ function RoundRun({ platform, refInfo, active }: { platform: Platform; refInfo: 
     return (
       <div className="mx-auto max-w-2xl px-4 pb-24 pt-10 sm:px-8 sm:pt-16">
         <h1 className={`text-3xl ${heading}`}>Your round is still here</h1>
-        <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+        <p className="mt-3 lede">
           {refInfo.topic.title}, at {clock(before / 1000)} of {ROUND_MINUTES}:00. This page was closed for {away < 90 * 60_000 ? `about ${Math.max(1, Math.round(away / 60_000))} min` : 'a while'}. Your notes are saved.
         </p>
         <div className="mt-6 flex flex-col gap-3 sm:flex-row">
@@ -367,7 +367,7 @@ function RoundClock({ refInfo, active, round, failed }: { refInfo: TopicRef; act
           )}
         </div>
         <div className="flex flex-col">
-          <label htmlFor="round-notes" className="font-bold text-slate-900 dark:text-white">
+          <label htmlFor="round-notes" className="font-semibold text-slate-900 dark:text-slate-100">
             Your notes for this step
           </label>
           <textarea
@@ -380,12 +380,12 @@ function RoundClock({ refInfo, active, round, failed }: { refInfo: TopicRef; act
               updateRound((current) => ({ notes: current.notes.map((note, index) => (index === current.step ? value : note)) }));
             }}
             placeholder="Short lines are enough. You will compare them with the sample answer."
-            className="mt-2 min-h-[12rem] w-full flex-1 resize-y rounded-2xl border border-slate-300 bg-white p-4 text-base leading-relaxed text-slate-900 placeholder:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white dark:placeholder:text-slate-400 lg:min-h-[22rem]"
+            className="mt-2 min-h-[12rem] w-full flex-1 resize-y rounded-2xl border border-slate-300 bg-panel p-4 text-base leading-relaxed text-slate-900 placeholder:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400 lg:min-h-[22rem]"
           />
         </div>
       </div>
 
-      <div className="sticky bottom-0 -mx-4 flex gap-3 border-t border-slate-200 bg-paper/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur dark:border-slate-800 dark:bg-paper-dark/95 sm:-mx-8 sm:px-8">
+      <div className="sticky bottom-0 -mx-4 flex gap-3 border-t border-slate-200 bg-paper px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 dark:border-slate-800 dark:bg-paper-dark sm:-mx-8 sm:px-8">
         {active.step < STEPS.length - 1 && !over ? (
           <>
             <button type="button" className={`${primaryButton} flex-1 lg:flex-none lg:px-10`} onClick={() => goTo(active.step + 1, true)}>
@@ -426,7 +426,7 @@ function StepBar({ view, seconds, notes, onPick }: { view: number; seconds: numb
               </span>
               <span
                 className={`mt-1.5 block truncate text-center text-sm sm:text-left ${
-                  view === index ? 'font-extrabold text-slate-900 dark:text-white' : 'font-semibold text-slate-500 group-hover:text-slate-900 dark:text-slate-400 dark:group-hover:text-white'
+                  view === index ? 'font-semibold text-slate-900 dark:text-slate-100' : 'font-semibold text-slate-500 group-hover:text-slate-900 dark:text-slate-400 dark:group-hover:text-slate-100'
                 }`}
               >
                 {index + 1}
@@ -459,10 +459,10 @@ function Interviewer({ round, failed, asked }: { round: Round | null; failed: bo
                 className={`w-full rounded-xl border px-4 py-2.5 text-left leading-snug transition-colors ${
                   open
                     ? 'border-emerald-300 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/40'
-                    : 'border-slate-300 bg-white hover:border-brand-400 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-brand-500'
+                    : 'border-slate-300 bg-panel hover:border-brand-400 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-brand-500'
                 }`}
               >
-                <span className="block font-semibold text-slate-900 dark:text-white">
+                <span className="block font-semibold text-slate-900 dark:text-slate-100">
                   <InlineCode text={ask.question} />
                 </span>
                 {open && (
@@ -487,7 +487,7 @@ function RoundScore({ platform, refInfo, active, round, failed }: { platform: Pl
     return (
       <div className="mx-auto max-w-3xl px-4 pb-24 pt-10 sm:px-8 sm:pt-16">
         <h1 className={`text-3xl ${heading}`}>Score your answer</h1>
-        <p className="mt-3 text-lg text-slate-600 dark:text-slate-300">{failed ? 'The sample answer could not load. Your notes are saved, and this page keeps trying.' : 'Loading the sample answer…'}</p>
+        <p className="mt-3 lede">{failed ? 'The sample answer could not load. Your notes are saved, and this page keeps trying.' : 'Loading the sample answer…'}</p>
       </div>
     );
   }
@@ -504,11 +504,11 @@ function RoundScore({ platform, refInfo, active, round, failed }: { platform: Pl
 
   return (
     <div className="mx-auto max-w-3xl px-4 pt-8 sm:px-8 sm:pt-12">
-      <p className={`text-sm font-bold ${muted}`}>
+      <p className={`text-sm font-semibold ${muted}`}>
         {refInfo.topic.title}, {Math.max(1, Math.round(active.used / 60_000))} of {ROUND_MINUTES} min
       </p>
-      <h1 className={`mt-2 text-3xl sm:text-4xl ${heading}`}>Score your answer</h1>
-      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+      <h1 className={`mt-2 text-[2rem] leading-tight sm:text-[2.625rem] ${heading}`}>Score your answer</h1>
+      <p className="mt-3 lede">
         Tick what you wrote or said out loud. Be strict: an interviewer only counts what they heard.
       </p>
 
@@ -517,18 +517,18 @@ function RoundScore({ platform, refInfo, active, round, failed }: { platform: Pl
           <h2 className={`text-2xl ${heading}`}>
             {index + 1}. {step.name}
           </h2>
-          <h3 className={`mt-4 text-sm font-bold ${muted}`}>Your notes</h3>
+          <h3 className={`mt-4 font-sans text-sm font-semibold ${muted}`}>Your notes</h3>
           {active.notes[index].trim() ? (
             <p className="mt-1 whitespace-pre-wrap break-words rounded-2xl bg-slate-100 px-4 py-3 leading-relaxed text-slate-900 dark:bg-slate-900 dark:text-slate-100">{active.notes[index].trim()}</p>
           ) : (
             <p className={`mt-1 ${muted}`}>Nothing typed for this step.</p>
           )}
-          <h3 className={`mt-5 text-sm font-bold ${muted}`}>Did your answer have this?</h3>
+          <h3 className={`mt-5 font-sans text-sm font-semibold ${muted}`}>Did your answer have this?</h3>
           <ul className="card mt-2 divide-y divide-slate-100 dark:divide-slate-800">
             {round.checks.map((check, at) => check.step === index && <CheckRow key={check.text} check={check} on={has(at)} onToggle={() => toggle(check.text)} />)}
           </ul>
           <details className="mt-4 rounded-2xl border border-slate-200 dark:border-slate-800">
-            <summary className="cursor-pointer px-4 py-3 font-bold text-brand-700 dark:text-brand-300 sm:px-5">Show the sample answer</summary>
+            <summary className="cursor-pointer px-4 py-3 font-semibold text-brand-700 dark:text-brand-300 sm:px-5">Show the sample answer</summary>
             <div className="article prose prose-slate border-t border-slate-200 px-4 py-4 dark:border-slate-800 dark:prose-invert sm:px-5">
               <Suspense fallback={null}>
                 <Markdown source={round.samples[index]} />
@@ -538,11 +538,11 @@ function RoundScore({ platform, refInfo, active, round, failed }: { platform: Pl
         </section>
       ))}
 
-      <div className="sticky bottom-0 -mx-4 mt-12 flex items-center gap-4 border-t border-slate-200 bg-paper/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur dark:border-slate-800 dark:bg-paper-dark/95 sm:-mx-8 sm:px-8">
+      <div className="sticky bottom-0 -mx-4 mt-12 flex items-center gap-4 border-t border-slate-200 bg-paper px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 dark:border-slate-800 dark:bg-paper-dark sm:-mx-8 sm:px-8">
         <p className="min-w-0 flex-1 text-sm font-semibold leading-snug text-slate-700 dark:text-slate-300" aria-live="polite">
           {LEVELS.map(({ id, name }) => (
             <span key={id} className="mr-3 inline-block whitespace-nowrap">
-              {name} <span className="font-extrabold tabular-nums text-slate-900 dark:text-white">{got[id]}/{of[id]}</span>
+              {name} <span className="font-semibold tabular-nums text-slate-900 dark:text-slate-100">{got[id]}/{of[id]}</span>
             </span>
           ))}
         </p>
@@ -612,11 +612,11 @@ function RoundSummary({ platform, refInfo }: { platform: Platform; refInfo: Topi
 
   return (
     <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-14">
-      <p className={`text-sm font-bold ${muted}`}>{refInfo.topic.title}, timed round</p>
+      <p className={`text-sm font-semibold ${muted}`}>{refInfo.topic.title}, timed round</p>
       <h1 ref={title} tabIndex={-1} className={`mt-2 text-4xl !outline-none !ring-0 ${heading}`}>
         {level ? `This reads as a ${levelName(level)!.toLowerCase()} answer` : 'Not there yet, and now you know why'}
       </h1>
-      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+      <p className="mt-3 lede">
         {level ? VERDICT[level] : 'The basics below were missing. Read the case once, then try the round again in a few days.'}
       </p>
       {before && <p className={`mt-3 ${muted}`}>Last time{earlier ? ` it read as ${earlier.toLowerCase()}` : ' it wasn’t there yet'}, {relativeDayInline(dayOf(before.at))}.</p>}
@@ -624,7 +624,7 @@ function RoundSummary({ platform, refInfo }: { platform: Platform; refInfo: Topi
       <dl className="mt-8 space-y-4">
         {LEVELS.map(({ id, name }) => (
           <div key={id}>
-            <div className="flex justify-between gap-4 font-bold text-slate-900 dark:text-white">
+            <div className="flex justify-between gap-4 font-semibold text-slate-900 dark:text-slate-100">
               <dt>{name}</dt>
               <dd className="tabular-nums">
                 {result.got[id]} of {result.of[id]}
@@ -643,11 +643,11 @@ function RoundSummary({ platform, refInfo }: { platform: Platform; refInfo: Topi
           <h2 className={`text-xl ${heading}`}>What to add next time</h2>
           {next.map((item) => (
             <div key={item.id} className="mt-4">
-              <h3 className={`text-sm font-bold ${muted}`}>{item.name}</h3>
+              <h3 className={`font-sans text-sm font-semibold ${muted}`}>{item.name}</h3>
               <ul className="mt-1.5 space-y-2">
                 {item.checks.map((check) => (
                   <li key={check.text} className="leading-relaxed text-slate-800 dark:text-slate-200">
-                    <span className="font-bold text-slate-900 dark:text-white">{STEPS[check.step].name}:</span> <InlineCode text={check.text} />
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">{STEPS[check.step].name}:</span> <InlineCode text={check.text} />
                   </li>
                 ))}
               </ul>
@@ -669,13 +669,13 @@ function RoundSummary({ platform, refInfo }: { platform: Platform; refInfo: Topi
       </div>
       {result.notes.some((note) => note.trim()) && (
         <details className="mt-8 rounded-2xl border border-slate-200 dark:border-slate-800">
-          <summary className="cursor-pointer px-5 py-3 font-bold text-brand-700 dark:text-brand-300">Your notes from this round</summary>
+          <summary className="cursor-pointer px-5 py-3 font-semibold text-brand-700 dark:text-brand-300">Your notes from this round</summary>
           <div className="space-y-4 border-t border-slate-200 px-5 py-4 dark:border-slate-800">
             {STEPS.map(
               (step, index) =>
                 result.notes[index]?.trim() && (
                   <div key={step.name}>
-                    <h3 className="font-bold text-slate-900 dark:text-white">{step.name}</h3>
+                    <h3 className="font-semibold text-slate-900 dark:text-slate-100">{step.name}</h3>
                     <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed text-slate-700 dark:text-slate-300">{result.notes[index].trim()}</p>
                   </div>
                 ),

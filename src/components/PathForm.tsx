@@ -7,7 +7,7 @@ import type { PathChoice } from '../lib/storage';
 import { ChevronRight } from './Icons';
 import { Choice, primaryButton } from './ui';
 
-const legend = 'mb-2.5 text-base font-extrabold text-slate-900 dark:text-white';
+const legend = 'mb-2.5 text-base font-semibold text-slate-900 dark:text-slate-100';
 const hint = '-mt-1.5 mb-3 text-sm leading-relaxed text-slate-600 dark:text-slate-400';
 
 /** The paths that are written for this background, the main one first. */
@@ -136,7 +136,7 @@ export function PathForm({ paths, replaces, onSubmit }: { paths: CareerPath[]; r
             'Answer the first two questions and you see how long your path is.'
           ) : left ? (
             <>
-              <strong className="text-slate-900 dark:text-white">{path.title}:</strong> <PathSize minutes={view.minutes} topics={view.topics} stages={left} hours={hours} />
+              <strong className="text-slate-900 dark:text-slate-100">{path.title}:</strong> <PathSize minutes={view.minutes} topics={view.topics} stages={left} hours={hours} />
               {replaces && replaces !== path.slug && ' It takes the place of the path you are on. Finished topics and projects stay.'}
             </>
           ) : (

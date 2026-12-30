@@ -94,8 +94,8 @@ export function PlanItemRow({ plan, item, carried = false }: { plan: Plan; item:
       <Link to={itemPath(plan, item)} className="group flex min-w-0 flex-1 items-center gap-3 py-3.5 pr-4">
         <span className="min-w-0 flex-1">
           <span
-            className={`block font-bold leading-snug group-hover:text-brand-700 dark:group-hover:text-brand-300 ${
-              finished ? 'text-slate-500 line-through decoration-slate-400 dark:text-slate-400' : 'text-slate-900 dark:text-white'
+            className={`block font-semibold leading-snug group-hover:text-brand-700 dark:group-hover:text-brand-300 ${
+              finished ? 'text-slate-500 line-through decoration-slate-400 dark:text-slate-400' : 'text-slate-900 dark:text-slate-100'
             }`}
           >
             {carried && 'Carry on: '}
@@ -106,7 +106,7 @@ export function PlanItemRow({ plan, item, carried = false }: { plan: Plan; item:
             {continues && !finished && ', carries on the next day'}
           </span>
         </span>
-        <span className="shrink-0 text-sm font-semibold tabular-nums text-slate-500 dark:text-slate-400">{duration(item.minutes)}</span>
+        <span className="shrink-0 text-sm tabular-nums text-slate-500 dark:text-slate-400">{duration(item.minutes)}</span>
       </Link>
     </li>
   );

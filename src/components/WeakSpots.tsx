@@ -13,7 +13,7 @@ export function WeakSpots({ platform, main = false, className = '' }: { platform
   if (!weak.length) return null;
   return (
     <section className={`card p-5 ${className}`} aria-labelledby="weak-spots">
-      <h2 id="weak-spots" className="text-lg font-extrabold text-slate-900 dark:text-white">
+      <h2 id="weak-spots" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
         Your weak spots
       </h2>
       <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">Where your first answers went wrong most often, in the quiz and out loud.</p>
@@ -40,7 +40,7 @@ function WeakRow({ item: { section, missed, almost, got } }: { item: WeakSection
   return (
     <li>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <Link to={`/${section.id}`} className="font-bold text-slate-900 hover:text-brand-700 dark:text-white dark:hover:text-brand-300">
+        <Link to={`/${section.id}`} className="font-semibold text-slate-900 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300">
           {section.title}
         </Link>
         <span className="text-sm text-slate-600 dark:text-slate-400">

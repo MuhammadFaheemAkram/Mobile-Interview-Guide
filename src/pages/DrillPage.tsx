@@ -98,10 +98,10 @@ function DrillStart({ platform }: { platform: Platform }) {
   spoken.push(['set=all', 'The whole track', 'Ten questions from anywhere, to find gaps you don’t know about']);
 
   return (
-    <div className="guide-surface mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+    <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <Breadcrumb platform={platform} />
-      <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">Quick drill</h1>
-      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">Answer first, read later. What you miss comes back at the end of the round, and again tomorrow.</p>
+      <h1 className="mt-3 text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.625rem]">Quick drill</h1>
+      <p className="mt-3 lede">Answer first, read later. What you miss comes back at the end of the round, and again tomorrow.</p>
 
       {started && <ReadinessPanel platform={platform} className="mt-7" />}
 
@@ -134,14 +134,14 @@ function DrillStart({ platform }: { platform: Platform }) {
       {!started && <ReadinessPanel platform={platform} className="mt-9" />}
 
       <section className="card mt-9 p-5">
-        <label htmlFor="drill-section" className="block text-lg font-extrabold text-slate-900 dark:text-white">
+        <label htmlFor="drill-section" className="block text-lg font-semibold text-slate-900 dark:text-slate-100">
           One section
         </label>
         <select
           id="drill-section"
           value={section}
           onChange={(event) => setSection(event.target.value)}
-          className="mt-3 min-h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+          className="mt-3 min-h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-panel px-3 text-base font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
         >
           {platform.sections
             .filter((item) => item.topics.some((topic) => topic.questions > 0))
@@ -165,7 +165,7 @@ function DrillStart({ platform }: { platform: Platform }) {
       <WeakSpots platform={platform} className="mt-3" />
 
       <section className="mt-10 border-t border-slate-200 pt-8 dark:border-slate-800">
-        <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Drill with a friend</h2>
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Drill with a friend</h2>
         <p className="mt-1 leading-relaxed text-slate-600 dark:text-slate-400">
           Get a link that opens the same ten critical questions for both of you. No account needed.
         </p>
@@ -173,7 +173,7 @@ function DrillStart({ platform }: { platform: Platform }) {
           {link ? (
             <>
               <ShareSet platform={platform} ids={link} />
-              <Link to={sharedSetPath(platform.id, link)} className="mt-2 inline-flex min-h-11 items-center gap-1 font-bold text-brand-700 hover:underline dark:text-brand-300">
+              <Link to={sharedSetPath(platform.id, link)} className="mt-2 inline-flex min-h-11 items-center gap-1 font-semibold text-brand-700 hover:underline dark:text-brand-300">
                 Answer them yourself <ChevronRight width={16} height={16} />
               </Link>
             </>
@@ -188,7 +188,7 @@ function DrillStart({ platform }: { platform: Platform }) {
   );
 }
 
-const groupTitle = 'text-xl font-extrabold tracking-tight text-slate-900 dark:text-white';
+const groupTitle = 'text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100';
 
 function StartRow({ to, title, text, featured = false }: { to: string; title: string; text: string; featured?: boolean }) {
   return (
@@ -197,13 +197,13 @@ function StartRow({ to, title, text, featured = false }: { to: string; title: st
         to={to}
         className={`flex items-center gap-4 rounded-2xl border p-5 transition-colors ${
           featured
-            ? 'guide-primary-action border-transparent bg-brand-600 text-white'
-            : 'border-slate-200 bg-white text-slate-900 hover:border-brand-400 dark:border-slate-800 dark:bg-panel-dark dark:text-white dark:hover:border-brand-500'
+            ? 'border-brand-700 bg-brand-700 text-white hover:border-brand-800 hover:bg-brand-800 dark:border-brand-600 dark:bg-brand-600 dark:hover:bg-brand-500'
+            : 'border-slate-200 bg-panel text-slate-900 hover:border-brand-400 dark:border-slate-800 dark:bg-panel-dark dark:text-slate-100 dark:hover:border-brand-500'
         }`}
       >
         <span className="flex-1">
-          <span className="block text-lg font-extrabold">{title}</span>
-          <span className={`mt-0.5 block text-sm ${featured ? 'text-white/90' : 'text-slate-600 dark:text-slate-400'}`}>{text}</span>
+          <span className="block text-lg font-semibold">{title}</span>
+          <span className={`mt-0.5 block text-sm ${featured ? 'text-brand-100' : 'text-slate-600 dark:text-slate-400'}`}>{text}</span>
         </span>
         <ChevronRight className="shrink-0" />
       </Link>
@@ -255,11 +255,11 @@ function SharedSet({ platform, search }: { platform: Platform; search: string })
   const missing = asked - found;
   return (
     <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-14">
-      <p className="font-bold text-slate-600 dark:text-slate-400">Someone sent you these</p>
-      <h1 className="mt-2 text-4xl font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white">
+      <p className="font-semibold text-slate-600 dark:text-slate-400">Someone sent you these</p>
+      <h1 className="mt-2 text-4xl font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100">
         {NUMBERS[found]} {platform.name} interview {found === 1 ? 'question' : 'questions'}
       </h1>
-      <p className="mt-4 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+      <p className="mt-4 lede">
         Answer each one out loud within 90 seconds, then open the answer and say how close you were. It's the same set your friend has, in the same order.
       </p>
       {missing > 0 && (
@@ -279,8 +279,8 @@ function SharedSet({ platform, search }: { platform: Platform; search: string })
 
 function Breadcrumb({ platform }: { platform: Platform }) {
   return (
-    <nav className="text-sm font-semibold text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
-      <Link to={`/${platform.id}`} className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-white">
+    <nav className="text-[0.9375rem] text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
+      <Link to={`/${platform.id}`} className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
         <ChevronLeft width={14} height={14} /> {platform.name}
       </Link>
     </nav>
@@ -431,17 +431,17 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
         <div className="flex-1">
           <ProgressBar value={position} max={queue.length} label="Questions answered" />
         </div>
-        <Link to={`/${platform.id}/drill`} className="text-sm font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
+        <Link to={`/${platform.id}/drill`} className="text-sm font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100">
           Stop
         </Link>
       </div>
-      <p className="mt-3 text-sm font-semibold text-slate-600 dark:text-slate-400">
+      <p className="mt-3 text-sm text-slate-600 dark:text-slate-400">
         {returning ? 'Back again: you missed this one' : `Question ${position + 1} of ${size}`}
         {ref && ` · ${ref.topic.title}`}
       </p>
 
       <div className="flex-1 pb-6">
-        <h1 ref={title} tabIndex={-1} className="mt-5 text-2xl font-extrabold leading-snug tracking-tight text-slate-900 !outline-none !ring-0 dark:text-white sm:text-3xl sm:leading-snug">
+        <h1 ref={title} tabIndex={-1} className="mt-5 text-2xl font-semibold leading-snug tracking-tight text-slate-900 !outline-none !ring-0 dark:text-slate-100 sm:text-3xl sm:leading-snug">
           <InlineCode text={question.text} />
         </h1>
         {open ? (
@@ -449,7 +449,7 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
             {points && (
               <>
                 <Checklist points={points} ticked={ticked} onToggle={toggle} />
-                <h2 className="mb-3 mt-9 text-sm font-bold text-slate-600 dark:text-slate-400">The full answer</h2>
+                <h2 className="mb-3 mt-9 text-sm text-slate-600 dark:text-slate-400">The full answer</h2>
               </>
             )}
             <div className="article prose prose-slate dark:prose-invert">
@@ -458,7 +458,7 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
               </Suspense>
             </div>
             {ref && (
-              <Link to={`/${question.topic}#q${question.number}`} className="mt-6 inline-flex min-h-11 items-center gap-1 font-bold text-brand-700 hover:underline dark:text-brand-300">
+              <Link to={`/${question.topic}#q${question.number}`} className="mt-6 inline-flex min-h-11 items-center gap-1 font-semibold text-brand-700 hover:underline dark:text-brand-300">
                 Read it in {ref.topic.title} <ChevronRight width={16} height={16} />
               </Link>
             )}
@@ -473,15 +473,15 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
         )}
       </div>
 
-      <div className="sticky bottom-0 -mx-4 border-t border-slate-200 bg-paper/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur dark:border-slate-800 dark:bg-paper-dark/95 sm:-mx-8 sm:px-8">
+      <div className="sticky bottom-0 -mx-4 border-t border-slate-200 bg-paper px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 dark:border-slate-800 dark:bg-paper-dark sm:-mx-8 sm:px-8">
         {open && points ? (
           <div className="flex items-center gap-4">
-            <p className="min-w-0 flex-1 font-bold leading-tight text-slate-900 dark:text-white" aria-live="polite">
+            <p className="min-w-0 flex-1 font-semibold leading-tight text-slate-900 dark:text-slate-100" aria-live="polite">
               <span className="tabular-nums">
                 {ticked.length} of {points.length}
               </span>{' '}
               points
-              <span className="block text-sm font-semibold text-slate-600 dark:text-slate-400">{VERDICT[rateChecklist(ticked.length, points.length)]}</span>
+              <span className="block text-sm text-slate-600 dark:text-slate-400">{VERDICT[rateChecklist(ticked.length, points.length)]}</span>
             </p>
             <button type="button" className={`${primaryButton} shrink-0 px-7`} onClick={finish}>
               Next
@@ -489,7 +489,7 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
           </div>
         ) : open ? (
           <div role="group" aria-label="How did you do?">
-            <p className="mb-2 text-center text-sm font-semibold text-slate-600 dark:text-slate-400">How close was your answer?</p>
+            <p className="mb-2 text-center text-sm text-slate-600 dark:text-slate-400">How close was your answer?</p>
             <div className="grid grid-cols-3 gap-2 sm:gap-3">
               <RateButton tone="missed" shortcut="1" onClick={() => answer('missed')}>
                 Missed
@@ -529,7 +529,7 @@ const VERDICT: Record<DrillResult, string> = {
 function Checklist({ points, ticked, onToggle }: { points: string[]; ticked: number[]; onToggle: (index: number) => void }) {
   return (
     <section aria-labelledby="checklist">
-      <h2 id="checklist" className="text-lg font-extrabold text-slate-900 dark:text-white">
+      <h2 id="checklist" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
         Which of these did you say?
       </h2>
       <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">Be strict: an interviewer only counts what they heard.</p>
@@ -556,7 +556,7 @@ function Checklist({ points, ticked, onToggle }: { points: string[]; ticked: num
 
 function RateButton({ tone, shortcut, onClick, children }: { tone: DrillResult; shortcut: string; onClick: () => void; children: string }) {
   return (
-    <button type="button" onClick={onClick} aria-keyshortcuts={shortcut} className={`min-h-14 rounded-xl px-2 text-base font-extrabold transition-colors ${TONES[tone]}`}>
+    <button type="button" onClick={onClick} aria-keyshortcuts={shortcut} className={`min-h-14 rounded-xl px-2 text-base font-semibold transition-colors ${TONES[tone]}`}>
       {children}
     </button>
   );
@@ -598,7 +598,7 @@ function Timer() {
         />
       </svg>
       <div>
-        <p className="font-bold text-slate-900 dark:text-white">
+        <p className="font-semibold text-slate-900 dark:text-slate-100">
           {left > 0 ? (
             <>
               Say your answer out loud. <span className="tabular-nums">{left} s</span>
@@ -620,8 +620,8 @@ function Timer() {
 function Message({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
     <div className="mx-auto max-w-2xl px-4 pb-24 pt-16 sm:px-8">
-      <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">{title}</h1>
-      <div className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">{children}</div>
+      <h1 className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">{title}</h1>
+      <div className="mt-3 lede">{children}</div>
     </div>
   );
 }
@@ -640,11 +640,11 @@ function Summary({ platform, set, answers, onAgain }: { platform: Platform; set:
 
   return (
     <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-14">
-      <p className="text-sm font-bold text-slate-600 dark:text-slate-400">{platform.name} drill</p>
-      <h1 ref={heading} tabIndex={-1} className="mt-2 text-4xl font-extrabold tracking-tight text-slate-900 !outline-none !ring-0 dark:text-white">
+      <p className="text-sm text-slate-600 dark:text-slate-400">{platform.name} drill</p>
+      <h1 ref={heading} tabIndex={-1} className="mt-2 text-4xl font-semibold tracking-tight text-slate-900 !outline-none !ring-0 dark:text-slate-100">
         {got} of {first.length} answered well
       </h1>
-      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+      <p className="mt-3 lede">
         {weak.length === 0
           ? 'All of them, out loud and in time. These come back after a longer gap.'
           : `${plural(weak.length, 'answer needs', 'answers need')} another look. Read the topic, not only the answer.`}
@@ -659,7 +659,7 @@ function Summary({ platform, set, answers, onAgain }: { platform: Platform; set:
               <li key={question.id}>
                 <Link to={`/${question.topic}?view=short`} className="group flex items-start gap-3 px-5 py-4">
                   <span className="min-w-0 flex-1">
-                    <span className="block font-bold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">
+                    <span className="block font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">
                       <InlineCode text={question.text} />
                     </span>
                     <span className="mt-1 block text-sm text-slate-600 dark:text-slate-400">
@@ -704,7 +704,7 @@ function Summary({ platform, set, answers, onAgain }: { platform: Platform; set:
       {set.kind !== 'weak' && <WeakSpots platform={platform} className="mt-3" />}
 
       <section className="mt-10 border-t border-slate-200 pt-8 dark:border-slate-800">
-        <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">{first.length === 1 ? 'Send this question' : `Send these ${first.length}`} to a friend</h2>
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{first.length === 1 ? 'Send this question' : `Send these ${first.length}`} to a friend</h2>
         <p className="mb-4 mt-1 leading-relaxed text-slate-600 dark:text-slate-400">They get the same questions in the same order, and none of your answers.</p>
         <ShareSet platform={platform} ids={ids} />
       </section>

@@ -117,9 +117,9 @@ const plain = (text: string) => text.replace(/[`*]/g, '');
 function Frame({ base, sidebar, children }: { base: string; sidebar?: boolean; children: ReactNode }) {
   return (
     <div className="min-h-screen">
-      <header className="guide-header sticky top-0 z-40 h-[var(--header-h)] border-b border-slate-200/80 dark:border-slate-800/80">
-        <div className="mx-auto flex h-full max-w-[90rem] items-center gap-2 px-3 sm:px-5">
-          <a href={base} className="font-extrabold tracking-tight text-slate-900 dark:text-white">
+      <header className="site-header">
+        <div className="mx-auto flex h-full max-w-[90rem] items-center gap-2 px-3.5 sm:px-7">
+          <a href={base} className="font-semibold tracking-tight text-slate-900 dark:text-slate-100">
             {SITE_NAME}
           </a>
         </div>
@@ -132,12 +132,12 @@ function Frame({ base, sidebar, children }: { base: string; sidebar?: boolean; c
   );
 }
 
-const h1 = 'text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl';
-const lead = 'mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300';
+const h1 = 'text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 sm:text-4xl';
+const lead = 'mt-3 lede';
 
 function Listing({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
   return (
-    <div className="guide-surface mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <h1 className={h1}>{title}</h1>
       <p className={lead}>{text}</p>
       {children && <div className="article prose prose-slate mt-8 dark:prose-invert">{children}</div>}
@@ -273,18 +273,18 @@ function pagesOf(content: Content, base: string): Page[] {
     for (const page of comparisons) {
       const parts = splitComparison(content.comparisons.bodies.get(page.slug)!);
       const text = (source: string) => <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdown}>{source}</ReactMarkdown>;
-      const heading = 'text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white';
+      const heading = 'text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100';
       const article = 'article prose prose-slate dark:prose-invert';
       // Same widths and spacing as src/pages/ComparePage.tsx.
       render(
         { path: `/compare/${page.slug}`, title: pageText.comparison(page.title).title, description: page.summary, image: picture },
         <div className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-8 lg:pt-10">
-          <nav className="mb-4 text-sm font-semibold text-slate-500 dark:text-slate-400">
+          <nav className="mb-4 text-[0.9375rem] text-slate-500 dark:text-slate-400">
             <a href={link('/compare')} className="inline-flex min-h-8 items-center">
               {pageText.compare.title}
             </a>
           </nav>
-          <h1 className="max-w-reading text-[1.75rem] font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-4xl sm:leading-tight">{page.question}</h1>
+          <h1 className="max-w-reading text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.625rem]">{page.question}</h1>
           <div data-article="">
             <div className="mt-5 max-w-reading">
               <div className={article}>{text(parts.opening)}</div>
@@ -433,14 +433,16 @@ function pagesOf(content: Content, base: string): Page[] {
         render(
           { path: `/${topic.id}`, title: `${topic.title} · ${platform.name}`, description: topic.summary, ...common },
           // Same widths and spacing as src/pages/TopicPage.tsx, so nothing jumps when the app takes over.
-          <div className="mx-auto flex w-full max-w-[72rem] gap-10 px-4 pb-24 pt-6 sm:px-8 lg:pt-10">
+          <div className="mx-auto flex w-full max-w-[76rem] gap-16 px-5 pb-28 pt-8 sm:px-10 lg:pt-14">
             <article className="min-w-0 max-w-reading flex-1">
-              <nav className="mb-4 text-sm font-semibold text-slate-500 dark:text-slate-400">
-                <a href={link(`/${platform.id}`)}>{platform.name}</a> › <a href={link(`/${section.id}`)}>{section.title}</a>
-              </nav>
-              <h1 className="text-[2rem] font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-[2.5rem]">{topic.title}</h1>
-              <p className={lead}>{topic.summary}</p>
-              <div className="article prose prose-slate mt-8 dark:prose-invert" data-article="">
+              <div className="max-w-[var(--measure)]">
+                <nav className="mb-5 text-[0.9375rem] text-slate-500 dark:text-slate-400">
+                  <a href={link(`/${platform.id}`)}>{platform.name}</a> › <a href={link(`/${section.id}`)}>{section.title}</a>
+                </nav>
+                <h1 className="text-[2.125rem] font-semibold leading-[1.12] tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.875rem]">{topic.title}</h1>
+                <p className="lede mt-4">{topic.summary}</p>
+              </div>
+              <div className="article prose prose-slate mt-10 dark:prose-invert sm:mt-12" data-article="">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm, remarkHeadingIds, remarkCallouts, [remarkCollapsibles, { critical: topic.critical }]]}
                   components={followUps.has(topic.id) ? components(base, platform.id, followUps.get(topic.id)) : markdown}

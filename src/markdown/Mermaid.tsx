@@ -47,6 +47,41 @@ const COMPACT = {
   sequence: { width: 110, actorMargin: 16, diagramMarginX: 8, messageFontSize: 14, actorFontSize: 14 },
 };
 
+/** The site's own colours (tailwind.config.ts), so a diagram belongs to its page. */
+const COLORS = {
+  light: {
+    background: '#FFFFFF',
+    primaryColor: '#EEF4FB',
+    primaryBorderColor: '#8DB6E8',
+    primaryTextColor: '#1B2229',
+    secondaryColor: '#EDEFEE',
+    tertiaryColor: '#F5F6F5',
+    tertiaryBorderColor: '#C5CACD',
+    lineColor: '#606B75',
+    textColor: '#1B2229',
+    noteBkgColor: '#FBF3DF',
+    noteBorderColor: '#D9BE82',
+    noteTextColor: '#1B2229',
+    edgeLabelBackground: '#FFFFFF',
+  },
+  dark: {
+    darkMode: true,
+    background: '#1B2026',
+    primaryColor: '#22344B',
+    primaryBorderColor: '#4B79AE',
+    primaryTextColor: '#EDEFEE',
+    secondaryColor: '#29313A',
+    tertiaryColor: '#20262D',
+    tertiaryBorderColor: '#4A545E',
+    lineColor: '#98A1A8',
+    textColor: '#EDEFEE',
+    noteBkgColor: '#3A3322',
+    noteBorderColor: '#77673B',
+    noteTextColor: '#EDEFEE',
+    edgeLabelBackground: '#1B2026',
+  },
+} as const;
+
 export function Mermaid({ code }: { code: string }) {
   const id = 'mmd-' + useId().replace(/[^a-zA-Z0-9]/g, '');
   const [svg, setSvg] = useState<string | null>(null);
@@ -69,9 +104,10 @@ export function Mermaid({ code }: { code: string }) {
         if (initialisedFor !== `${theme}-${compact}`) {
           mermaid.initialize({
             startOnLoad: false,
-            theme: theme as 'dark' | 'default',
+            theme: 'base',
+            themeVariables: COLORS[theme === 'dark' ? 'dark' : 'light'],
             securityLevel: 'strict',
-            fontFamily: 'Manrope, system-ui, sans-serif',
+            fontFamily: '"Public Sans Variable", system-ui, sans-serif',
             flowchart: { htmlLabels: true, curve: 'basis', ...(compact && COMPACT.flowchart) },
             ...(compact && { sequence: COMPACT.sequence }),
           });

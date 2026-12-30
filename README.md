@@ -174,4 +174,5 @@ src/
 plugins/                  content scanner, ready-made pages and service worker template
 content/                  all guide content
 docs/content-guide.md     how to write content
+docs/design.md            how the site looks, and the rules behind it
 ```

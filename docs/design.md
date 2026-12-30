@@ -1,0 +1,32 @@
+# Design
+
+How the site looks and why, so a new page or component fits in. The values live in `tailwind.config.ts` (colours, fonts, weights, corners) and at the top of `src/styles.css` (tokens for text, lines and surfaces). Use those names. Don't write a hex colour in a component.
+
+## The idea
+
+A quiet place to study. Flat paper, dark ink, one deep blue, and enough white space that a long page never feels like a rush.
+
+- **Text a person reads is set in the serif** (Source Serif 4): titles, the sentence under them, and articles.
+- **Everything they press or look up is set in the sans** (Public Sans): menus, buttons, tables, lists, notes in the margin.
+- **Code** is JetBrains Mono.
+
+## Rules
+
+- **Weights:** 400 to read, 500 for labels, 600 for headings and buttons. Nothing heavier.
+- **Blue means you can press it.** One solid blue button a screen, for the main thing to do. Others have an outline.
+- **Green** is done or right, **red** is wrong, **amber** is must know and stars. Each always comes with a word or a mark, never colour alone.
+- **Track colours** (`accent` in `content/platforms.json`) appear only as the tint of a track's tile.
+- **Lines before boxes.** Lists are rows with thin lines. A card is for something you fill in or tick.
+- **No gradients, and shadows only on what floats:** menus and search.
+- **Movement** is short (about 180 ms) and only answers something the reader did. Readers who ask for less motion get none.
+- **Contrast** is at least 4.5 to 1 for text, in light and dark. Anything to tap is at least 44 pixels high, apart from links inside text.
+
+## Reading pages
+
+- A line holds about 70 characters at every text size (`--measure`). Code, tables and diagrams may run wider.
+- Line height is 1.7. A new part starts after a clear pause: white space, a thin line, then its title.
+- Questions are a list with thin lines, not a stack of boxes. Callouts are one tinted panel with their kind written on top.
+
+## Header
+
+The header follows the groups in `content/platforms.json`. A group with two or more tracks is one menu (Mobile, Security). A track alone in its group is a link. From 1280 pixels every field stands in the bar. Below that, one button names the open track and lists all of them by group. Short names and the few words under each track are in `src/content/nav.ts`.
