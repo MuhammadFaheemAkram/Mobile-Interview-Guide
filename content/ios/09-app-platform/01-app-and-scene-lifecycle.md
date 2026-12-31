@@ -244,7 +244,7 @@ import SwiftUI
 @main
 struct ShopApp: App {
     // Reuse the delegate above without @main and without configurationForConnecting:
-    // a SceneDelegate that creates its own window would replace the WindowGroup's.
+    // a SceneDelegate that creates its own window would cover the WindowGroup's.
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var appPhase   // aggregate of all scenes
     @State private var store = OrderStore()

@@ -243,7 +243,7 @@ struct AppConfig: Sendable {
     static let shared: AppConfig = {
         guard
             let raw = Bundle.main.object(forInfoDictionaryKey: "APIBaseURL") as? String,
-            let url = URL(string: raw), url.scheme == "https"
+            let url = URL(string: raw), url.scheme == "https", url.host() != nil // "//" in an xcconfig leaves "https:"
         else {
             preconditionFailure("APIBaseURL missing or invalid in Info.plist")
         }

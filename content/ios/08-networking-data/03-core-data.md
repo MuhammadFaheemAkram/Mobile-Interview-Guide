@@ -233,9 +233,10 @@ func importArticles(_ dtos: [ArticleDTO], controller: PersistenceController) asy
         let result = try context.execute(request) as? NSBatchInsertResult
         let ids = result?.result as? [NSManagedObjectID] ?? []
 
-        // Batch requests bypass contexts: tell the viewContext what changed.
+        // Batch requests bypass contexts: tell the viewContext what changed. An upsert also changes
+        // existing rows, and an FRC reloads those only if they are listed as updated.
         NSManagedObjectContext.mergeChanges(
-            fromRemoteContextSave: [NSInsertedObjectsKey: ids],
+            fromRemoteContextSave: [NSInsertedObjectsKey: ids, NSUpdatedObjectsKey: ids],
             into: [controller.container.viewContext]
         )
     }
@@ -313,7 +314,7 @@ Each target (app, widget, extension) keeps its own token key. Purge old history 
 import CoreData
 import UIKit
 
-final class ArticlesViewController: UITableViewController, NSFetchedResultsControllerDelegate {
+final class ArticlesViewController: UITableViewController, @MainActor NSFetchedResultsControllerDelegate {
     private var frc: NSFetchedResultsController<Article>!
     private var dataSource: UITableViewDiffableDataSource<String, NSManagedObjectID>!
     var context: NSManagedObjectContext!
@@ -353,8 +354,10 @@ import CoreData
 
 func makeStagedMigrationManager() -> NSStagedMigrationManager {
     // Checksums come from NSManagedObjectModel.versionChecksum or the Xcode build log.
-    let v1 = NSManagedObjectModelReference(name: "Model", in: .main, versionChecksum: "V1_CHECKSUM")
-    let v2 = NSManagedObjectModelReference(name: "Model 2", in: .main, versionChecksum: "V2_CHECKSUM")
+    // File URLs: with names for both versions, Core Data stops with "Duplicate version checksums".
+    let models = Bundle.main.url(forResource: "Model", withExtension: "momd")!
+    let v1 = NSManagedObjectModelReference(fileURL: models.appending(path: "Model.mom"), versionChecksum: "V1_CHECKSUM")
+    let v2 = NSManagedObjectModelReference(fileURL: models.appending(path: "Model 2.mom"), versionChecksum: "V2_CHECKSUM")
 
     // v1 -> v2: add `normalizedTitle`, then backfill it in code.
     let addAndBackfill = NSCustomMigrationStage(migratingFrom: v1, to: v2)
@@ -459,7 +462,7 @@ Caveats: they bypass contexts, so no validation runs, no `willSave` hooks fire, 
 
 An FRC executes a fetch request on a context, keeps the results, and observes that context's change notifications. When objects matching the request are inserted, deleted, updated or moved, it computes the difference and tells its delegate. It can group results into sections with `sectionNameKeyPath` and cache section info.
 
-With diffable data sources, implement `controller(_:didChangeContentWith:)`, which delivers an `NSDiffableDataSourceSnapshotReference` of object IDs that you cast to `NSDiffableDataSourceSnapshot<String, NSManagedObjectID>` and apply. Item identifiers are object IDs, so an attribute change on an existing row keeps the same identifier; cells should be reconfigured for changed objects (or observe their object) so in-place edits show. The FRC only sees changes in its context, so background saves must be merged into that context, usually through `automaticallyMergesChangesFromParent`. In SwiftUI, `@FetchRequest` and `@SectionedFetchRequest` are wrappers around the same machinery.
+With diffable data sources, implement `controller(_:didChangeContentWith:)`, which delivers an `NSDiffableDataSourceSnapshotReference` of object IDs that you cast to `NSDiffableDataSourceSnapshot<String, NSManagedObjectID>` and apply. Item identifiers are object IDs, so an attribute change on an existing row keeps the same identifier; the delivered snapshot marks such rows as reloaded, so applying it shows in-place edits too. The FRC only sees changes in its context, so background saves must be merged into that context, usually through `automaticallyMergesChangesFromParent`. In SwiftUI, `@FetchRequest` and `@SectionedFetchRequest` are wrappers around the same machinery.
 
 ### Q9. What qualifies for lightweight migration, and what do you do when it does not?
 
@@ -548,7 +551,7 @@ func importAllProducts(api: some ProductPages, controller: PersistenceController
             insert.resultType = .objectIDs
             let ids = (try context.execute(insert) as? NSBatchInsertResult)?.result as? [NSManagedObjectID] ?? []
             NSManagedObjectContext.mergeChanges(
-                fromRemoteContextSave: [NSInsertedObjectsKey: ids],
+                fromRemoteContextSave: [NSInsertedObjectsKey: ids, NSUpdatedObjectsKey: ids],   // an upsert is both
                 into: [controller.container.viewContext]
             )
             context.reset()                            // drop anything the context cached

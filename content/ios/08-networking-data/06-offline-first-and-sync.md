@@ -558,7 +558,7 @@ struct TodoApp: App {
 func scheduleAppRefresh() {
     let request = BGAppRefreshTaskRequest(identifier: "com.example.todo.refresh")
     request.earliestBeginDate = .now.addingTimeInterval(30 * 60)   // a hint, not a schedule
-    try? BGTaskScheduler.shared.submit(request)
+    try? BGTaskScheduler.shared.submit(request)   // iOS 27: submitTaskRequest
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {

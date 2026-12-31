@@ -323,8 +323,8 @@ enum AppFiles {
     }
 }
 
-// Shared preferences between the app and its widget.
-let shared = UserDefaults(suiteName: "group.com.example.app")!
+// Shared preferences between the app and its widget. UserDefaults is documented as thread-safe.
+nonisolated(unsafe) let shared = UserDefaults(suiteName: "group.com.example.app")!
 // shared.set(42, forKey: "unreadCount")
 ```
 

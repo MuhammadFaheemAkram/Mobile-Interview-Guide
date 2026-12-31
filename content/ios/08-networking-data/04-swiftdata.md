@@ -43,7 +43,7 @@ Attribute macros customise storage:
 | `@Attribute(.unique)` | Unique constraint on one property; inserting a duplicate updates the existing row (upsert) |
 | `@Attribute(.externalStorage)` | Large `Data` stored next to the database file instead of inside the row |
 | `@Attribute(originalName: "old")` | Rename without losing data in lightweight migration |
-| `@Attribute(.preserveValueOnDeletion)` (iOS 18) | Keep the value in history tombstones after deletion |
+| `@Attribute(.preserveValueOnDeletion)` | Keep the value in history tombstones after deletion (the history API needs iOS 18) |
 | `@Transient` | Not persisted; must have a default value |
 | `@Relationship(deleteRule:inverse:)` | Configure relationship delete rule and inverse |
 | `#Unique<Model>([\.a, \.b])` (iOS 18) | Compound unique constraints |
@@ -57,7 +57,7 @@ Relationships are declared as properties of `@Model` types (to-one) or arrays of
 | --- | --- |
 | `.nullify` (default) | Sets the inverse reference to `nil` on related objects |
 | `.cascade` | Deletes related objects too |
-| `.deny` | Refuses to delete while related objects exist |
+| `.deny` | `save()` throws while related objects exist. Test it: on iOS 26 and 27, an owner whose to-many relationship names its `inverse:` is deleted anyway |
 | `.noAction` | Leaves related objects untouched; you keep integrity |
 
 Inserting a model with related models inserts the whole graph. Setting one side of a relationship updates the inverse automatically once both objects are in a context.
