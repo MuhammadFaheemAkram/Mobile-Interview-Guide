@@ -1,0 +1,96 @@
+title: "The two queues of Dart, step by step"
+language: dart
+code: |
+  import 'dart:async';
+
+  void main() {
+    Timer.run(() {
+      print('timer 1');
+      scheduleMicrotask(() => print('hurry'));
+    });
+    Timer.run(() => print('timer 2'));
+    scheduleMicrotask(() => print('micro'));
+    load();
+    print('main ends');
+  }
+
+  Future<void> load() async {
+    print('load starts');
+    await null;
+    print('load goes on');
+  }
+lanes:
+  run: { name: "Running now", empty: "nothing" }
+  micro: { name: "Microtask queue", empty: "empty" }
+  events: { name: "Event queue", empty: "empty" }
+  out: { name: "Printed", empty: "nothing yet" }
+tokens:
+  main: "main"
+  load: "load"
+  rest: "rest of load"
+  t1: "timer 1"
+  t2: "timer 2"
+  micro: "micro"
+  hurry: "hurry"
+  p1: "load starts"
+  p2: "main ends"
+  p3: "micro"
+  p4: "load goes on"
+  p5: "timer 1"
+  p6: "hurry"
+  p7: "timer 2"
+frames:
+  - say: "Dart calls `main`. Both queues are empty, and only one piece of code runs at a time."
+    lines: [3]
+    board: { run: [main] }
+  - say: "`Timer.run` doesn't run its function yet. It puts the function into the event queue, twice here, and `main` goes on."
+    lines: [4, 5, 6, 7, 8]
+    board: { events: [t1, t2] }
+  - say: "`scheduleMicrotask` does the same with the other queue. Still nothing is printed."
+    lines: [9]
+    board: { micro: [micro] }
+  - say: "`main` is paused while `load` runs its first line."
+    guess:
+      ask: "`main` now calls `load()`, which is `async`, and nobody awaits it. When does it print `load starts`?"
+      options:
+        - { text: "After `main` has ended", why: "Only the part after the first `await` has to wait." }
+        - { text: "At once, before `main` goes on", right: true, why: "An `async` function runs like any other until its first `await`." }
+        - { text: "After both timers", why: "Calling the function puts nothing into the event queue. It simply runs." }
+    lines: [10, 15]
+    board: { run: [main, load], out: [p1] }
+  - say: "At `await`, `load` stops and hands control back. There's nothing to wait for, so the rest of it becomes a microtask at once."
+    lines: [16]
+    board: { run: [main], micro: [micro, rest] }
+  - say: "`main` prints its last line. Until now, no queue has had a turn."
+    lines: [11]
+    board: { out: [p1, p2] }
+  - say: "The first microtask runs and prints `micro`."
+    guess:
+      ask: "`main` is done, and both queues hold work. The timers were there first. What prints next?"
+      options:
+        - { text: "`timer 1`", why: "Being first doesn't help. An event has to wait until no microtask is left." }
+        - { text: "`micro`", right: true, why: "The microtask queue always goes first." }
+        - { text: "`load goes on`", why: "It's in the right queue, but `micro` was put there earlier." }
+    lines: [9]
+    board: { run: [micro], micro: [rest], out: [p1, p2, p3] }
+  - say: "The loop stays with the microtasks until none is left. So the rest of `load` runs now, and both timers go on waiting."
+    lines: [17]
+    board: { run: [rest], micro: [], out: [p1, p2, p3, p4] }
+  - say: "No microtask is left. Now the loop takes one event, and only one."
+    lines: [5]
+    board: { run: [t1], events: [t2], out: [p1, p2, p3, p4, p5] }
+  - say: "While it runs, the first timer adds a new microtask."
+    lines: [6]
+    board: { micro: [hurry] }
+  - say: "`hurry` prints before the second timer. That's also the danger: microtasks that keep adding microtasks never let an event in, and an app stops drawing."
+    guess:
+      ask: "`timer 2` has waited since the start. `hurry` has only just arrived. Which one runs next?"
+      options:
+        - { text: "`hurry`", right: true, why: "The microtask queue is emptied after every single event." }
+        - { text: "`timer 2`", why: "The loop looks at the microtasks again after each event, not only once." }
+        - { text: "Either one, it depends on the timing", why: "There's no chance in it. This program prints the same order on every run." }
+    lines: [6]
+    board: { run: [hurry], micro: [], out: [p1, p2, p3, p4, p5, p6] }
+  - say: "The last event runs. The rule for every puzzle of this kind: the running code first, then all microtasks, then one event, and again."
+    lines: [8]
+    board: { run: [t2], events: [], out: [p1, p2, p3, p4, p5, p6, p7] }

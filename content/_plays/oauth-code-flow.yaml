@@ -1,0 +1,65 @@
+title: "One login, value by value"
+lanes:
+  app: { name: "Shop app", empty: "nothing" }
+  browser: { name: "Browser", empty: "nothing" }
+  server: { name: "Login server", empty: "nothing" }
+  thief: { name: "Somebody else", empty: "nothing" }
+tokens:
+  verifier: "verifier"
+  state: "state"
+  nonce: "nonce"
+  hash: "hash of the verifier"
+  page: "login page"
+  code: "code"
+  id: "ID token"
+  access: "access token"
+states:
+  secret: { word: "stays here" }
+  used: { word: "used up", tone: off }
+  same: { word: "matches", tone: good }
+  copied: { word: "copied", tone: bad }
+frames:
+  - say: "You tap Log in. The Shop app makes three random values and keeps them: `state`, `nonce` and the PKCE verifier."
+    board: { app: [state, nonce, verifier] }
+  - say: "The app opens the login server's page and puts these three into the address. The verifier itself stays at home."
+    guess:
+      ask: "The app now sends the browser to the login server. Which values travel in that address?"
+      options:
+        - { text: "`state`, `nonce` and the verifier", why: "An address passes through many hands. A secret in it would be a secret no more." }
+        - { text: "`state`, `nonce` and a hash of the verifier", right: true, why: "The hash can be seen by anybody. Nobody can work out the verifier from it." }
+        - { text: "Only `state`, the others come later", why: "The server needs both now: `nonce` for the ID token, and the hash to check the verifier." }
+    board: { app: [state, nonce, "verifier:secret"], browser: ["state@web", "nonce@web", hash] }
+  - say: "You log in on the login server's own page, so the Shop app never sees your password. The server notes all three values for this login."
+    board: { browser: [page], server: ["state@web", "nonce@web", hash] }
+  - say: "The login worked. The server sends the browser back to the app with a `code`, which works once and only for a short time, and with the `state` it was given."
+    board: { browser: ["code@web", "state@web"], server: ["nonce@web", hash, code] }
+  - say: "Another `state`, or none, would mean that this answer belongs to a login the app never started. Then it stops here. Otherwise `state` has done its work."
+    guess:
+      ask: "The app gets `code` and `state` from the browser. What does it check first?"
+      options:
+        - { text: "That `state` is the one it made", right: true, why: "Only then is this the answer to its own question." }
+        - { text: "That the `code` belongs to the right person", why: "The app can't read the code. To the app it's only a random string." }
+        - { text: "That `nonce` is the one it made", why: "That check comes later. `nonce` will arrive inside the ID token." }
+    board: { app: ["state@web:same", nonce, "verifier:secret", "code@web"], browser: [] }
+  - say: "The login server will ask for the verifier. That one has never left the app, and the hash doesn't give it away."
+    guess:
+      ask: "Suppose another app on the phone caught the `code` on its way through the browser. Can that app get tokens?"
+      options:
+        - { text: "Yes, whoever has the code gets the tokens", why: "Without PKCE, that would be true for an app that can't keep a secret." }
+        - { text: "No, because the code is encrypted", why: "It's a plain random string. Something else protects it." }
+        - { text: "No, because it doesn't have the verifier", right: true, why: "This is the attack that PKCE was made for." }
+    board: { app: [nonce, "verifier:secret", "code@web"], thief: ["code@copy:copied"] }
+  - say: "Now the app calls the login server directly, without the browser, and sends the code and the verifier. The server hashes the verifier and compares: it's the same hash as at the start."
+    board: { app: [nonce, "verifier"], server: ["nonce@web", "hash:same", "code@web", "verifier@srv"] }
+  - say: "The server hands out the tokens and marks the code as used. If the same code came again, the server would refuse it. Then somebody may have copied it."
+    board: { app: [nonce, id, access], server: ["code:used"] }
+  - say: "The app checks who issued the ID token, that it was made for this app, that it's still valid, and that the `nonce` inside is its own. Now it knows that it's you."
+    guess:
+      ask: "The app holds two tokens. Which one tells it who has logged in?"
+      options:
+        - { text: "The access token", why: "It's made for the API, and the app shouldn't even look inside." }
+        - { text: "The ID token", right: true, why: "It's the only one of the two that is written for the app." }
+        - { text: "Both, they say the same", why: "They have different readers: one is for the app, the other for the API." }
+    board: { app: ["nonce:same", "id:same", access] }
+  - say: "The access token goes with each call to the orders API, which checks it every time. The ID token is never sent there. Of all this, the browser saw only values that are useless alone."
+    board: { app: [access] }

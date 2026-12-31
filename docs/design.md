@@ -35,6 +35,12 @@ A step is one part of a page, a thin line, and one question. Marks on top show h
 
 The task stands on the left and the work on the right. On a phone the work follows the task. The editor is quiet: the colours of the code blocks, line numbers, one blue button. The answer to a run starts with a verdict in words, then shows the reader's own result, then each case by name. Only the first failed case is open. Hints come one by one, and the full answer stays closed until it is asked for or the exercise is solved.
 
+## Plays
+
+A play shows a hard idea that moves: a board of named lanes, and small things that go from one to the next. The reader presses Next, and before the interesting steps a guess comes first. The board stays where it is, each lane as high as its fullest moment, so nothing jumps and Next is always in the same place. What changed in a step gets a blue tint, and what state a thing is in stands beside it in words. So the play also works without any movement.
+
+Things take about 320 ms to move, longer than anything else on the site, because the eye has to follow them. Readers who ask for less motion see them in the new place at once. All steps can be opened as plain text below. Next has an outline and not the solid blue, which belongs to the page's own button.
+
 ## Mock interview
 
 The question is the largest thing on the page, with the clock and one button. Nothing says whether an answer was right until the talk is over. The bar on top has one piece for each question, as wide as its minutes. When the time is short, the page says so in words and never cuts anybody off. Then each answer is checked on its own screen: the recording and the notes stand beside the points of a strong answer, on a phone above them. The score sheet says in a sentence what its number means.

@@ -19,6 +19,7 @@ import { remarkCallouts, remarkCollapsibles, remarkHeadingIds } from '../src/mar
 import { CompareTable } from '../src/components/CompareTable';
 import { RowsTable, TableOfRows } from '../src/components/RowsTable';
 import { LEVELS } from '../src/content/exercises';
+import { playText } from '../src/content/plays';
 import { COMPARED, splitComparison } from '../src/content/compare';
 import { knowNote, stageTopics } from '../src/content/paths';
 import type { Content, FollowUpRow, PlatformMeta, TopicMeta } from './content';
@@ -46,7 +47,7 @@ function textOf(nodes: ElementContent[]): string {
 const CALLOUT_LABELS: Record<string, string> = { tip: 'Tip', warning: 'Watch out', caution: 'Watch out', important: 'Important', trap: 'Interview trap', senior: 'Senior insight' };
 
 /** The same markup as src/markdown/Markdown.tsx, without anything that needs JavaScript. */
-function components(base: string, track = '', followUps?: ReadonlyMap<number, FollowUpRow[]>): Components {
+function components(base: string, plays: Content['plays'], track = '', followUps?: ReadonlyMap<number, FollowUpRow[]>): Components {
   const link = (to: string) => base.replace(/\/$/, '') + to;
   return {
     section({ node, children }) {
@@ -74,6 +75,27 @@ function components(base: string, track = '', followUps?: ReadonlyMap<number, Fo
       const language = classes(code).find((name) => name.startsWith('language-'))?.slice(9);
       // The app draws diagrams; their source would only confuse a reader.
       if (language === 'mermaid') return null;
+      // Without JavaScript a play is what happens in it, told in order.
+      const play = language === 'play' && plays.get(textOf(code?.children ?? []).trim());
+      if (play) {
+        return (
+          <figure>
+            <figcaption>{play.title}</figcaption>
+            {play.code && (
+              <div className="code-block not-prose">
+                <pre>
+                  <code>{play.code}</code>
+                </pre>
+              </div>
+            )}
+            <ol>
+              {playText(play).map((text) => (
+                <li key={text}>{text.split(/`([^`]+)`/).map((part, index) => (index % 2 ? <code key={index}>{part}</code> : part))}</li>
+              ))}
+            </ol>
+          </figure>
+        );
+      }
       return (
         <div className="code-block not-prose">
           <pre>
@@ -258,7 +280,7 @@ function pagesOf(content: Content, base: string): Page[] {
     }
   }
 
-  const markdown = components(base);
+  const markdown = components(base, content.plays);
   const comparisons = content.comparisons.list;
   if (comparisons.length) {
     const picture = '/previews/compare.png';
@@ -534,7 +556,7 @@ function pagesOf(content: Content, base: string): Page[] {
               <div className="article prose prose-slate mt-10 dark:prose-invert sm:mt-12" data-article="">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm, remarkHeadingIds, remarkCallouts, [remarkCollapsibles, { critical: topic.critical }]]}
-                  components={followUps.has(topic.id) ? components(base, platform.id, followUps.get(topic.id)) : markdown}
+                  components={followUps.has(topic.id) ? components(base, content.plays, platform.id, followUps.get(topic.id)) : markdown}
                 >
                   {content.bodies.get(topic.id) ?? ''}
                 </ReactMarkdown>

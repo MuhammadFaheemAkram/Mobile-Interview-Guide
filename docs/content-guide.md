@@ -133,6 +133,51 @@ flowchart LR
 
 Keep labels in double quotes and avoid parentheses inside unquoted labels. If a diagram fails to parse, the page shows its source instead.
 
+## Plays: a hard idea, step by step
+
+Some ideas move, and a chart can't show that. A play is a file in `content/_plays`, and a block on the page that teaches the idea names it:
+
+````md
+```play
+dart-event-loop
+```
+````
+
+It shows in the short steps, on the full page, and as a numbered list on the ready-made page. Each play stands on one page.
+
+```yaml
+title: "The two queues of Dart, step by step"
+language: dart                     # only with code
+code: |
+  void main() { ... }
+lanes:                             # two to five, from top to bottom
+  micro: { name: "Microtask queue", empty: "empty" }
+  out: { name: "Printed", empty: "nothing yet" }
+tokens:                            # the things that move
+  rest: "rest of load"
+states:                            # optional: a word for the state of a thing, and a tone
+  waits: { word: "waits for the server", tone: wait }   # plain, on, wait, good, bad or off
+facts:                             # optional: numbers under the board
+  builds: "Rebuilds"
+frames:
+  - say: "What happens in this step, in one to three sentences."
+    lines: [14]                    # the lines that run now
+    board: { micro: [rest] }       # a lane that isn't named stays as it was
+    facts: { builds: 0 }
+  - say: "The step that the guess is about."
+    guess:                         # asked before this step is shown
+      ask: "What prints next?"
+      options:                     # two to four, exactly one is right
+        - { text: "`micro`", right: true, why: "One sentence." }
+        - { text: "`timer 1`", why: "Why it isn't." }
+    board: { micro: [], out: [rest] }
+```
+
+- `rest:waits` puts a thing on the board in a state. `code` and `code@web` are the same thing in two places.
+- Eight to twelve steps, and a guess about every third one. Ask only what a reader can work out from the steps before it.
+- Run the real thing first and write down what it does, step by step. The board has to be true at every step.
+- `npm run check:content` names unknown lanes, things and lines, long texts, and plays that stand on no page.
+
 ## Tables
 
 GitHub-style tables work and scroll sideways on small screens.

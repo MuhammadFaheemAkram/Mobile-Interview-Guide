@@ -41,6 +41,14 @@ The rule that answers almost every puzzle:
 
 > After the current synchronous code finishes, the loop drains the **entire** microtask queue, including microtasks added while draining. Only when it is empty does it take **one** event from the event queue. Then it drains microtasks again.
 
+See it once with a small program:
+
+```play
+dart-event-loop
+```
+
+The same loop as a chart:
+
 ```mermaid
 flowchart TD
   A["Run main or current event handler to completion"] --> B{"Microtask queue empty?"}

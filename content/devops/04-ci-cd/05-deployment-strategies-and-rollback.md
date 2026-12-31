@@ -42,6 +42,12 @@ Copies are replaced in small steps. A new one starts, passes its readiness check
 
 It costs almost nothing extra. On Kubernetes with `maxSurge: 1` and `maxUnavailable: 0`, four copies need room for a fifth. That's all.
 
+Watch it with four pods:
+
+```play
+rolling-update
+```
+
 The weak point is what "healthy" means. The readiness check asks "can this pod answer?" It doesn't ask "are the prices right?" A bug that passes the check reaches everybody as fast as pods can start. Going back is another rolling deploy, so it takes about as long as the way in.
 
 ### Blue-green: two full sets and one switch

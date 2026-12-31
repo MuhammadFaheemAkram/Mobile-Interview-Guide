@@ -13,6 +13,7 @@ Interview plans and career paths for engineers, built as a fast static site: htt
 - **Code questions:** 265 snippets that ask "What does this print?" or "Tap the line with the bug".
 - **Spoken drill:** ten questions, one at a time, with a 90-second timer. A checklist of three to five points scores the answer to a critical question. Whatever is missed, here or in the quiz, returns at the end of the round and again the next day.
 - **Stars and readiness:** up to three stars for each topic with critical questions, and a score out of 100 for each track. The last star needs an answer said out loud.
+- **Hard ideas, step by step:** press Next, guess what happens, and watch it: Dart's event loop, a Bloc update, an agent loop, a login with OAuth and a rolling update on Kubernetes.
 - **Mock interview:** 20 or 30 minutes in any track: a warm-up, big questions with follow-ups, code and a story, with no answers until the end. Then a score sheet and what to read next. Recording your voice is optional and never leaves the device.
 - **Follow-up questions:** after a critical question, on its page or in the drill, open the two or three an interviewer would ask next.
 - **Short steps:** every must-know topic can be read one part at a time, with a question after each part. The place is kept.
@@ -163,6 +164,7 @@ The workflow builds with `BASE_PATH=/<repository-name>/` so links work under the
 - Code is highlighted with Prism; Mermaid loads only on pages that contain a diagram.
 - `plugins/steps.ts` reads the short steps of the topics in each `_steps.yaml`.
 - `plugins/quiz.ts` reads the quizzes, checklists and code questions. Each track's lists load when its drill is opened.
+- `plugins/plays.ts` reads the plays in `content/_plays`, and `src/components/Play.tsx` shows them. Each one is a small file that loads with its page.
 - `plugins/exercises.ts` reads the exercises. Each one is a small file that loads when it is opened.
 - `plugins/engines.ts` copies [PGlite](https://github.com/electric-sql/pglite) (Postgres, Apache License 2.0) and [Pyodide](https://github.com/pyodide/pyodide) (Python, Mozilla Public License 2.0) next to the site. They run in a web worker and load with the first run of an exercise. The code around them is in `src/run/`.
 - `plugins/paths.ts` reads the career paths. Their stages are one chunk that loads only where a path is shown.

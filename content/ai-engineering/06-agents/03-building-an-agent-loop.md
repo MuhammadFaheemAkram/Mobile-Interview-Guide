@@ -43,6 +43,12 @@ flowchart TD
 
 The model is only one box. The rest is ordinary code, and you can test all of it without a model.
 
+Here is one whole run, from the task to the answer:
+
+```play
+agent-loop
+```
+
 ### Six ways a run can end
 
 | Status | Meaning | What the app does |

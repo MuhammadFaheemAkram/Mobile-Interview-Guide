@@ -1,4 +1,4 @@
-import { Children, createContext, isValidElement, memo, useContext, useMemo, type ComponentProps, type ReactNode } from 'react';
+import { Children, createContext, isValidElement, memo, Suspense, useContext, useMemo, type ComponentProps, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
@@ -8,7 +8,11 @@ import { ProblemLinks } from './problems';
 import { remarkCallouts, remarkCollapsibles, remarkHeadingIds, remarkShortVersion, type TopicMarks } from './remark';
 import { QuestionFollowUps } from '../components/FollowUps';
 import { Link } from '../lib/router';
+import { splitPage } from '../lib/splitPage';
 import { usePractice } from '../lib/storage';
+
+/** Few pages have one, so it comes in a file of its own. */
+const Play = splitPage(() => import('../components/Play').then((module) => module.Play));
 
 const CALLOUT_LABELS: Record<string, string> = {
   note: 'Note',
@@ -98,6 +102,13 @@ const components: Components = {
     const language = classes(code).find((name) => name.startsWith('language-'))?.slice(9) ?? 'text';
     const source = textOf(code?.children ?? []).replace(/\n$/, '');
     if (language === 'mermaid') return <Mermaid code={source} />;
+    if (language === 'play') {
+      return (
+        <Suspense fallback={<div className="play play--loading not-prose">Loading…</div>}>
+          <Play id={source.trim()} />
+        </Suspense>
+      );
+    }
     return <CodeBlock code={source} language={language} />;
   },
   table({ children }) {

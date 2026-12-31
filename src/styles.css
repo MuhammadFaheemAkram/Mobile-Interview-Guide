@@ -1056,6 +1056,221 @@ pre {
 }
 
 /* ---------------------------------------------------------------------------------------------
+ * Plays: a hard idea, step by step
+ * ------------------------------------------------------------------------------------------- */
+
+.play {
+  @apply rounded-2xl border font-sans;
+  margin-block: 2em;
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--ink-body);
+}
+/* It stands inside an article, whose paragraphs, lists and code have wide margins and a tint. */
+.article.prose .play :is(p, ul, ol, li, dl) {
+  margin-block: 0;
+}
+.article .play__code .code-lines__text {
+  background: none;
+  padding-block: 0;
+  padding-right: 0;
+  font-size: inherit;
+}
+.play--loading {
+  @apply flex min-h-[32rem] flex-col items-center justify-center p-6 text-sm;
+  color: var(--ink-faint);
+}
+.play__head {
+  @apply px-4 pb-3 pt-4 sm:px-6 sm:pt-5;
+}
+.play__title {
+  @apply block text-lg font-semibold leading-snug;
+  color: var(--ink);
+}
+.play__hint {
+  @apply mt-1 block text-[0.9375rem];
+  color: var(--ink-soft);
+}
+/* Long code keeps to a window of its own, so that the board below stays in sight. */
+.play__code {
+  @apply relative overflow-y-auto border-t;
+  max-height: clamp(9.5rem, 30vh, 24rem);
+  border-color: var(--line);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.play__code:focus-visible {
+  @apply ring-inset ring-offset-0;
+}
+.play__code .code-block {
+  @apply my-0 rounded-none border-0;
+}
+.play__code .code-block__bar {
+  display: none;
+}
+.code-line.is-now {
+  @apply border-brand-600 bg-brand-100/80 dark:border-brand-300 dark:bg-brand-900/60;
+}
+.play__board {
+  @apply border-t px-4 sm:px-6;
+  border-color: var(--line);
+  scroll-margin-top: calc(var(--header-h) + 0.75rem);
+}
+.play__lane {
+  @apply grid gap-x-4 gap-y-1.5 border-b py-3 sm:grid-cols-[9.5rem_1fr] sm:items-center;
+  border-color: var(--line);
+}
+.play__lane-name {
+  @apply text-sm font-medium leading-snug;
+  color: var(--ink-soft);
+}
+.play__lane-body {
+  @apply grid min-w-0;
+}
+.play__lane-body > * {
+  @apply min-w-0;
+  grid-area: 1 / 1;
+}
+.play__things {
+  @apply flex min-h-9 flex-wrap items-center gap-2 self-start;
+}
+.play__things--size {
+  visibility: hidden;
+}
+.play__empty {
+  @apply flex min-h-9 items-center self-start text-[0.9375rem];
+  color: var(--ink-faint);
+}
+.play-thing {
+  @apply inline-flex min-h-9 flex-wrap items-center gap-x-1.5 rounded-lg border px-2.5 py-1 text-[0.9375rem] font-medium leading-snug;
+  border-color: var(--line-strong);
+  background: var(--paper);
+  color: var(--ink);
+}
+.play-thing__word {
+  @apply text-[0.8125rem] font-normal;
+  color: var(--ink-soft);
+}
+.play-thing--on {
+  @apply border-brand-600 dark:border-brand-300;
+}
+.play-thing--on .play-thing__word {
+  @apply text-brand-700 dark:text-brand-300;
+}
+.play-thing--wait {
+  @apply border-dashed;
+}
+.play-thing--good {
+  @apply border-emerald-600 dark:border-emerald-500;
+}
+.play-thing--good .play-thing__word {
+  @apply text-emerald-800 dark:text-emerald-300;
+}
+.play-thing--bad {
+  @apply border-rose-500 dark:border-rose-500;
+}
+.play-thing--bad .play-thing__word {
+  @apply text-rose-800 dark:text-rose-300;
+}
+.play-thing--off {
+  background: var(--sunk);
+  color: var(--ink-soft);
+}
+/* What is new in this step. It shows without any movement, too. */
+.play-thing.is-changed {
+  @apply bg-brand-100 dark:bg-brand-900/60;
+}
+.play__facts {
+  @apply flex flex-wrap gap-x-8 gap-y-1 py-3 text-sm;
+}
+.play__facts > div {
+  @apply flex items-baseline gap-2;
+}
+.play__facts dt {
+  @apply whitespace-nowrap;
+  color: var(--ink-soft);
+}
+.play__facts dd {
+  @apply text-lg font-semibold tabular-nums;
+  color: var(--ink);
+}
+.play__bar {
+  @apply flex items-center justify-between gap-3 border-t px-4 py-3 sm:px-6;
+  border-color: var(--line);
+}
+.play__lane:last-child {
+  @apply border-b-0;
+}
+.play__count {
+  @apply whitespace-nowrap text-center text-sm tabular-nums;
+  color: var(--ink-soft);
+}
+.play__button {
+  @apply inline-flex min-h-11 min-w-[6.5rem] items-center justify-center gap-1 rounded-xl border px-3 font-semibold transition-colors hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:border-slate-500;
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+.play__button--next {
+  @apply border-brand-700 text-brand-700 hover:border-brand-700 hover:bg-brand-50 dark:border-brand-300 dark:text-brand-300 dark:hover:border-brand-300 dark:hover:bg-brand-900/60;
+}
+.play__options {
+  @apply flex flex-col gap-2.5 pt-4;
+}
+.play__words {
+  @apply px-4 pb-5 pt-2 sm:min-h-[9.5rem] sm:px-6;
+  scroll-margin-bottom: 1rem;
+}
+.play__label {
+  @apply text-sm font-medium;
+  color: var(--ink-soft);
+}
+.play__ask {
+  @apply pt-1 text-lg font-semibold leading-snug outline-none;
+  color: var(--ink);
+}
+.play__say,
+.play__all li {
+  @apply font-serif;
+  font-size: max(1.0625rem, calc(var(--reading-size) * 0.95));
+  line-height: 1.6;
+}
+.play__verdict {
+  @apply flex gap-2.5 pb-3 text-base leading-relaxed;
+}
+.play__verdict strong {
+  @apply font-semibold;
+}
+.play__verdict--right strong {
+  @apply text-emerald-800 dark:text-emerald-300;
+}
+.play__verdict--wrong strong {
+  @apply text-rose-800 dark:text-rose-300;
+}
+.play__mark {
+  @apply mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white;
+}
+.play__verdict--right .play__mark {
+  @apply bg-emerald-600;
+}
+.play__verdict--wrong .play__mark {
+  @apply bg-rose-600;
+}
+.play__all {
+  @apply border-t;
+  border-color: var(--line);
+}
+.play__all summary {
+  @apply flex min-h-11 cursor-pointer items-center px-4 text-[0.9375rem] font-medium sm:px-6;
+  color: var(--ink-soft);
+}
+.play__all ol {
+  @apply list-decimal pb-4 pl-10 pr-4 sm:pl-12 sm:pr-6;
+}
+.play__all li {
+  @apply pb-2 pl-1;
+}
+
+/* ---------------------------------------------------------------------------------------------
  * Home page
  * ------------------------------------------------------------------------------------------- */
 

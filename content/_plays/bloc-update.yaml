@@ -1,0 +1,87 @@
+title: "Two taps on their way through a Bloc"
+language: dart
+code: |
+  on<SongAdded>((event, emit) async {
+    emit(state.copyWith(saving: true));
+    await api.add(event.song);
+    emit(state.copyWith(
+      saving: false,
+      songs: [...state.songs, event.song],
+    ));
+  });
+lanes:
+  screen: { name: "On the screen", empty: "nothing" }
+  events: { name: "Events", empty: "none" }
+  handlers: { name: "Handlers at work", empty: "none" }
+  state: { name: "bloc.state", empty: "none" }
+tokens:
+  two: "2 songs"
+  spin: "saving…"
+  three: "3 songs"
+  four: "4 songs"
+  blue: "SongAdded(Blue)"
+  rain: "SongAdded(Rain)"
+  s2: "2 songs"
+  s2s: "2 songs, saving"
+  s3: "3 songs"
+  s4: "4 songs"
+states:
+  new: { word: "new" }
+  works: { word: "running", tone: on }
+  waits: { word: "waits for the server", tone: wait }
+facts:
+  builds: "Rebuilds"
+frames:
+  - say: "A playlist holds two songs. `bloc.state` holds the same two, and a `BlocBuilder` shows them."
+    board: { screen: [two], state: [s2] }
+    facts: { builds: 0 }
+  - say: "`add` puts the event in line and returns. No handler has run yet. That's why a widget listens for the next state and doesn't read it right after `add`."
+    guess:
+      ask: "You tap Add for the song Blue. The widget calls `bloc.add(SongAdded('Blue'))` and reads `bloc.state` on the very next line. What does it hold?"
+      options:
+        - { text: "3 songs", why: "The server hasn't even been asked." }
+        - { text: "2 songs, saving", why: "That state is on its way, but not yet there." }
+        - { text: "2 songs, as before", right: true, why: "Nothing has changed so far." }
+    board: { events: [blue] }
+  - say: "The handler starts and emits a copy of the state with `saving: true`. `emit` changes `bloc.state` at once. Whoever listens hears of it a moment later."
+    lines: [1, 2]
+    board: { events: [], handlers: ["blue:works"], state: ["s2s:new"] }
+  - say: "The `BlocBuilder` hears of the new state and rebuilds, so the word \"saving\" appears. The handler waits for the server at `await`."
+    lines: [3]
+    board: { screen: [two, spin], handlers: ["blue:waits"], state: [s2s] }
+    facts: { builds: 1 }
+  - say: "Now two handlers are at work. A Bloc does this by default, even with two events of the same type."
+    guess:
+      ask: "Blue is still being saved, and you tap Add for a second song, Rain. What happens to that event?"
+      options:
+        - { text: "Its handler starts at once, beside the first", right: true, why: "Without a transformer, no event waits for another." }
+        - { text: "It waits until Blue is saved", why: "That would need the transformer `sequential()`, and this Bloc has none." }
+        - { text: "It is ignored while a handler is running", why: "That would need the transformer `droppable()`, and this Bloc has none." }
+    lines: [1]
+    board: { handlers: ["blue:waits", "rain:works"] }
+  - say: "The builder isn't called. Without a comparison by value, the new object would count as a new state, and the builder would run again."
+    guess:
+      ask: "The state class extends `Equatable`, so states compare by value. Rain's handler now emits `saving: true`, too. How often does the `BlocBuilder` rebuild because of that?"
+      options:
+        - { text: "Once", why: "The state already says 2 songs, saving. An equal state is skipped." }
+        - { text: "Not at all", right: true, why: "The new state equals the current one, so `emit` skips it." }
+        - { text: "Twice, once for each handler", why: "A builder reacts to new states and not to handlers." }
+    lines: [2, 3]
+    board: { handlers: ["blue:waits", "rain:waits"] }
+  - say: "Blue's handler emits `saving: false` and ends. It knows nothing of Rain, which is still on its way. This is a real bug, and it comes from two handlers that share one flag."
+    guess:
+      ask: "The server answers for Blue. Rain is still being saved. What do you see now?"
+      options:
+        - { text: "3 songs, and still \"saving\"", why: "That would be correct, but nobody wrote it down in the code." }
+        - { text: "4 songs", why: "Rain has no answer yet, so its last `emit` hasn't run." }
+        - { text: "3 songs, and \"saving\" is gone", right: true, why: "The screen says that all is saved, and it isn't." }
+    lines: [4, 5, 6, 7]
+    board: { screen: [three], handlers: ["rain:waits"], state: ["s3:new"] }
+    facts: { builds: 2 }
+  - say: "Rain is saved as well. The handler reads `state.songs` after the wait, so Blue is in the list. With a copy made before the `await`, Blue would be lost here."
+    lines: [4, 5, 6, 7]
+    board: { screen: [four], handlers: [], state: ["s4:new"] }
+    facts: { builds: 3 }
+  - say: "One cure is a transformer from `bloc_concurrency`. With `sequential()`, Rain waits until Blue is done. `droppable()` would ignore the second tap, which is good for a Pay button and wrong for a playlist."
+    lines: [1]
+    board: { state: [s4] }

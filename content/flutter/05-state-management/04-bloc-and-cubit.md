@@ -52,6 +52,12 @@ flowchart LR
   SC --> W["BlocBuilder rebuilds"]
 ```
 
+This is what happens when somebody taps twice, and the server is slow:
+
+```play
+bloc-update
+```
+
 ### Transitions and observability
 
 For a `Bloc`, every emission is a **`Transition`** of `currentState`, `event`, `nextState`. `onTransition` and `BlocObserver.onTransition` see each one. That gives a full audit log of why every state happened, which is the strongest argument for `Bloc` over `Cubit` in complex flows.

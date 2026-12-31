@@ -33,8 +33,8 @@ interface Picker {
   bug: number[] | null;
 }
 
-/** Code with numbered lines. With a picker, each line that holds code can be chosen. */
-export function CodeLines({ code, language, picker }: { code: string; language: string; picker?: Picker }) {
+/** Code with numbered lines. With a picker, each line that holds code can be chosen. `now` marks the lines that run at this moment. */
+export function CodeLines({ code, language, picker, now }: { code: string; language: string; picker?: Picker; now?: number[] }) {
   const source = code.split('\n');
   const lines = useLines(code, language);
   const list = useRef<HTMLDivElement>(null);
@@ -92,7 +92,7 @@ export function CodeLines({ code, language, picker }: { code: string; language: 
           const isBug = picker?.bug?.includes(number);
           const isMiss = picker?.bug && picker.selected === number && !isBug;
           return (
-            <div key={number} className={`code-line ${isBug ? 'is-bug' : ''} ${isMiss ? 'is-miss' : ''}`}>
+            <div key={number} className={`code-line ${isBug ? 'is-bug' : ''} ${isMiss ? 'is-miss' : ''} ${now?.includes(number) ? 'is-now' : ''}`}>
               {body}
               {isBug && (
                 <span className="code-line__tag">

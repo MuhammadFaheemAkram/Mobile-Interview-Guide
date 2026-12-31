@@ -35,6 +35,11 @@ declare module 'virtual:drill' {
   export const exercises: Record<string, () => Promise<{ default: unknown }>>;
 }
 
+declare module 'virtual:plays' {
+  /** Hard ideas to play step by step, one lazy loader for each. */
+  export const plays: Record<string, () => Promise<{ default: unknown }>>;
+}
+
 declare module 'virtual:engines' {
   /** Where Postgres and Python lie, and how many megabytes they are. */
   export const engines: Record<'sql' | 'python', { folder: string; size: number }>;

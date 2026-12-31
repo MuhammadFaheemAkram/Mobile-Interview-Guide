@@ -7,18 +7,22 @@
  * Checks every `_must-know.yaml` and `_follow-ups.yaml`: each topic and question they name must exist, word for word.
  * Checks every `_quiz.yaml` and `_code.yaml`, see scripts/check-quiz.mjs, and every `_steps.yaml`, see scripts/check-steps.mjs.
  * Checks every page in `_compare`: its parts, its table and the questions it is built from.
+ * Checks every play in `_plays`, see scripts/check-plays.mjs.
  * Checks every career path in `_paths`: its texts, and that each topic, section, stage and path it names exists.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { checkCode, checkQuiz } from './check-quiz.mjs';
+import { checkPlays } from './check-plays.mjs';
 import { checkSteps, stepSources } from './check-steps.mjs';
 
 const root = path.resolve('content');
 const problems = [];
 let topics = 0;
 let questions = 0;
+/** Which pages hold which play. */
+const playPages = new Map();
 
 function walk(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -64,13 +68,18 @@ function check(file) {
   let inFence = false;
   let fenceLine = 0;
   const numbers = [];
-  text.split('\n').forEach((line, index) => {
+  const lines = text.split('\n');
+  lines.forEach((line, index) => {
     const fence = line.match(/^\s*(`{3,})(.*)$/);
     if (fence) {
       if (!inFence) {
         inFence = true;
         fenceLine = index + 1;
         if (!fence[2].trim()) report(`line ${index + 1}: code fence without a language`);
+        if (fence[2].trim() === 'play') {
+          const name = (lines[index + 1] ?? '').trim();
+          playPages.set(name, [...(playPages.get(name) ?? []), file]);
+        }
       } else if (!fence[2].trim()) {
         inFence = false;
       }
@@ -313,9 +322,10 @@ const compared = path.join(root, '_compare');
 if (fs.existsSync(compared)) for (const name of fs.readdirSync(compared)) if (name.endsWith('.md')) checkComparison(path.join(compared, name));
 const careers = path.join(root, '_paths');
 if (fs.existsSync(careers)) checkPaths(careers);
+const played = checkPlays(root, playPages, (file, message) => problems.push(`${path.relative(root, file)}: ${message}`));
 if (problems.length) {
   console.error(problems.join('\n'));
   console.error(`\n${problems.length} problem(s) in ${topics} topics.`);
   process.exit(1);
 }
-console.log(`OK: ${topics} topics, ${questions} questions, ${quizzes} quizzes, ${snippets} code questions, ${stepped} topics in short steps.`);
+console.log(`OK: ${topics} topics, ${questions} questions, ${quizzes} quizzes, ${snippets} code questions, ${stepped} topics in short steps, ${played.plays} plays with ${played.guesses} guesses.`);

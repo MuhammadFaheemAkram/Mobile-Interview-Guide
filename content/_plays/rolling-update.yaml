@@ -1,0 +1,68 @@
+title: "A rolling update, pod by pod"
+lanes:
+  old: { name: "Old version", empty: "none" }
+  new: { name: "New version", empty: "none" }
+  stopping: { name: "Told to stop", empty: "none" }
+tokens: { p1: "pod 1", p2: "pod 2", p3: "pod 3", p4: "pod 4", p5: "pod 5", p6: "pod 6", p7: "pod 7", p8: "pod 8", p9: "pod 9", p10: "pod 10", p11: "pod 11", p12: "pod 12", p13: "pod 13" }
+states:
+  ready: { word: "ready", tone: good }
+  starts: { word: "not ready", tone: wait }
+  ends: { word: "finishing", tone: off }
+facts:
+  traffic: "Ready for traffic"
+  exist: "Pods that exist"
+frames:
+  - say: "Four pods run version 1. The Deployment has `maxSurge: 1` and `maxUnavailable: 0`: one pod more than four is allowed, and none may be missing."
+    board: { old: ["p1:ready", "p2:ready", "p3:ready", "p4:ready"] }
+    facts: { traffic: 4, exist: 4 }
+  - say: "Pod 5 starts beside the four old ones. The cluster needs room for it, otherwise the update stops right here."
+    guess:
+      ask: "You deploy version 2. What does Kubernetes do first?"
+      options:
+        - { text: "It stops one old pod", why: "Then only three would be ready, and `maxUnavailable: 0` forbids that." }
+        - { text: "It starts one new pod", right: true, why: "One extra is allowed, and none may be missing. So this is the only step it can take." }
+        - { text: "It starts four new pods", why: "That would be eight. `maxSurge: 1` allows five." }
+    board: { new: ["p5:starts"] }
+    facts: { exist: 5 }
+  - say: "It loads its settings and connects to the database. Until its readiness check passes, the four old pods do all the work."
+    guess:
+      ask: "The program in pod 5 is running, but its readiness check hasn't passed yet. Does it get requests?"
+      options:
+        - { text: "No, only ready pods do", right: true, why: "A Service sends requests only to pods that are ready." }
+        - { text: "Yes, as soon as the program runs", why: "Running isn't the same as ready. The Service waits for the check." }
+        - { text: "Yes, but fewer than the others", why: "There's no warming up. A pod gets its share or nothing." }
+    board: { new: ["p5:starts"] }
+  - say: "One old pod is told to stop, and pod 6 starts at the same moment. A pod that is finishing doesn't count for `maxSurge`, but it still uses memory. Plan room for it."
+    guess:
+      ask: "Pod 5 passes its check. How many pods exist a moment later?"
+      options:
+        - { text: "Four", why: "Pod 5 makes one old pod unnecessary, but that one needs time to finish." }
+        - { text: "Five", why: "Five is the limit for pods that count. One that is finishing isn't among them." }
+        - { text: "Six", right: true, why: "Three old, two new, and one that is still finishing its requests." }
+    board: { old: ["p1:ready", "p2:ready", "p3:ready"], new: ["p5:ready", "p6:starts"], stopping: ["p4:ends"] }
+    facts: { exist: 6 }
+  - say: "The same again: pod 6 is ready, pod 3 is told to stop, and pod 7 starts. Both versions answer requests now, so both must be able to work with the same database."
+    board: { old: ["p1:ready", "p2:ready"], new: ["p5:ready", "p6:ready", "p7:starts"], stopping: ["p3:ends"] }
+  - say: "And once more. All the time, four pods were ready."
+    board: { old: ["p1:ready"], new: ["p5:ready", "p6:ready", "p7:ready", "p8:starts"], stopping: ["p2:ends"] }
+  - say: "The fourth new pod is ready, so the last old one may go. The update is complete."
+    board: { old: [], new: ["p5:ready", "p6:ready", "p7:ready", "p8:ready"], stopping: ["p1:ends"] }
+    facts: { exist: 5 }
+  - say: "A week later you deploy version 3. Version 2 is the old one now, and pod 9 starts beside it."
+    board: { old: ["p5:ready", "p6:ready", "p7:ready", "p8:ready"], new: ["p9:starts"], stopping: [] }
+  - say: "The four old pods were never touched. After ten minutes without progress, Kubernetes reports the update as failed, but it doesn't go back by itself. You do that, or your pipeline."
+    guess:
+      ask: "Version 3 has a mistake, and pod 9 never becomes ready. What do your users notice?"
+      options:
+        - { text: "Every fifth request fails", why: "Pod 9 gets no requests at all, because it was never ready." }
+        - { text: "Nothing, version 2 goes on working", right: true, why: "No old pod may stop before a new one is ready." }
+        - { text: "A short break, while Kubernetes goes back to version 2", why: "There's no break. And Kubernetes doesn't go back by itself." }
+    board: { new: ["p9:starts"] }
+  - say: "The check only asks if a pod can answer, not if the answer is right. Such a mistake reaches everybody, pod after pod, unless somebody watches the numbers and stops it."
+    guess:
+      ask: "You repair version 3. Pod 9 is removed. The new pods start, pass their check, and show wrong prices. What stops the update?"
+      options:
+        - { text: "The readiness check", why: "It got its answer, so it's content." }
+        - { text: "`maxUnavailable: 0`", why: "It only counts ready pods, and they are all ready." }
+        - { text: "Nothing in Kubernetes", right: true, why: "As far as Kubernetes can see, all is well." }
+    board: { old: [], new: ["p10:ready", "p11:ready", "p12:ready", "p13:ready"], stopping: ["p8:ends"] }

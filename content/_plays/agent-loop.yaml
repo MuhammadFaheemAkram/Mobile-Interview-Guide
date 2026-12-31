@@ -1,0 +1,77 @@
+title: "One run of an agent, call by call"
+lanes:
+  history: { name: "History, sent with each call", empty: "empty" }
+  model: { name: "The model answers", empty: "waits" }
+  code: { name: "Your code", empty: "waits" }
+tokens:
+  task: "Ms Lind is ill. Plan cover."
+  c1: "lessons(Ms Lind)"
+  r1: "No teacher Ms Lind. Use the family name only."
+  c2: "lessons(Lind)"
+  r2: "hour 2: maths 7b; hour 5: maths 8a"
+  c3: "free_teachers(2)"
+  c4: "free_teachers(5)"
+  r3: "Okafor (maths), Berg (art)"
+  r4: "Berg (art)"
+  check: "limits checked"
+  final: "Hour 2: Okafor. Hour 5: only Berg (art) is free, please decide."
+states:
+  call: { word: "tool call" }
+  works: { word: "running", tone: on }
+  failed: { word: "failed", tone: bad }
+  result: { word: "result", tone: good }
+  answer: { word: "answer", tone: good }
+facts:
+  calls: "Model calls"
+frames:
+  - say: "A teacher is ill, and an agent plans who takes the lessons. Your code starts a history with the task. It offers two tools: `lessons` and `free_teachers`."
+    board: { history: [task] }
+    facts: { calls: 0 }
+  - say: "Your code checks the limits for steps, time and money. All is fine, so it may call the model."
+    board: { code: [check] }
+  - say: "The model reads the task and the list of tools. Its reply isn't a plan yet. It asks for the lessons of Ms Lind."
+    board: { model: ["c1:call"], code: [] }
+    facts: { calls: 1 }
+  - say: "The model has only written down a name and its arguments. Your code adds the reply to the history, checks the arguments and calls the function."
+    guess:
+      ask: "The model has asked for `lessons` with the name \"Ms Lind\". Who runs this tool?"
+      options:
+        - { text: "The model", why: "A model only writes text. It can ask for a call but not make one." }
+        - { text: "Your code", right: true, why: "That's also the place to check rights and arguments." }
+        - { text: "The company that runs the model", why: "Some offer tools of their own, such as web search. But this one is a function in your program." }
+    board: { history: [task, "c1:call"], model: [], code: ["c1@run:works"] }
+  - say: "The result joins the call in the history. The text says what was wrong and what to do instead, because the model will read it."
+    guess:
+      ask: "The tool fails: it knows no teacher called \"Ms Lind\". What should your code do?"
+      options:
+        - { text: "Stop the run with an error", why: "One wrong argument is no reason to give up. The model can correct it." }
+        - { text: "Call the tool again", why: "The same call would fail in the same way." }
+        - { text: "Hand the message to the model as the result", right: true, why: "To the loop, a failed call is a result like any other." }
+    board: { history: [task, "c1:call", "r1:failed"], code: [] }
+  - say: "With the message in front of it, the model tries again with the family name. This repair is what makes an agent strong."
+    guess:
+      ask: "Your code calls the model a second time. What does it have to read now?"
+      options:
+        - { text: "Only the failed result, because it knows the rest", why: "A model keeps nothing between two calls." }
+        - { text: "The whole history: task, call and result", right: true, why: "A model keeps nothing between two calls, so it reads everything again." }
+        - { text: "Only the task, with a request to try again", why: "Then it wouldn't know what went wrong, and would make the same mistake." }
+    board: { model: ["c2:call"] }
+    facts: { calls: 2 }
+  - say: "This time the tool answers. The history grows with each round, and so does the price of the next call, because all of it is sent again."
+    board: { history: [task, "c1:call", "r1:failed", "c2:call", "r2:result"], model: [] }
+  - say: "The limits are checked again, then comes the third call. This reply holds two tool calls: who is free in hour 2, and who in hour 5?"
+    board: { model: ["c3:call", "c4:call"] }
+    facts: { calls: 3 }
+  - say: "Both calls only read, so your code runs them at the same time."
+    board: { history: [task, "c1:call", "r1:failed", "c2:call", "r2:result", "c3:call", "c4:call"], model: [], code: ["c3@run:works", "c4@run:works"] }
+  - say: "Every call gets its own result, and all of them go back together."
+    board: { history: [task, "c1:call", "r1:failed", "c2:call", "r2:result", "c3:call", "c4:call", "r3:result", "r4:result"], code: [] }
+  - say: "The fourth reply is complete and holds no tool call, so your code returns it. It says plainly what is missing, and leaves that choice to a person."
+    guess:
+      ask: "Your code calls the model again. How will the loop notice that the work is done?"
+      options:
+        - { text: "The reply is complete and asks for no tool", right: true, why: "The first half matters too: a reply that was cut off holds no tool call either." }
+        - { text: "Both hours have a teacher", why: "The loop knows nothing about hours. It only looks at the kind of reply." }
+        - { text: "The step limit is reached", why: "That would end the run too, but as an emergency stop and not as done." }
+    board: { model: ["final:answer"] }
+    facts: { calls: 4 }

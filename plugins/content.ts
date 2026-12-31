@@ -18,6 +18,7 @@
  *   from `_quiz.yaml` and `_code.yaml`. `steps` holds the short steps of `_steps.yaml`, in two
  *   turns: a track's module holds one loader per topic, because all its steps are too much for one page.
  *
+ * - `virtual:plays`: hard ideas to play step by step, from `content/_plays`. One small file each, loaded by the page that shows it.
  * - `virtual:paths`: the career paths from `content/_paths` with all their stages. Loads only where a path is shown.
  *
  * Topic bodies are not part of any module. The app imports them one by one with
@@ -39,6 +40,7 @@ import { questionId, questionNumber, REVISION_PAGE_QUESTIONS, shortNodes, splitQ
 import { readPaths } from './paths';
 import { readQuiz, type TrackQuiz } from './quiz';
 import { readExercises } from './exercises.ts';
+import { readPlays } from './plays.ts';
 import { readSteps } from './steps';
 import type { Exercise, ExerciseSummary } from '../src/content/exercises.ts';
 import { stepNodes, type TopicStep } from '../src/content/steps';
@@ -46,6 +48,7 @@ import { stepNodes, type TopicStep } from '../src/content/steps';
 const MANIFEST_ID = 'virtual:content-manifest';
 const SEARCH_ID = 'virtual:search-index';
 const DRILL_ID = 'virtual:drill';
+const PLAYS_ID = 'virtual:plays';
 const PATHS_ID = 'virtual:paths';
 const resolved = (id: string) => '\0' + id;
 
@@ -201,7 +204,8 @@ function readingMinutes(nodes: RootContent[]): number {
   const prose = countWords(plainText(nodes));
   let codeLines = 0;
   visit({ type: 'root', children: nodes } as Root, 'code', (node) => {
-    codeLines += node.value.split('\n').length;
+    // A play takes about two minutes.
+    codeLines += node.lang === 'play' ? 20 : node.value.split('\n').length;
   });
   return Math.max(1, Math.round(prose / WORDS_PER_MINUTE + codeLines / 10));
 }
@@ -449,7 +453,7 @@ export function scan(root: string) {
     docs.push({ id: `${id}#title`, topic: id, heading: item.title, anchor: '', text: `Career path. ${item.summary}` });
   }
 
-  return { platforms, docs, bodies, critical, followUps, quizzes, steps, exercises, comparisons, paths };
+  return { platforms, docs, bodies, critical, followUps, quizzes, steps, exercises, comparisons, paths, plays: readPlays(contentDir) };
 }
 
 export function contentPlugin(): Plugin {
@@ -473,7 +477,7 @@ export function contentPlugin(): Plugin {
       root = config.root;
     },
     resolveId(id) {
-      if (id === MANIFEST_ID || id === PATHS_ID || [SEARCH_ID, DRILL_ID].some((name) => id === name || id.startsWith(`${name}/`))) return resolved(id);
+      if (id === MANIFEST_ID || id === PATHS_ID || [SEARCH_ID, DRILL_ID, PLAYS_ID].some((name) => id === name || id.startsWith(`${name}/`))) return resolved(id);
       return null;
     },
     load(id) {
@@ -481,6 +485,10 @@ export function contentPlugin(): Plugin {
         return `export default ${JSON.stringify(data().platforms)};\nexport const comparisons = ${JSON.stringify(data().comparisons.list)};\nexport const paths = ${JSON.stringify(data().paths.summaries)};`;
       }
       if (id === resolved(PATHS_ID)) return `export default ${JSON.stringify(data().paths.list)};`;
+      if (id === resolved(PLAYS_ID)) {
+        return `export const plays = {\n${[...data().plays.keys()].map((name) => `  ${JSON.stringify(name)}: () => import(${JSON.stringify(`${PLAYS_ID}/${name}`)})`).join(',\n')}\n};`;
+      }
+      if (id.startsWith(resolved(`${PLAYS_ID}/`))) return `export default ${JSON.stringify(data().plays.get(id.slice(resolved(`${PLAYS_ID}/`).length)) ?? null)};`;
       if (id === resolved(SEARCH_ID)) {
         // One lazy loader per platform that has content, so search downloads only what it needs.
         const ids = [...readyIds(), ...(data().comparisons.list.length ? ['compare'] : []), ...(data().paths.list.length ? ['paths'] : [])];

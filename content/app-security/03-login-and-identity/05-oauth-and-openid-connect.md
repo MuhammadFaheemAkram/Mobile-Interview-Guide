@@ -57,6 +57,12 @@ sequenceDiagram
   L-->>C: Tokens
 ```
 
+Follow the values through one login, and see who holds what:
+
+```play
+oauth-code-flow
+```
+
 The first request goes through the browser (long lines are wrapped here). The `code_challenge` is the SHA-256 hash of the verifier:
 
 ```http
