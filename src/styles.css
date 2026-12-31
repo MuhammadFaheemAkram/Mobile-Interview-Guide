@@ -1095,7 +1095,8 @@ pre {
 .play__code {
   @apply relative overflow-y-auto border-t;
   max-height: clamp(9.5rem, 25vh, 24rem);
-  scroll-margin-top: var(--header-h);
+  /* The page already keeps the header and 1.5rem free. */
+  scroll-margin-top: -1.5rem;
   border-color: var(--line);
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
@@ -1117,7 +1118,7 @@ pre {
   border-color: var(--line);
 }
 .play__stage {
-  scroll-margin: calc(var(--header-h) + 0.5rem) 0 0.5rem;
+  scroll-margin: -1rem 0 0.5rem;
 }
 .play__lane {
   @apply grid gap-x-4 gap-y-1 border-b py-2.5 sm:py-2 sm:grid-cols-[9.5rem_1fr];
