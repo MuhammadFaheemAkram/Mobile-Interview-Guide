@@ -43,7 +43,7 @@ export function StepsView({ refInfo, steps, position, progress, body, onGo, onFu
   return (
     <div ref={top} className="scroll-mt-[calc(var(--header-h)+1.25rem)]">
       <StepBar steps={steps} answers={answers} position={position} />
-      <p className="mt-3 text-[0.9375rem] text-slate-600 dark:text-slate-400">{step ? `Step ${position + 1} of ${steps.length}, about ${step.minutes} min` : `All ${steps.length} steps read`}</p>
+      <p className="mt-3 text-[0.9375rem] text-slate-600 dark:text-slate-400">{step ? `Step ${position + 1} of ${steps.length}, about ${step.minutes} min` : 'The last part'}</p>
       <h2 ref={title} tabIndex={-1} className={`mt-2 text-[1.625rem] leading-tight !outline-none !ring-0 sm:text-[2rem] ${heading}`}>
         {step ? <InlineCode text={step.name} /> : 'Now say it out loud'}
       </h2>
@@ -179,14 +179,20 @@ function StepQuestion({ question, topicId, next, onNext }: { question: QuickQues
 
 function StepsEnd({ refInfo: { topic }, steps, answers, body, onGo, onFull }: { refInfo: TopicRef; steps: TopicStep[]; answers: Record<string, boolean>; body: string; onGo: (position: number) => void; onFull: () => void }) {
   const right = steps.filter(({ question }) => answers[question.id]).length;
+  const answered = steps.filter(({ question }) => answers[question.id] !== undefined).length;
   const open = steps.findIndex(({ question }) => answers[question.id] === undefined);
   const missed = steps.flatMap(({ name, question }, index) => (answers[question.id] === false ? [{ name, index }] : []));
   const critical = useMemo(() => topic.critical ?? [], [topic]);
   const rest = topic.questions - critical.length;
+  const more = [
+    ...(/^## (Code examples|In practice)\s*$/m.test(body) ? ['longer examples'] : []),
+    ...(rest > 0 ? [plural(rest, 'more question')] : []),
+    ...(/^## Problem solving\s*$/m.test(body) ? ['problems to solve'] : []),
+  ];
   return (
     <>
       <p className="lede mt-3 max-w-[var(--measure)]">
-        {right} of {steps.length} right at the first try. An interview offers no options, so answer {critical.length === 1 ? 'this one' : 'these'} in your own words before you open {critical.length === 1 ? 'it' : 'them'}.
+        {answered > 0 && `${right} of ${answered} right at the first try. `}An interview offers no options, so answer {critical.length === 1 ? 'this one' : 'these'} in your own words before you open {critical.length === 1 ? 'it' : 'them'}.
       </p>
       {open >= 0 && (
         <p className="mt-3">
@@ -222,7 +228,7 @@ function StepsEnd({ refInfo: { topic }, steps, answers, body, onGo, onFull }: { 
       </div>
       <div className="no-print mt-10 max-w-[var(--measure)]">
         <p className="leading-relaxed text-slate-700 dark:text-slate-300">
-          The full page goes further, with longer code examples{rest > 0 && `, ${plural(rest, 'more question', 'more questions')}`} and problems to solve.
+          The full page goes further{more.length > 0 && `, with ${new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(more)}`}.
         </p>
         <button type="button" className={`${secondaryButton} mt-4 w-full sm:w-auto`} onClick={onFull}>
           Open the full page, {topic.minutes} min

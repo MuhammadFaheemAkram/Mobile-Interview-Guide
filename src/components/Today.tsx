@@ -20,7 +20,7 @@ function useMix() {
   const tracks = useFollowedTracks();
   const now = today();
   const due = Object.values(quick.cards).filter((card) => card.due > 0 && card.due <= now && platforms.some(({ id }) => card.topic.startsWith(`${id}/`))).length;
-  const names = new Intl.ListFormat('en', { type: 'conjunction' }).format(tracks.map((track) => track.name));
+  const names = new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(tracks.map((track) => track.name));
   return { due, names, tracks };
 }
 
