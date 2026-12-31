@@ -1,0 +1,4459 @@
+# Exercises that the reader solves on the page. See docs/content-guide.md. Checked by: npm run check:exercises
+
+- id: swimming-class-that-remembers
+  topic: python-language/names-objects-and-mutability
+  title: "The swimming class that remembers"
+  part: "The language"
+  level: easy
+  minutes: 6
+  ask: |
+    A pool fills free places in a swimming class from the waiting list, first come, first served. The code works once. On the second call, names from another class turn up, and the caller's own lists have changed.
+
+    Repair `fill_class`. It returns a tuple of two **new** lists:
+
+    1. the class: the swimmers, then everybody who moved up
+    2. the names in `moved`, then everybody who moves up now
+
+    `moved` is optional and holds the names that moved up earlier today. Without it, start from nothing. No list that is passed in may change. A class can already hold more people than it has places: then nobody moves up.
+  start: |
+    def fill_class(
+        swimmers: list[str],
+        waiting: list[str],
+        places: int,
+        moved: list[str] = [],
+    ) -> tuple[list[str], list[str]]:
+        """The class after filling it, and all who moved up."""
+        while waiting and len(swimmers) < places:
+            name = waiting.pop(0)
+            swimmers.append(name)
+            moved.append(name)
+        return swimmers, moved
+  solution: |
+    def fill_class(
+        swimmers: list[str],
+        waiting: list[str],
+        places: int,
+        moved: list[str] | None = None,
+    ) -> tuple[list[str], list[str]]:
+        """The class after filling it, and all who moved up."""
+        free = max(places - len(swimmers), 0)
+        new = waiting[:free]
+        return swimmers + new, (moved or []) + new
+  examples: 2
+  tests:
+    - name: "Two free places"
+      call: "fill_class(['Ada'], ['Bo', 'Cy', 'Di'], 3)"
+      gives: "(['Ada', 'Bo', 'Cy'], ['Bo', 'Cy'])"
+    - name: "Two classes, one after the other"
+      before: |
+        monday = fill_class(['Ada'], ['Bo'], 2)
+        friday = fill_class(['Eve'], ['Finn'], 2)
+      call: "(monday, friday)"
+      gives: "((['Ada', 'Bo'], ['Bo']), (['Eve', 'Finn'], ['Finn']))"
+    - name: "The caller's lists stay as they were"
+      before: |
+        swimmers, waiting, moved = ['Ada'], ['Bo', 'Cy'], ['Zoe']
+        fill_class(swimmers, waiting, 2, moved)
+      call: "(swimmers, waiting, moved)"
+      gives: "(['Ada'], ['Bo', 'Cy'], ['Zoe'])"
+    - name: "Names that moved up earlier come first"
+      call: "fill_class(['Zoe'], ['Bo'], 2, ['Zoe'])"
+      gives: "(['Zoe', 'Bo'], ['Zoe', 'Bo'])"
+    - name: "More swimmers than places"
+      call: "fill_class(['Ada', 'Bo', 'Cy'], ['Di', 'Eve'], 2)"
+      gives: "(['Ada', 'Bo', 'Cy'], [])"
+    - name: "Nobody moves, and the results are still new lists"
+      before: |
+        swimmers, moved = ['Ada'], ['Ada']
+        full, names = fill_class(swimmers, [], 1, moved)
+        full.append('X')
+        names.append('X')
+      call: "(swimmers, moved)"
+      gives: "(['Ada'], ['Ada'])"
+  hints:
+    - "When does Python create the list that stands as the default of `moved`?"
+    - "Which of the calls in the loop change an object that belongs to somebody else?"
+    - "You can do without the loop: how many places are free, and which part of the waiting list is that?"
+  why: |
+    A default value is created once, when `def` runs. All calls share it, so use `None` and make the list inside. The second bug is just as common: `append` and `pop` change the caller's object, because the parameter is only another name for it. Build new lists with `+` or a slice.
+
+    A small trap in the short version: with an over-full class the number of free places is negative, and `waiting[:-1]` is nearly the whole list. That's what `max(..., 0)` is for.
+
+    In the interview, ask who owns the lists. A function that changes its input can be fine, but then its name should say so and it should return `None`, like `list.sort()`.
+
+- id: door-of-the-climbing-gym
+  topic: python-language/functions-arguments-and-closures
+  title: "The door of the climbing gym"
+  part: "The language"
+  level: easy
+  minutes: 6
+  ask: |
+    A climbing gym may hold only a certain number of people. Write `make_door(limit)`. It returns two functions, `enter` and `leave`, that share one count. The gym starts empty.
+
+    - `enter(people=1)` lets the whole group in and returns `True`. If the group doesn't fit, nobody goes in and it returns `False`.
+    - `leave(people=1)` takes people off the count and returns how many are inside now. The count never goes below 0.
+
+    Each call to `make_door` makes a gym of its own. Use functions only, no class and no global variable.
+  start: |
+    from collections.abc import Callable
+
+
+    def make_door(
+        limit: int,
+    ) -> tuple[Callable[..., bool], Callable[..., int]]:
+        """The functions enter and leave for one gym."""
+        ...
+  solution: |
+    from collections.abc import Callable
+
+
+    def make_door(
+        limit: int,
+    ) -> tuple[Callable[..., bool], Callable[..., int]]:
+        """The functions enter and leave for one gym."""
+        inside = 0
+
+        def enter(people: int = 1) -> bool:
+            nonlocal inside
+            if inside + people > limit:
+                return False
+            inside += people
+            return True
+
+        def leave(people: int = 1) -> int:
+            nonlocal inside
+            inside = max(inside - people, 0)
+            return inside
+
+        return enter, leave
+  examples: 2
+  tests:
+    - name: "The third person has to wait"
+      before: |
+        enter, leave = make_door(2)
+      call: "[enter(), enter(), enter()]"
+      gives: "[True, True, False]"
+    - name: "Somebody leaves, so there is a place again"
+      before: |
+        enter, leave = make_door(2)
+        enter(people=2)
+      call: "[leave(), enter(), enter()]"
+      gives: "[1, True, False]"
+    - name: "A group that doesn't fit takes no place"
+      before: |
+        enter, leave = make_door(5)
+      call: "[enter(3), enter(4), enter(2), leave(0)]"
+      gives: "[True, False, True, 5]"
+    - name: "Two gyms don't share a count"
+      before: |
+        enter_a, leave_a = make_door(1)
+        enter_b, leave_b = make_door(1)
+      call: "[enter_a(), enter_b(), leave_a(), leave_b(0)]"
+      gives: "[True, True, 0, 1]"
+    - name: "More people leave than were counted"
+      before: |
+        enter, leave = make_door(2)
+        enter()
+      call: "[leave(3), enter(2), enter()]"
+      gives: "[0, True, False]"
+  hints:
+    - "The count has to live longer than one call of `enter`. In which function's scope can it live?"
+    - "`inside += people` makes `inside` a local name of the inner function. Which keyword says that it belongs to the function around it?"
+  why: |
+    Both inner functions share one variable, not a copy of its value. Reading it needs nothing. As soon as you assign to it, you need `nonlocal`, or you get `UnboundLocalError`. Each call of `make_door` makes a new variable, so two gyms are independent.
+
+    Compare first and count afterwards. If you add first and check later, a refused group leaves the count wrong.
+
+    In the interview, say where you'd stop: two functions and one number are fine as a closure. With a third operation, or a count you want to see in a test or a debugger, I'd write a class. And ask whether several server processes share the gym, because then the count belongs in a database.
+
+- id: what-the-bakery-forgot
+  topic: python-language/lists-tuples-dicts-and-sets
+  title: "What the bakery forgot"
+  part: "The language"
+  level: easy
+  minutes: 7
+  ask: |
+    A café orders baked goods, one entry for each piece. The delivery arrives in any order. What is still missing?
+
+    Return the ordered pieces that weren't delivered, in the order of `ordered`. If only some pieces of a kind came, they cover the first entries of that kind. Ignore delivered pieces that nobody ordered. Don't change the two lists.
+
+    On the day before a festival both lists hold 60,000 entries, and the answer should still come in well under a second.
+  start: |
+    def still_missing(
+        ordered: list[str], delivered: list[str]
+    ) -> list[str]:
+        """Ordered pieces that weren't delivered, in order."""
+        came = set(delivered)
+        return [piece for piece in ordered if piece not in came]
+  solution: |
+    from collections import Counter
+
+
+    def still_missing(
+        ordered: list[str], delivered: list[str]
+    ) -> list[str]:
+        """Ordered pieces that weren't delivered, in order."""
+        left = Counter(delivered)
+        missing = []
+        for piece in ordered:
+            if left[piece] > 0:
+                left[piece] -= 1    # this piece is covered
+            else:
+                missing.append(piece)
+        return missing
+  examples: 2
+  tests:
+    - name: "One kind didn't come"
+      call: "still_missing(['rye', 'bun', 'tart'], ['tart', 'rye'])"
+      gives: "['bun']"
+    - name: "Three buns ordered, one delivered"
+      call: "still_missing(['bun', 'rye', 'bun', 'tart', 'bun'], ['tart', 'bun'])"
+      gives: "['rye', 'bun', 'bun']"
+    - name: "Pieces that nobody ordered"
+      call: "still_missing(['rye'], ['bun', 'bun', 'rye', 'rye'])"
+      gives: "[]"
+    - name: "The order of the order counts"
+      call: "still_missing(['tart', 'bun', 'rye', 'bun'], [])"
+      gives: "['tart', 'bun', 'rye', 'bun']"
+    - name: "The two lists stay as they were"
+      before: |
+        ordered, delivered = ['bun', 'rye'], ['rye', 'bun']
+        still_missing(ordered, delivered)
+      call: "(ordered, delivered)"
+      gives: "(['bun', 'rye'], ['rye', 'bun'])"
+    - name: "60,000 pieces"
+      before: |
+        ordered = [f"loaf {n}" for n in range(60_000)]
+        delivered = ordered[:0:-1]
+      call: "still_missing(ordered, delivered)"
+      gives: "['loaf 0']"
+  hints:
+    - "Does a set know that two buns were delivered?"
+    - "Searching or removing in a list looks at every entry. Which structure answers \"how many of these are left?\" in one step?"
+    - "Count the delivery once. Then walk through the order and use up the counts."
+  why: |
+    Ask first: **can the same value appear twice?** If yes, a set loses information and you need counts. `Counter` is a dict that answers 0 for a missing key and doesn't store it.
+
+    The two familiar mistakes are cost mistakes. `piece in some_list` and `some_list.remove(piece)` scan the list, so the loop is O(n²). So does calling `ordered.count(piece)` in the loop. With one pass to count and one to compare it's O(n + m) time and O(m) memory.
+
+    If the order of the answer doesn't matter, `Counter(ordered) - Counter(delivered)` is enough. Say that too.
+
+- id: messages-from-the-harbour
+  topic: python-language/control-flow-comprehensions-and-pattern-matching
+  title: "Messages from the harbour"
+  part: "The language"
+  level: easy
+  minutes: 7
+  ask: |
+    A weather station in a harbour sends small messages, already read from JSON. Turn each one into a line for the display:
+
+    - `{"wind": 12}` gives `"wind 12"`
+    - `{"wind": 12, "gust": 20}` gives `"wind 12, gusts 20"`
+    - `{"tide": "high", "at": "06:40"}` gives `"high tide at 06:40"`. The tide is `high` or `low`, nothing else.
+    - `{"fault": {"code": 7}}` gives `"fault 7"`
+    - anything else gives `"unknown"`, also something that isn't a dict
+
+    Wind, gust and code must be whole numbers (`int`), and 0 is fine. If the gust isn't one, treat it as missing. `at` must be text. A message is about one subject and may hold more keys. Ignore those.
+  start: |
+    def display(message: object) -> str:
+        """The line on the display for one message."""
+        match message:
+            case _:
+                return "unknown"
+  solution: |
+    def display(message: object) -> str:
+        """The line on the display for one message."""
+        match message:
+            case {"wind": int(wind), "gust": int(gust)}:
+                return f"wind {wind}, gusts {gust}"
+            case {"wind": int(wind)}:
+                return f"wind {wind}"
+            case {"tide": "high" | "low" as tide, "at": str(time)}:
+                return f"{tide} tide at {time}"
+            case {"fault": {"code": int(code)}}:
+                return f"fault {code}"
+            case _:
+                return "unknown"
+  examples: 3
+  tests:
+    - name: "Wind, and another key to ignore"
+      call: "display({'wind': 12, 'battery': 81})"
+      gives: "'wind 12'"
+    - name: "Wind with gusts"
+      call: "display({'wind': 12, 'gust': 20})"
+      gives: "'wind 12, gusts 20'"
+    - name: "High and low tide"
+      call: "[display({'tide': t, 'at': '06:40'}) for t in ('high', 'low')]"
+      gives: "['high tide at 06:40', 'low tide at 06:40']"
+    - name: "A tide that isn't high or low, or has no time as text"
+      call: "[display(m) for m in ({'tide': 'rising', 'at': '06:40'}, {'tide': 'low'}, {'tide': 'low', 'at': 640})]"
+      gives: "['unknown'] * 3"
+    - name: "A fault, with and without a number"
+      call: "[display({'fault': f}) for f in ({'code': 7}, {'code': 'E7'}, 'E7')]"
+      gives: "['fault 7', 'unknown', 'unknown']"
+    - name: "0 is a number too"
+      call: "[display({'wind': 0}), display({'wind': 0, 'gust': 0}), display({'fault': {'code': 0}})]"
+      gives: "['wind 0', 'wind 0, gusts 0', 'fault 0']"
+    - name: "Wind or gust that isn't a number"
+      call: "[display({'wind': None}), display({'wind': 9, 'gust': None})]"
+      gives: "['unknown', 'wind 9']"
+    - name: "Empty, and not a dict"
+      call: "[display(m) for m in ({}, None, 'wind', [])]"
+      gives: "['unknown'] * 4"
+  hints:
+    - "A mapping pattern checks only the keys you name. Which of the two wind cases has to stand first?"
+    - "`int(speed)` in a pattern doesn't convert. It asks whether the value is an `int`, and gives it a name."
+    - "A pattern for a dict can stand inside another one, and two fixed texts can be joined with a vertical bar."
+  why: |
+    A `match` tests the shape and the types and names the parts in one step. Because a mapping pattern ignores extra keys, the case with more keys has to come first, or the gusts are never shown.
+
+    The version with `if message.get("wind"):` drops a wind of 0 and crashes on `None`. And `case {"tide": tide}` accepts any value: a bare name catches, it doesn't compare.
+
+    In the interview, ask what to do with a message you don't know. Here it's shown as unknown. In a service I'd also log it, because an unknown message often means that the sender has a new version. For large payloads from outside, I'd use Pydantic at the edge.
+
+- id: parcel-with-a-tidy-label
+  topic: python-language/dataclasses-enums-and-value-types
+  title: "The parcel with a tidy label"
+  part: "The language"
+  level: medium
+  minutes: 10
+  ask: |
+    A courier types labels by hand, so the same parcel shows up as `" ab1 "` and `"AB1"`. Turn `Parcel` into a proper value type:
+
+    - `code` is stored without spaces around it and in capital letters.
+    - `size` may be given as a `Size` or as its exact text, such as `"small"`. The parcel always holds the `Size`. Any other text raises `ValueError`.
+    - After it's made, setting a field raises an error (`AttributeError` or a subclass of it).
+    - Two parcels with the same code, size and stops are equal and count once in a set.
+    - `parcel.passed("Lyon")` returns a new parcel with that stop added at the end. The old one stays as it is.
+
+    `stops` is always given as a tuple.
+  start: |
+    from dataclasses import dataclass
+    from enum import Enum
+
+
+    class Size(Enum):
+        SMALL = "small"
+        LARGE = "large"
+
+
+    @dataclass
+    class Parcel:
+        code: str
+        size: Size
+        stops: tuple[str, ...] = ()
+
+        def passed(self, stop: str) -> "Parcel":
+            self.stops += (stop,)
+            return self
+  solution: |
+    from dataclasses import dataclass, replace
+    from enum import Enum
+
+
+    class Size(Enum):
+        SMALL = "small"
+        LARGE = "large"
+
+
+    @dataclass(frozen=True, slots=True)
+    class Parcel:
+        code: str
+        size: Size
+        stops: tuple[str, ...] = ()
+
+        def __post_init__(self) -> None:
+            # the usual way to set a field in a frozen class
+            object.__setattr__(self, "code", self.code.strip().upper())
+            object.__setattr__(self, "size", Size(self.size))
+
+        def passed(self, stop: str) -> "Parcel":
+            return replace(self, stops=(*self.stops, stop))
+  examples: 2
+  tests:
+    - name: "A label typed by hand"
+      before: |
+        parcel = Parcel(" ab1 ", "small")
+      call: "(parcel.code, parcel.size is Size.SMALL, parcel.stops)"
+      gives: "('AB1', True, ())"
+    - name: "A new parcel after a stop"
+      before: |
+        first = Parcel("AB1", Size.LARGE, ("Turin",))
+        second = first.passed("Lyon").passed("Paris")
+      call: "(first.stops, second.stops)"
+      gives: "(('Turin',), ('Turin', 'Lyon', 'Paris'))"
+    - name: "The new parcel keeps its code and size"
+      before: |
+        parcel = Parcel("ab1", "large").passed("Lyon")
+      call: "parcel == Parcel('AB1', Size.LARGE, ('Lyon',))"
+      gives: "True"
+    - name: "The same parcel, typed in two ways"
+      call: "len({Parcel(' ab1', 'small'), Parcel('AB1 ', Size.SMALL)})"
+      gives: "1"
+    - name: "Another stop makes another parcel"
+      before: |
+        parcel = Parcel("AB1", "small")
+      call: "parcel == parcel.passed('Lyon')"
+      gives: "False"
+    - name: "A size that doesn't exist"
+      call: "Parcel('AB1', 'huge')"
+      raises: ValueError
+    - name: "A size with a capital letter isn't the exact text"
+      call: "Parcel('AB1', 'Small')"
+      raises: ValueError
+    - name: "A field can't be set afterwards"
+      before: |
+        parcel = Parcel("AB1", "small")
+      call: "setattr(parcel, 'code', 'XX9')"
+      raises: AttributeError
+  hints:
+    - "One option of `@dataclass` gives you both the protection and the hash."
+    - "Which method runs right after the `__init__` that the dataclass writes? And what does calling an enum with a value do?"
+    - "In a frozen class even your own method can't assign with `=`. The base class `object` still can."
+  why: |
+    A value type is equal by content, can't change, and is always valid. Clean the input once, in `__post_init__`, and the rest of the code never has to think about spaces again. `Size("small")` finds the member and `Size(Size.SMALL)` gives it back, so one line covers both inputs and refuses the rest.
+
+    The type hint `size: Size` checks nothing at run time. Without the conversion, `"small"` sits in the field, and the two parcels aren't equal.
+
+    Trade-off to name: `object.__setattr__` looks like a trick, so some teams prefer a class method such as `Parcel.parse(...)` for raw input and keep the constructor strict. And frozen is shallow: a list in `stops` could still change.
+
+- id: seats-for-tonight
+  topic: python-language/exceptions-and-error-handling
+  title: "Seats for tonight"
+  part: "The language"
+  level: medium
+  minutes: 10
+  ask: |
+    A theatre asks a partner system for free seats. `fetch(show)` returns a dict such as `{"seats": "14"}`. It raises `KeyError` if the show doesn't exist and `TimeoutError` if the partner doesn't answer. Today the code turns every problem into 0, so a broken partner looks like a full house.
+
+    Repair `seats_left`. It returns the seats as an `int`, and:
+
+    - a `KeyError` from `fetch` becomes `ShowNotFound`, with the show's name in the message
+    - a `TimeoutError` from `fetch` becomes `PartnerDown`
+    - both keep the original error as their direct cause (`__cause__`)
+    - every other error reaches the caller unchanged. That includes errors while reading the answer: a dict without `"seats"` is a bug, not a missing show, and stays a `KeyError`.
+  start: |
+    from collections.abc import Callable
+
+
+    class BookingError(Exception):
+        """Base class for the errors of this module."""
+
+
+    class ShowNotFound(BookingError):
+        pass
+
+
+    class PartnerDown(BookingError):
+        pass
+
+
+    def seats_left(fetch: Callable[[str], dict], show: str) -> int:
+        """Free seats for a show."""
+        try:
+            return int(fetch(show)["seats"])
+        except Exception:
+            return 0
+  solution: |
+    from collections.abc import Callable
+
+
+    class BookingError(Exception):
+        """Base class for the errors of this module."""
+
+
+    class ShowNotFound(BookingError):
+        pass
+
+
+    class PartnerDown(BookingError):
+        pass
+
+
+    def seats_left(fetch: Callable[[str], dict], show: str) -> int:
+        """Free seats for a show."""
+        try:
+            answer = fetch(show)
+        except KeyError as error:
+            raise ShowNotFound(f"no show named {show}") from error
+        except TimeoutError as error:
+            raise PartnerDown("no answer from the partner") from error
+        # outside the try: a KeyError from here is a bug
+        return int(answer["seats"])
+  examples: 2
+  tests:
+    - name: "Free seats, and a full house"
+      call: "[seats_left(lambda show: {'seats': n}, 'Hamlet') for n in ('14', '0')]"
+      gives: "[14, 0]"
+    - name: "The show doesn't exist"
+      before: |
+        def fetch(show):
+            raise KeyError("id 88")
+      call: "seats_left(fetch, 'Hamlet')"
+      raises: ShowNotFound
+    - name: "The message names the show, and the cause is kept"
+      before: |
+        def fetch(show):
+            raise KeyError("id 88")
+        try:
+            seats_left(fetch, "Hamlet")
+        except ShowNotFound as error:
+            caught = error
+      call: "('Hamlet' in str(caught), type(caught.__cause__).__name__)"
+      gives: "(True, 'KeyError')"
+    - name: "The partner doesn't answer"
+      before: |
+        def fetch(show):
+            raise TimeoutError
+        try:
+            seats_left(fetch, "Hamlet")
+        except PartnerDown as error:
+            caught = error
+      call: "type(caught.__cause__).__name__"
+      gives: "'TimeoutError'"
+    - name: "An answer without seats stays a KeyError"
+      call: "seats_left(lambda show: {'places': '14'}, 'Hamlet')"
+      raises: KeyError
+    - name: "Seats that aren't a number stay a ValueError"
+      call: "seats_left(lambda show: {'seats': 'sold out'}, 'Hamlet')"
+      raises: ValueError
+    - name: "Another error from fetch stays as it is"
+      before: |
+        def fetch(show):
+            raise PermissionError("wrong key")
+      call: "seats_left(fetch, 'Hamlet')"
+      raises: PermissionError
+  hints:
+    - "Which of the three steps (ask, read the answer, convert) may raise the errors that you want to translate?"
+    - "Keep only that one step inside the `try`."
+    - "`raise ... from ...` sets the direct cause of the new error."
+  why: |
+    Two rules in one task. **Catch only what you can handle**, and **keep the `try` as small as possible**. If `fetch(show)["seats"]` stands inside it, a changed answer from the partner is reported as "no such show", and the team searches in the wrong place for hours.
+
+    Translate at the edge of a module: the caller should know `ShowNotFound`, not that you use a dict or HTTP. `from error` keeps the original in the traceback.
+
+    Returning 0 is the worst version, because wrong data looks like good data. In the interview, ask what the caller does with each error. If two errors are treated the same, they don't need two classes.
+
+- id: stay-at-the-campsite
+  topic: python-language/the-data-model-and-dunder-methods
+  title: "A stay at the campsite"
+  part: "The language"
+  level: medium
+  minutes: 12
+  ask: |
+    A campsite counts days as numbers. A guest with `Stay(3, 7)` arrives on day 3 and leaves on day 7. That's four nights: 3, 4, 5 and 6. The night of the leaving day is free for the next guest. `leave` is always larger than `arrive`.
+
+    Make these work:
+
+    - `5 in stay`: does the guest sleep there on that night? The night is an `int`.
+    - `len(stay)`: the number of nights
+    - `a & b`: a new `Stay` with the nights that both have, or `None` if there are none
+    - `a == b`: true for two stays with the same days. A stay never equals something that isn't a `Stay`.
+    - equal stays count once in a set
+    - `stay & 5` raises `TypeError`
+
+    `arrive` and `leave` stay readable. Nobody changes a stay after it's made.
+  start: |
+    class Stay:
+        """The nights from arrive up to, but without, leave."""
+
+        def __init__(self, arrive: int, leave: int) -> None:
+            self.arrive = arrive
+            self.leave = leave
+  solution: |
+    class Stay:
+        """The nights from arrive up to, but without, leave."""
+
+        def __init__(self, arrive: int, leave: int) -> None:
+            self.arrive = arrive
+            self.leave = leave
+
+        def __repr__(self) -> str:
+            return f"Stay({self.arrive}, {self.leave})"
+
+        def __contains__(self, night: int) -> bool:
+            return self.arrive <= night < self.leave
+
+        def __len__(self) -> int:
+            return self.leave - self.arrive
+
+        def __and__(self, other: object) -> "Stay | None":
+            if not isinstance(other, Stay):
+                return NotImplemented
+            arrive = max(self.arrive, other.arrive)
+            leave = min(self.leave, other.leave)
+            return Stay(arrive, leave) if arrive < leave else None
+
+        def __eq__(self, other: object) -> bool:
+            if not isinstance(other, Stay):
+                return NotImplemented
+            return self._days() == other._days()
+
+        def __hash__(self) -> int:
+            return hash(self._days())
+
+        def _days(self) -> tuple[int, int]:
+            return self.arrive, self.leave
+  examples: 3
+  tests:
+    - name: "The nights of a stay"
+      call: "[night in Stay(3, 7) for night in (2, 3, 6, 7)]"
+      gives: "[False, True, True, False]"
+    - name: "Four nights"
+      call: "len(Stay(3, 7))"
+      gives: "4"
+    - name: "The nights that both have"
+      before: |
+        both = Stay(3, 7) & Stay(5, 9)
+      call: "(both.arrive, both.leave)"
+      gives: "(5, 7)"
+    - name: "One stay inside the other, and neither of them changes"
+      before: |
+        long, short = Stay(1, 9), Stay(4, 5)
+      call: "[(s.arrive, s.leave) for s in (long & short, short & long, long)]"
+      gives: "[(4, 5), (4, 5), (1, 9)]"
+    - name: "The next guest arrives on the leaving day"
+      call: "[Stay(3, 7) & Stay(7, 9), Stay(3, 4) & Stay(8, 9)]"
+      gives: "[None, None]"
+    - name: "Equal and not equal"
+      call: "[Stay(3, 7) == Stay(3, 7), Stay(3, 7) == Stay(4, 8), Stay(3, 7) == (3, 7)]"
+      gives: "[True, False, False]"
+    - name: "Equal stays count once in a set"
+      call: "len({Stay(3, 7), Stay(3, 7), Stay(3, 8)})"
+      gives: "2"
+    - name: "A stay and a number"
+      call: "Stay(3, 7) & 5"
+      raises: TypeError
+  hints:
+    - "Each line of the list is one special method. Which method does Python call for `in`, and which for `&`?"
+    - "The shared nights start at the later arrival and end at the earlier leaving day. When is nothing left?"
+    - "A class that defines `__eq__` loses its hash. And for a type you don't know, return the value that lets Python raise the `TypeError`."
+  why: |
+    Equality and hash have to use the same fields, so both read `_days()`. If you write only `__eq__`, Python sets `__hash__` to `None` and the set fails.
+
+    Return `NotImplemented` for a foreign type, don't raise it and don't return `False`. Then Python can ask the other object, and it raises `TypeError` for `&` or falls back to "not equal" for `==`.
+
+    The half-open interval is the design choice to say aloud: the length is a plain subtraction, and two stays that touch don't overlap. A frozen dataclass would write `__init__`, `__repr__`, `__eq__` and `__hash__` for you. Knowing what it writes is the point of the question.
+
+- id: only-the-changes
+  topic: advanced-python/iterators-and-generators
+  title: "Only the changes"
+  part: "Generators, decorators and contexts"
+  level: easy
+  minutes: 6
+  ask: |
+    A sensor in a greenhouse reports the temperature every second, for months. Most reports repeat the one before. `None` means "no signal" and counts as a report like any other.
+
+    Write `changes(readings)`. It yields the first reading, and then each reading that differs from the one right before it.
+
+    `readings` can be any iterable, also one that never ends. So read one report at a time: when the caller asks for the next change, read only up to that change, and before the caller asks, read nothing.
+  start: |
+    from collections.abc import Iterable, Iterator
+
+
+    def changes(
+        readings: Iterable[float | None],
+    ) -> Iterator[float | None]:
+        """Readings that differ from the one before."""
+        ...
+  solution: |
+    from collections.abc import Iterable, Iterator
+
+
+    def changes(
+        readings: Iterable[float | None],
+    ) -> Iterator[float | None]:
+        """Readings that differ from the one before."""
+        last: object = object()    # equal to no reading
+        for reading in readings:
+            if reading != last:
+                yield reading
+            last = reading
+  examples: 2
+  tests:
+    - name: "Repeated readings"
+      call: "list(changes([20, 20, 21, 21, 21, 19]))"
+      gives: "[20, 21, 19]"
+    - name: "The same temperature comes back"
+      call: "list(changes([20, 21, 20, 20]))"
+      gives: "[20, 21, 20]"
+    - name: "It starts without a signal"
+      call: "list(changes([None, None, 20, None]))"
+      gives: "[None, 20, None]"
+    - name: "It reads only as far as it has to"
+      before: |
+        seen = []
+        def sensor():
+            for reading in [20, 20, 21, 21, 22, 23]:
+                seen.append(reading)
+                yield reading
+        result = changes(sensor())
+        before_asking = len(seen)
+        got = [next(result), next(result)]
+      call: "(before_asking, got, seen)"
+      gives: "(0, [20, 21], [20, 20, 21])"
+    - name: "No readings"
+      call: "list(changes([]))"
+      gives: "[]"
+    - name: "A generator, which can be read only once"
+      call: "list(changes(n // 3 for n in range(9)))"
+      gives: "[0, 1, 2]"
+  hints:
+    - "You need to remember one reading, not all of them."
+    - "`yield` hands over one value and pauses there. The loop goes on when the caller asks again."
+    - "What can `last` hold before the first reading, if `None` is a real reading?"
+  why: |
+    One remembered value is enough, so memory stays flat for an input of any length. A set would be wrong twice: it grows, and it hides a temperature that comes back.
+
+    Starting with `last = None` is the classic trap when `None` is a real value. A fresh `object()` is equal to nothing else. This is called a sentinel.
+
+    The standard library has it: `(key for key, _ in itertools.groupby(readings))`. Mention it, and write the loop if they want to see it. A good question to ask: does a tiny change count? Real sensors move by 0.01 all the time, so you'd compare with a tolerance, against the last value that you **reported** and not the last one that you read.
+
+- id: open-the-museum-once
+  topic: advanced-python/decorators
+  title: "Open the museum once"
+  part: "Generators, decorators and contexts"
+  level: easy
+  minutes: 7
+  ask: |
+    Several parts of a museum's program call `open_museum()`, which switches on the lights and starts the lifts. It should happen only once.
+
+    Write a decorator `once` for functions without arguments:
+
+    - The first call runs the function. Every later call gives back the same result and doesn't run it again. That holds for a result of `None` too.
+    - If the function raises, the caller sees the error, and nothing is remembered: the next call tries again.
+    - Each decorated function has its own memory.
+    - The decorated function keeps its name and its docstring.
+
+    Calls never overlap, so you need no lock.
+  start: |
+    from collections.abc import Callable
+
+
+    def once[T](func: Callable[[], T]) -> Callable[[], T]:
+        """Run func once and give its result again and again."""
+        return func
+  solution: |
+    import functools
+    from collections.abc import Callable
+
+
+    def once[T](func: Callable[[], T]) -> Callable[[], T]:
+        """Run func once and give its result again and again."""
+        done = False
+        result = None
+
+        @functools.wraps(func)
+        def wrapper() -> T:
+            nonlocal done, result
+            if not done:
+                result = func()
+                done = True    # only if func didn't raise
+            return result
+
+        return wrapper
+  examples: 2
+  tests:
+    - name: "Three calls, one run"
+      before: |
+        runs = []
+        @once
+        def open_museum():
+            runs.append("lights on")
+            return "open"
+      call: "([open_museum(), open_museum(), open_museum()], runs)"
+      gives: "(['open', 'open', 'open'], ['lights on'])"
+    - name: "A function that returns None"
+      before: |
+        runs = []
+        @once
+        def open_museum():
+            runs.append("lights on")
+      call: "([open_museum(), open_museum()], runs)"
+      gives: "([None, None], ['lights on'])"
+    - name: "Nothing runs before the first call"
+      before: |
+        runs = []
+        @once
+        def open_museum():
+            runs.append("lights on")
+      call: "runs"
+      gives: "[]"
+    - name: "After an error the next call tries again"
+      before: |
+        runs = []
+        @once
+        def open_museum():
+            runs.append("try")
+            if len(runs) == 1:
+                raise OSError("no power")
+            return "open"
+        try:
+            open_museum()
+            first = "no error"
+        except OSError:
+            first = "error"
+      call: "(first, open_museum(), open_museum(), runs)"
+      gives: "('error', 'open', 'open', ['try', 'try'])"
+    - name: "Two functions, two memories"
+      before: |
+        @once
+        def lights():
+            return "lights"
+        @once
+        def lifts():
+            return "lifts"
+      call: "[lights(), lifts(), lights()]"
+      gives: "['lights', 'lifts', 'lights']"
+    - name: "The name and the docstring stay"
+      before: |
+        @once
+        def open_museum():
+            """Lights and lifts."""
+      call: "(open_museum.__name__, open_museum.__doc__)"
+      gives: "('open_museum', 'Lights and lifts.')"
+  hints:
+    - "The decorator itself runs once for each function. A variable in its body is the memory of that function."
+    - "How can you tell \"it ran and gave None\" from \"it hasn't run yet\"?"
+    - "In which line do you write down that it's done, so that an error doesn't count?"
+  why: |
+    State between calls lives in the scope of the decorator, one set for each decorated function. `if result is None` is the common mistake: a function that returns nothing then runs every time. Set the flag **after** the call, or an error makes the museum count as open.
+
+    In real code `functools.cache` does this job for a function without arguments: it stores `None`, and it doesn't store errors. Say so, then write your own if they ask.
+
+    The follow-up is nearly always "and with threads?" Two threads can both see `done` as false. Put a lock around the check and the call. With `async def`, this version stores the coroutine, which can be awaited only once.
+
+- id: goods-lift-to-the-hut
+  topic: advanced-python/iterators-and-generators
+  title: "The goods lift to the hut"
+  part: "Generators, decorators and contexts"
+  level: medium
+  minutes: 10
+  ask: |
+    A goods lift brings boxes up to a mountain hut. The boxes come one by one, and their order can't change. A box goes into the current trip if the total stays at or under `limit`. If not, the lift leaves and the box starts the next trip.
+
+    Write `trips(weights, limit)`. It yields one list of weights for each trip.
+
+    - A box that is heavier than the limit goes up alone, on a trip of its own.
+    - There is never an empty trip.
+    - The last trip leaves when no more boxes come.
+    - Boxes arrive all day, so be lazy: yield a trip as soon as a box doesn't fit any more, and read no further than that box.
+    - The caller keeps the lists. Each trip is a list of its own.
+
+    Weights are whole numbers above 0.
+  start: |
+    from collections.abc import Iterable, Iterator
+
+
+    def trips(
+        weights: Iterable[int], limit: int
+    ) -> Iterator[list[int]]:
+        """The boxes of each trip, in the order they came."""
+        ...
+  solution: |
+    from collections.abc import Iterable, Iterator
+
+
+    def trips(
+        weights: Iterable[int], limit: int
+    ) -> Iterator[list[int]]:
+        """The boxes of each trip, in the order they came."""
+        trip: list[int] = []
+        total = 0
+        for weight in weights:
+            if trip and total + weight > limit:
+                yield trip
+                trip, total = [], 0    # a new list, not clear()
+            trip.append(weight)
+            total += weight
+        if trip:
+            yield trip
+  examples: 3
+  tests:
+    - name: "Four trips, and the order stays"
+      call: "list(trips([30, 10, 40, 20, 50], 50))"
+      gives: "[[30, 10], [40], [20], [50]]"
+    - name: "Exactly at the limit still fits"
+      call: "list(trips([20, 30, 25, 25], 50))"
+      gives: "[[20, 30], [25, 25]]"
+    - name: "A box that is too heavy goes alone"
+      call: "list(trips([90, 10, 80, 10, 10], 50))"
+      gives: "[[90], [10], [80], [10, 10]]"
+    - name: "It reads only one box further than the trip"
+      before: |
+        seen = []
+        def boxes():
+            for weight in [30, 10, 40, 5, 20]:
+                seen.append(weight)
+                yield weight
+        first = next(trips(boxes(), 50))
+      call: "(first, seen)"
+      gives: "([30, 10], [30, 10, 40])"
+    - name: "No boxes, no trips"
+      call: "list(trips([], 50))"
+      gives: "[]"
+    - name: "Each trip is a list of its own"
+      before: |
+        up = trips([30, 30, 30], 50)
+        first = next(up)
+        first.append("note")
+        second = next(up)
+      call: "(first, second, list(up))"
+      gives: "([30, 'note'], [30], [[30]])"
+    - name: "One box"
+      call: "list(trips([50], 50))"
+      gives: "[[50]]"
+  hints:
+    - "Keep the current trip and its total. When does the lift leave: before or after you add the new box?"
+    - "What does your condition do if the very first box is too heavy?"
+    - "After the loop there may still be boxes in the lift. And think about who holds the list that you have just yielded."
+  why: |
+    Three bugs are waiting in this small function: the last group is forgotten after the loop, an empty group is yielded before a heavy first box, and `trip.clear()` empties a list that the caller already holds.
+
+    A generator fits because the consumer sets the pace and memory holds one trip at a time. The same shape splits rows into batches for a bulk insert, or messages into requests of a limited size.
+
+    Questions to ask: may I change the order to save trips? That turns it into bin packing, a much harder problem. And how long may a box wait for the next one? A lazy function can't answer that, because it only runs when the next box comes. You'd need a time limit.
+
+- id: seating-plan-that-can-go-back
+  topic: advanced-python/context-managers
+  title: "The seating plan that can go back"
+  part: "Generators, decorators and contexts"
+  level: medium
+  minutes: 10
+  ask: |
+    A wedding planner changes the seating plan in several steps: take a guest from one table, add a table, put the guest there. If a step fails in the middle, the plan must not stay half changed.
+
+    `plan` is a dict from a table's name to a list of guests. Write `undo_on_error(plan)`, used as `with undo_on_error(plan) as draft:`.
+
+    - `draft` is the plan itself, so changes happen in place.
+    - If the block ends normally, the changes stay.
+    - If any exception leaves the block, also a cancelled task, the plan holds again what it held before, and the exception goes on to the caller.
+    - Other parts of the program hold the same dict. So it must stay the same dict object. The lists in it may be new ones.
+  start: |
+    from collections.abc import Iterator
+    from contextlib import contextmanager
+
+
+    @contextmanager
+    def undo_on_error(
+        plan: dict[str, list[str]],
+    ) -> Iterator[dict[str, list[str]]]:
+        """Put the plan back if the block fails."""
+        before = plan.copy()
+        yield plan
+        plan = before
+  solution: |
+    import copy
+    from collections.abc import Iterator
+    from contextlib import contextmanager
+
+
+    @contextmanager
+    def undo_on_error(
+        plan: dict[str, list[str]],
+    ) -> Iterator[dict[str, list[str]]]:
+        """Put the plan back if the block fails."""
+        before = copy.deepcopy(plan)    # the lists change too
+        try:
+            yield plan
+        except BaseException:
+            plan.clear()
+            plan.update(before)
+            raise
+  examples: 2
+  tests:
+    - name: "All steps work, so the changes stay"
+      before: |
+        plan = {"A": ["Ida", "Jon"]}
+        with undo_on_error(plan) as draft:
+            draft["A"].remove("Jon")
+            draft["B"] = ["Jon"]
+      call: "plan"
+      gives: "{'A': ['Ida'], 'B': ['Jon']}"
+    - name: "A step fails after a table was added and one removed"
+      before: |
+        plan = {"A": ["Ida"], "B": ["Jon"]}
+        try:
+            with undo_on_error(plan) as draft:
+                draft["C"] = draft.pop("B")
+                raise ValueError("table C is broken")
+        except ValueError:
+            pass
+      call: "plan"
+      gives: "{'A': ['Ida'], 'B': ['Jon']}"
+    - name: "A guest inside a list comes back too"
+      before: |
+        plan = {"A": ["Ida", "Jon"], "B": []}
+        try:
+            with undo_on_error(plan):
+                plan["A"].remove("Jon")
+                plan["B"].append("Jon")
+                plan["C"].append("Kim")
+        except KeyError:
+            pass
+      call: "plan"
+      gives: "{'A': ['Ida', 'Jon'], 'B': []}"
+    - name: "The error reaches the caller"
+      before: |
+        def move():
+            with undo_on_error({"A": []}) as draft:
+                draft["Z"].append("Jon")
+      call: "move()"
+      raises: KeyError
+    - name: "The kitchen holds the same dict"
+      before: |
+        plan = {"A": ["Ida"]}
+        kitchen = plan
+        with undo_on_error(plan) as draft:
+            same = draft is plan
+        try:
+            with undo_on_error(plan) as draft:
+                draft["B"] = ["Jon"]
+                raise ValueError
+        except ValueError:
+            pass
+        plan["C"] = ["Kim"]
+      call: "(same, kitchen)"
+      gives: "(True, {'A': ['Ida'], 'C': ['Kim']})"
+    - name: "The task is cancelled in the middle"
+      before: |
+        import asyncio
+        plan = {"A": ["Ida"]}
+        try:
+            with undo_on_error(plan) as draft:
+                draft["A"].append("Jon")
+                raise asyncio.CancelledError
+        except asyncio.CancelledError:
+            pass
+      call: "plan"
+      gives: "{'A': ['Ida']}"
+    - name: "A failed inner block, a good outer block"
+      before: |
+        plan = {"A": []}
+        with undo_on_error(plan):
+            plan["A"].append("Ida")
+            try:
+                with undo_on_error(plan):
+                    plan["A"].append("Jon")
+                    raise ValueError
+            except ValueError:
+                pass
+      call: "plan"
+      gives: "{'A': ['Ida']}"
+  hints:
+    - "With `@contextmanager`, an error in the block appears at the `yield` line. What catches it there?"
+    - "How deep does `plan.copy()` go? Look at the lists."
+    - "`plan = before` only moves a local name. How do you change the content of the dict that everybody holds?"
+  why: |
+    Three things have to be right. The copy must be **deep**, or both plans share the lists. The clean-up belongs in `except`, not in `finally`, because a good block keeps its changes. And the restore must happen **in place**, since assigning to `plan` changes nothing outside.
+
+    `BaseException` is right here, because it's followed by `raise`: a cancelled task is not an `Exception`. Without `raise`, the manager would swallow the error.
+
+    In the interview, name the price: a deep copy for every block. For a large structure, work on a copy and swap it in at the end, or let a database transaction do it. This one also hides nothing from others: they can see the half-changed plan while the block waits.
+
+- id: the-two-refunds
+  topic: problem-solving/arrays-strings-and-hash-maps
+  problem: "Problem 1: The two refunds"
+  title: "The two refunds"
+  part: "Arrays, strings and hash maps"
+  level: easy
+  minutes: 8
+  ask: |
+    A customer received one bank credit. It is the sum of exactly two refunds. You have the refund amounts in cents, in no special order, and the credit.
+
+    Return the positions of the two refunds as a tuple, the smaller position first. Positions start at 0. Return `None` if no two refunds add up to the credit.
+
+    - A refund can't be used twice, but two refunds can have the same amount.
+    - There is never more than one pair that fits.
+    - The list can hold 200,000 refunds, so trying every pair is too slow.
+  start: |
+    def find_refunds(
+        refunds: list[int], credit: int
+    ) -> tuple[int, int] | None:
+        """Positions of the two refunds that make up the credit."""
+        ...
+  solution: |
+    def find_refunds(
+        refunds: list[int], credit: int
+    ) -> tuple[int, int] | None:
+        seen: dict[int, int] = {}  # amount -> position
+        for i, amount in enumerate(refunds):
+            partner = seen.get(credit - amount)
+            if partner is not None:  # position 0 is falsy
+                return partner, i
+            seen[amount] = i
+        return None
+  examples: 2
+  tests:
+    - name: "Two of three refunds"
+      call: "find_refunds([1500, 700, 2300], 3000)"
+      gives: "(1, 2)"
+    - name: "No pair fits"
+      call: "find_refunds([1500, 700, 2300], 5000)"
+      gives: "None"
+    - name: "One of the two is at position 0"
+      call: "find_refunds([900, 400, 100], 1000)"
+      gives: "(0, 2)"
+    - name: "Two refunds with the same amount"
+      call: "find_refunds([200, 500, 500], 1000)"
+      gives: "(1, 2)"
+    - name: "One refund is half of the credit"
+      call: "find_refunds([500, 300], 1000)"
+      gives: "None"
+    - name: "No refunds"
+      call: "find_refunds([], 10)"
+      gives: "None"
+    - name: "200,001 refunds, and the pair is at the end"
+      call: "find_refunds([*range(0, 400_000, 2), 1], 399_999)"
+      gives: "(199_999, 200_000)"
+  hints:
+    - "When you stand at one refund, you already know the amount of its partner."
+    - "Keep the amounts you've passed in a structure that finds a value without a loop, together with their positions."
+    - "Look for the partner before you store the current refund, so that a refund never pairs with itself."
+  why: |
+    The idea: **remember what you've seen**. A dictionary replaces the inner loop, so the time goes from O(n²) to O(n), for O(n) memory.
+
+    Two traps. `if partner:` fails when the partner is at position 0, because 0 is falsy. And if you store before you look, one refund of 500 pairs with itself for a credit of 1000.
+
+    Ask first: "Is the list sorted?" If it is, two pointers need no extra memory. Then ask: "What do I return when several pairs fit?" For three refunds, sort, fix one refund and run two pointers on the rest. That's O(n²).
+
+- id: same-basket
+  topic: problem-solving/arrays-strings-and-hash-maps
+  problem: "Problem 2: Same basket"
+  title: "Same basket"
+  part: "Arrays, strings and hash maps"
+  level: easy
+  minutes: 8
+  ask: |
+    A shop has orders. Each order is a list of product codes in any order, and a code can be there more than once. Which orders have the same basket: the same products in the same quantities?
+
+    `orders` maps an order id to its product codes. Return a list of groups, and each group is a list of order ids.
+
+    - Return only groups with two or more orders.
+    - Inside a group, the ids stand in the order of the input. The groups stand in the order of their first id in the input.
+    - Two empty baskets are the same.
+    - There can be 30,000 orders, so comparing every two orders is too slow.
+  start: |
+    def same_baskets(
+        orders: dict[int, list[str]]
+    ) -> list[list[int]]:
+        """Groups of order ids that have the same basket."""
+        ...
+  solution: |
+    from collections import defaultdict
+
+
+    def same_baskets(
+        orders: dict[int, list[str]]
+    ) -> list[list[int]]:
+        groups = defaultdict(list)
+        for order_id, products in orders.items():
+            key = tuple(sorted(products))  # equal baskets, equal key
+            groups[key].append(order_id)
+        return [ids for ids in groups.values() if len(ids) > 1]
+  examples: 1
+  tests:
+    - name: "Two groups"
+      call: "same_baskets({1: ['tea', 'mug', 'tea'], 2: ['mug', 'tea'], 3: ['tea', 'tea', 'mug'], 4: ['tea', 'mug']})"
+      gives: "[[1, 3], [2, 4]]"
+    - name: "The same products in other quantities"
+      call: "same_baskets({1: ['tea', 'tea', 'mug'], 2: ['tea', 'mug', 'mug']})"
+      gives: "[]"
+    - name: "Different codes that look the same when joined"
+      call: "same_baskets({1: ['ab', 'c'], 2: ['a', 'bc']})"
+      gives: "[]"
+    - name: "The ids aren't sorted, and one basket is alone"
+      call: "same_baskets({9: ['cup'], 4: ['pan'], 7: ['jar'], 2: ['pan'], 5: ['cup'], 1: ['cup']})"
+      gives: "[[9, 5, 1], [4, 2]]"
+    - name: "Two empty baskets"
+      call: "same_baskets({1: [], 2: ['tea'], 3: []})"
+      gives: "[[1, 3]]"
+    - name: "No orders"
+      call: "same_baskets({})"
+      gives: "[]"
+    - name: "30,000 orders, and only two are the same"
+      call: "same_baskets({i: ['tea', str(i % 29_999)] for i in range(30_000)})"
+      gives: "[[0, 29_999]]"
+  hints:
+    - "Don't compare baskets with each other. Give each basket a key, so that equal baskets get the same key."
+    - "A set as the key loses the quantities, and a list can't be a key. Which shape is the same for every order of the products?"
+  why: |
+    The idea: a **canonical form**, one fixed shape that doesn't depend on the order. Equal baskets then meet under the same dictionary key.
+
+    Traps: a `set` loses the quantities, a list isn't hashable, and `"".join(...)` makes `ab + c` equal to `a + bc`.
+
+    Say the cost: O(n · k log k) for `n` orders with at most `k` products. For baskets with many repeats, `frozenset(Counter(products).items())` is smaller and needs no sorting.
+
+    Ask first: "Do quantities count?" If the key has to go into a database, hash the sorted codes with SHA-256. The built-in `hash()` of a string changes between processes.
+
+- id: which-version-is-newer
+  topic: problem-solving/arrays-strings-and-hash-maps
+  problem: "Problem 3: Which version is newer?"
+  title: "Which version is newer?"
+  part: "Arrays, strings and hash maps"
+  level: easy
+  minutes: 8
+  ask: |
+    Mobile clients send their version as text, such as `"4.10.2"`. The server has to know which of two versions is newer.
+
+    Return `-1` when `a` is older than `b`, `0` when they are equal, and `1` when `a` is newer.
+
+    - A version has one or more parts with dots between them. Each part holds only digits.
+    - Parts are compared as numbers, from left to right. So `"4.01"` equals `"4.1"`.
+    - A missing part counts as zero, so `"4.1"` equals `"4.1.0"`.
+  start: |
+    def compare_versions(a: str, b: str) -> int:
+        """-1 if a is older than b, 0 if equal, 1 if newer."""
+        ...
+  solution: |
+    from itertools import zip_longest
+
+
+    def compare_versions(a: str, b: str) -> int:
+        left = map(int, a.split("."))
+        right = map(int, b.split("."))
+        for x, y in zip_longest(left, right, fillvalue=0):
+            if x != y:
+                return -1 if x < y else 1
+        return 0
+  examples: 3
+  tests:
+    - name: "Ten is more than nine"
+      call: "compare_versions('4.10', '4.9')"
+      gives: "1"
+    - name: "A missing part is zero"
+      call: "compare_versions('4.1', '4.1.0')"
+      gives: "0"
+    - name: "The longer version is newer"
+      call: "compare_versions('4.1', '4.1.3')"
+      gives: "-1"
+    - name: "The first different part decides"
+      call: "compare_versions('5.0.1', '4.9.9')"
+      gives: "1"
+    - name: "A zero at the front of a part"
+      call: "compare_versions('4.01', '4.1')"
+      gives: "0"
+    - name: "A zero at the end of a number"
+      call: "compare_versions('4.1', '4.10')"
+      gives: "-1"
+    - name: "Two missing parts, and the last one counts"
+      call: "compare_versions('4.0.0.1', '4')"
+      gives: "1"
+  hints:
+    - "As text, '10' comes before '9'. What should you compare in place of text?"
+    - "The two versions can have a different number of parts. itertools has a zip that goes on to the end of the longer one."
+  why: |
+    The idea: turn text into the type that has the right order. As text, `"4.10" < "4.9"` is true, because `"1"` comes before `"9"`.
+
+    The other trap is the length. `zip` stops at the shorter version, and with lists `[4, 1] < [4, 1, 0]` is true. `zip_longest` with `fillvalue=0` solves both.
+
+    Ask first: "Can there be text such as `5.0.0-beta.2`?" Pre-releases have their own rules, so in real code use a tested library, for example `packaging` for Python versions.
+
+    To sort many versions, build a key: a list of ints without the zeros at the end.
+
+- id: spend-the-voucher
+  topic: problem-solving/arrays-strings-and-hash-maps
+  problem: "Problem 5: Spend the voucher"
+  title: "Spend the voucher"
+  part: "Arrays, strings and hash maps"
+  level: medium
+  minutes: 12
+  ask: |
+    A shop lets a customer pick two different products with one voucher. You have the prices in cents, sorted from low to high, one for each product.
+
+    Return the highest total of two products that isn't above the voucher. Return `None` when no pair fits.
+
+    - A product can't be picked twice, but two products can have the same price.
+    - The list can hold 100,000 prices, so trying every pair is too slow.
+  start: |
+    def best_pair(prices: list[int], voucher: int) -> int | None:
+        """The highest total of two products within the voucher."""
+        ...
+  solution: |
+    def best_pair(prices: list[int], voucher: int) -> int | None:
+        left, right = 0, len(prices) - 1
+        best: int | None = None
+        while left < right:
+            total = prices[left] + prices[right]
+            if total > voucher:
+                right -= 1
+            else:
+                best = total if best is None else max(best, total)
+                left += 1
+        return best
+  examples: 2
+  tests:
+    - name: "The best pair is in the middle"
+      call: "best_pair([300, 450, 800, 1200], 1300)"
+      gives: "1250"
+    - name: "Even the two cheapest cost too much"
+      call: "best_pair([900, 1000], 1000)"
+      gives: "None"
+    - name: "The pair costs exactly the voucher"
+      call: "best_pair([300, 450], 750)"
+      gives: "750"
+    - name: "One product isn't a pair"
+      call: "best_pair([500], 2000)"
+      gives: "None"
+    - name: "The same product twice would fit"
+      call: "best_pair([500, 900], 1000)"
+      gives: "None"
+    - name: "Two products with the same price"
+      call: "best_pair([400, 400, 700], 900)"
+      gives: "800"
+    - name: "100,000 prices"
+      call: "best_pair(list(range(2, 200_002, 2)), 200_001)"
+      gives: "200_000"
+  hints:
+    - "The prices are sorted. Start with the cheapest and the most expensive product, and look at their total."
+    - "If that total is too high, can the expensive product fit with any other product? If it fits, can the cheap one do better?"
+  why: |
+    The idea: **each step removes one product for a reason**. If the pair costs too much, the expensive product is too expensive with every partner that's left. If it fits, the cheap product can't get a better partner. That argument is worth more than the code. The cost is O(n) time and O(1) memory.
+
+    The trap is to stop at the first pair that fits. It's often not the best one, so save it and go on.
+
+    Ask first: "Are the prices sorted, and may I pick the same product twice?" If they aren't sorted, sorting makes it O(n log n). A binary search for each partner costs the same.
+
+- id: longest-healthy-stretch
+  topic: problem-solving/arrays-strings-and-hash-maps
+  problem: "Problem 6: Longest healthy stretch"
+  title: "Longest healthy stretch"
+  part: "Arrays, strings and hash maps"
+  level: medium
+  minutes: 12
+  ask: |
+    A health check runs once a minute. `checks` holds the results in time order: `True` for success, `False` for failure.
+
+    Return the length in minutes of the longest stretch of consecutive results that has at most `k` failures.
+
+    - `k` is 0 or higher.
+    - Return 0 when no stretch fits or when there are no results.
+    - The list can hold 100,000 results, so trying every start is too slow.
+  start: |
+    def longest_healthy(checks: list[bool], k: int) -> int:
+        """Length of the longest stretch with at most k failures."""
+        ...
+  solution: |
+    def longest_healthy(checks: list[bool], k: int) -> int:
+        left = failures = best = 0
+        for right, ok in enumerate(checks):
+            if not ok:
+                failures += 1
+            while failures > k:
+                if not checks[left]:
+                    failures -= 1
+                left += 1
+            best = max(best, right - left + 1)
+        return best
+  examples: 2
+  tests:
+    - name: "One failure is allowed"
+      call: "longest_healthy([True, True, False, True, False, True], 1)"
+      gives: "4"
+    - name: "No failure is allowed"
+      call: "longest_healthy([True, False, True, True, True, False], 0)"
+      gives: "3"
+    - name: "The best stretch is at the end"
+      call: "longest_healthy([False, True, False, True, True, True, True], 1)"
+      gives: "6"
+    - name: "Fewer failures than allowed"
+      call: "longest_healthy([True, False, True], 5)"
+      gives: "3"
+    - name: "Only failures, and none allowed"
+      call: "longest_healthy([False, False], 0)"
+      gives: "0"
+    - name: "No results"
+      call: "longest_healthy([], 1)"
+      gives: "0"
+    - name: "100,000 results, every tenth one a failure"
+      call: "longest_healthy([i % 10 != 0 for i in range(100_000)], 5_000)"
+      gives: "50_009"
+  hints:
+    - "Keep one stretch with a left and a right edge. The right edge moves one step at a time."
+    - "When the stretch has too many failures, move the left edge until it's fine again. Keep a count of the failures inside, so you never count them again."
+  why: |
+    The idea: "longest stretch" with "at most" means a **sliding window**. There's a loop inside a loop, but each edge only moves forward, at most `n` steps. So it's O(n) time and O(1) memory. Be ready to say this, because interviewers ask.
+
+    Traps: starting a new window right at the failure, which throws away good minutes before it, and counting the failures of the whole window again at each step, which makes it O(n²).
+
+    Ask first: "Is this a list or a live stream?" From a stream you can't read `checks[left]`. Then keep the positions of the last `k + 1` failures in a `deque`.
+
+- id: reconcile-two-ledgers
+  topic: problem-solving/arrays-strings-and-hash-maps
+  problem: "Problem 4: Reconcile two ledgers"
+  title: "Reconcile two ledgers"
+  part: "Arrays, strings and hash maps"
+  level: medium
+  minutes: 15
+  ask: |
+    Your system and the payment provider each export transaction ids. Which ids exist on only one side?
+
+    Yield a tuple for each such id: `("only ours", id)` or `("only theirs", id)`. The smallest id comes first.
+
+    - Both exports are sorted from low to high and hold no duplicates. Ids are whole numbers, 0 or higher.
+    - An export is any iterable: a list, or a generator that you can read only once.
+    - The exports are too large for memory. Yield each answer as soon as you know it, and hold only one or two ids of each side at a time.
+  start: |
+    from collections.abc import Iterable, Iterator
+
+
+    def reconcile(
+        ours: Iterable[int], theirs: Iterable[int]
+    ) -> Iterator[tuple[str, int]]:
+        """Yield the ids that exist on only one side."""
+        ...
+  solution: |
+    from collections.abc import Iterable, Iterator
+
+
+    def reconcile(
+        ours: Iterable[int], theirs: Iterable[int]
+    ) -> Iterator[tuple[str, int]]:
+        left, right = iter(ours), iter(theirs)
+        a, b = next(left, None), next(right, None)
+        while a is not None or b is not None:
+            if b is None or (a is not None and a < b):
+                yield "only ours", a
+                a = next(left, None)
+            elif a is None or b < a:
+                yield "only theirs", b
+                b = next(right, None)
+            else:  # on both sides
+                a, b = next(left, None), next(right, None)
+  examples: 1
+  tests:
+    - name: "Ids are missing on both sides"
+      call: "list(reconcile([1, 2, 5, 9], [2, 3, 9, 10]))"
+      gives: "[('only ours', 1), ('only theirs', 3), ('only ours', 5), ('only theirs', 10)]"
+    - name: "Both sides are the same"
+      call: "list(reconcile([4, 5], [4, 5]))"
+      gives: "[]"
+    - name: "Our export is empty"
+      call: "list(reconcile([], [7, 8]))"
+      gives: "[('only theirs', 7), ('only theirs', 8)]"
+    - name: "Our export goes on after theirs has ended"
+      call: "list(reconcile([3, 4, 6, 8], [3]))"
+      gives: "[('only ours', 4), ('only ours', 6), ('only ours', 8)]"
+    - name: "The id 0 is an id like any other"
+      call: "list(reconcile([0, 2], [2, 3]))"
+      gives: "[('only ours', 0), ('only theirs', 3)]"
+    - name: "The exports are generators"
+      call: "list(reconcile((n for n in [1, 4]), (n for n in [4, 6])))"
+      gives: "[('only ours', 1), ('only theirs', 6)]"
+    - name: "The first answer comes before 10 of 2,000 ids are read"
+      before: |
+        read = []
+        def export(ids):
+            for number in ids:
+                read.append(number)
+                yield number
+        rows = reconcile(export(range(1000)), export(range(1, 1001)))
+      call: "(next(iter(rows)), len(read) < 10)"
+      gives: "(('only ours', 0), True)"
+  hints:
+    - "Look at the first id of each side. If they differ, one of them can never come later on the other side. Which one?"
+    - "Work with iter() and next(). Move only the side whose id you've just dealt with, or both when the ids are equal."
+    - "next() can take a second value, which it returns at the end of the data. Test for that value with `is None`."
+  why: |
+    The idea: **sorted input means two pointers**. The smaller of the two current ids can't appear later on the other side, so it's missing there. That's O(n + m) time and O(1) memory.
+
+    Traps: stopping when the first side ends, and `while a and b`, which stops at the id 0. Two sets give the right ids too, but they read everything first.
+
+    Ask first: "Are both files sorted by the same rule?" Text ids and number ids sort differently. If the files aren't sorted and are too large for memory, load them into two tables and use a full outer join.
+
+- id: stretches-that-cancel-out
+  topic: problem-solving/arrays-strings-and-hash-maps
+  problem: "Problem 8: Stretches that cancel out"
+  title: "Stretches that cancel out"
+  part: "Arrays, strings and hash maps"
+  level: medium
+  minutes: 15
+  ask: |
+    You have the daily changes of an account balance in time order. A change can be positive, negative or zero.
+
+    Return how many stretches of consecutive days have a total of exactly `target`. With a target of 0 you find the periods after which the balance is back at the same value.
+
+    - A stretch has at least one day.
+    - Stretches may overlap, and each one counts.
+    - `target` can be negative too.
+    - The list can hold 100,000 days, so trying every stretch is too slow.
+  start: |
+    def count_stretches(changes: list[int], target: int) -> int:
+        """How many stretches of days add up to target."""
+        ...
+  solution: |
+    from collections import Counter
+
+
+    def count_stretches(changes: list[int], target: int) -> int:
+        earlier = Counter({0: 1})  # the total before day one
+        running = found = 0
+        for change in changes:
+            running += change
+            found += earlier[running - target]
+            earlier[running] += 1
+        return found
+  examples: 2
+  tests:
+    - name: "Two short stretches and the whole list"
+      call: "count_stretches([5, -5, 3, -3], 0)"
+      gives: "3"
+    - name: "The total has to go up, down and up again"
+      call: "count_stretches([6, -4, 3], 5)"
+      gives: "1"
+    - name: "A stretch that starts on the first day"
+      call: "count_stretches([2, 2, 9], 4)"
+      gives: "1"
+    - name: "Days without a change"
+      call: "count_stretches([0, 0, 0], 0)"
+      gives: "6"
+    - name: "A negative target"
+      call: "count_stretches([-2, 5, -7, 1], -2)"
+      gives: "2"
+    - name: "No days"
+      call: "count_stretches([], 0)"
+      gives: "0"
+    - name: "100,000 days with 2.5 billion stretches"
+      call: "count_stretches([1, -1] * 50_000, 0)"
+      gives: "2_500_000_000"
+  hints:
+    - "With negative numbers, a longer stretch can have a smaller total. So a window that grows and shrinks doesn't work."
+    - "The total of a stretch is the running total at its end minus the running total just before it starts."
+    - "At each day, ask how many earlier running totals are exactly `target` lower. What is the running total before the first day?"
+  why: |
+    The idea: **prefix sums with a dictionary**. The total of a stretch is one running total minus an earlier one, so count the earlier totals that equal `running - target`. That's O(n) time and memory, for any sign.
+
+    Traps: without the starting `{0: 1}` you miss every stretch that begins on the first day. And if you store before you look, a target of 0 counts empty stretches.
+
+    Ask first: "Can changes be negative?" If all are above 0, a sliding window needs no extra memory. To find the longest stretch, store the first position of each total and never overwrite it.
+
+- id: maintenance-windows
+  topic: problem-solving/arrays-strings-and-hash-maps
+  problem: "Problem 9: Maintenance windows"
+  title: "Maintenance windows"
+  part: "Arrays, strings and hash maps"
+  level: medium
+  minutes: 15
+  ask: |
+    Teams send maintenance windows for one day as `(start, end)`, in minutes from midnight. They come in any order, and they can overlap or touch. The operations team looks for free time.
+
+    Return the free gaps that last at least `minimum` minutes, as a list of `(start, end)` tuples, the earliest first.
+
+    - The day goes from 0 to 1440. The time before the first window and after the last one counts too.
+    - `0 <= start < end <= 1440` holds for every window, and the end isn't part of the window.
+    - `minimum` is 1 or higher.
+    - A day without windows is one gap.
+  start: |
+    def free_gaps(
+        windows: list[tuple[int, int]], minimum: int
+    ) -> list[tuple[int, int]]:
+        """Free gaps of the day that last at least minimum."""
+        ...
+  solution: |
+    def free_gaps(
+        windows: list[tuple[int, int]], minimum: int
+    ) -> list[tuple[int, int]]:
+        day = 1440
+        gaps, free_from = [], 0
+        # The extra window at midnight closes the last gap.
+        for start, end in [*sorted(windows), (day, day)]:
+            if start - free_from >= minimum:
+                gaps.append((free_from, start))
+            free_from = max(free_from, end)
+        return gaps
+  examples: 2
+  tests:
+    - name: "Windows that overlap and touch"
+      call: "free_gaps([(600, 660), (60, 300), (270, 330), (660, 700)], 120)"
+      gives: "[(330, 600), (700, 1440)]"
+    - name: "A gap of exactly the minimum counts"
+      call: "free_gaps([(60, 700), (760, 1400)], 60)"
+      gives: "[(0, 60), (700, 760)]"
+    - name: "A short window inside a long one"
+      call: "free_gaps([(0, 600), (100, 200), (650, 1440)], 30)"
+      gives: "[(600, 650)]"
+    - name: "Windows that touch leave no gap"
+      call: "free_gaps([(720, 1440), (0, 720)], 1)"
+      gives: "[]"
+    - name: "The first window is the longest one"
+      call: "free_gaps([(10, 1430), (20, 30), (40, 50)], 5)"
+      gives: "[(0, 10), (1430, 1440)]"
+    - name: "The same window twice"
+      call: "free_gaps([(0, 100), (0, 100)], 1340)"
+      gives: "[(100, 1440)]"
+    - name: "A day without windows"
+      call: "free_gaps([], 60)"
+      gives: "[(0, 1440)]"
+  hints:
+    - "Put the windows in order of their start. Then one pass from left to right is enough."
+    - "Remember one number: the end of all the windows you've seen. Be careful when a short window lies inside a long one."
+    - "The time after the last window needs a check too. An extra window at the end of the day can do it."
+  why: |
+    The idea: **sort by start, then make one pass**. After sorting, you only need to remember how far the busy time reaches. The cost is O(n log n) for the sort.
+
+    The trap is `free_from = end`. A short window inside a long one then moves the end back, and you report a gap that isn't free. Use `max`.
+
+    Ask first: "Does a window that ends at 10 clash with one that starts at 10?" With the end not included, it doesn't.
+
+    In real code, two requests can arrive together, so a check in Python alone isn't safe. In Postgres, an exclusion constraint on a range column stops overlapping bookings.
+
+- id: peak-sessions
+  topic: problem-solving/arrays-strings-and-hash-maps
+  problem: "Problem 10: Peak sessions"
+  title: "Peak sessions"
+  part: "Arrays, strings and hash maps"
+  level: medium
+  minutes: 15
+  ask: |
+    Each session has a start second and an end second. The end always comes after the start. How many sessions were open at the same time at the peak, and when?
+
+    Return `(peak, second)`: the highest number of open sessions, and the first second when that number was open.
+
+    - A session isn't open any more at its end second. So one that ends at 10 doesn't overlap one that starts at 10.
+    - The sessions come in any order.
+    - Without sessions, return `(0, None)`.
+    - There can be 50,000 sessions, and they can be long. Comparing every two sessions is too slow.
+  start: |
+    def peak_sessions(
+        sessions: list[tuple[int, int]]
+    ) -> tuple[int, int | None]:
+        """Most open sessions, and the first second with them."""
+        ...
+  solution: |
+    def peak_sessions(
+        sessions: list[tuple[int, int]]
+    ) -> tuple[int, int | None]:
+        events = []
+        for start, end in sessions:
+            events += [(start, 1), (end, -1)]
+        current = peak = 0
+        peak_at = None
+        # At the same second, -1 sorts before 1: close, then open.
+        for second, change in sorted(events):
+            current += change
+            if current > peak:
+                peak, peak_at = current, second
+        return peak, peak_at
+  examples: 2
+  tests:
+    - name: "Three sessions are open at second 12"
+      call: "peak_sessions([(0, 10), (5, 20), (10, 15), (12, 14)])"
+      gives: "(3, 12)"
+    - name: "One session ends when the next one starts"
+      call: "peak_sessions([(0, 10), (10, 20)])"
+      gives: "(1, 0)"
+    - name: "The same peak twice: the first one counts"
+      call: "peak_sessions([(30, 40), (35, 45), (0, 9), (5, 8)])"
+      gives: "(2, 5)"
+    - name: "Two start at the second when one ends"
+      call: "peak_sessions([(5, 9), (0, 5), (5, 8)])"
+      gives: "(2, 5)"
+    - name: "Two sessions with the same times"
+      call: "peak_sessions([(3, 7), (3, 7)])"
+      gives: "(2, 3)"
+    - name: "No sessions"
+      call: "peak_sessions([])"
+      gives: "(0, None)"
+    - name: "50,000 long sessions"
+      call: "peak_sessions([(i, i + 50_000) for i in range(50_000)])"
+      gives: "(50_000, 49_999)"
+  hints:
+    - "The number of open sessions changes only at a start or at an end."
+    - "Turn each session into two events, one that adds 1 and one that takes 1 away. Then go through all events in time order."
+    - "What has to happen first when an end and a start fall on the same second? See if the sort can do that for you."
+  why: |
+    The idea: a **sweep line**. Don't compare sessions with each other. Turn them into events, sort them, and keep a running count. That's O(n log n).
+
+    The trap is the order inside one second. If you open before you close, a handover at second 10 looks like an overlap. Tuples sort by the second value next, so `-1` comes before `1`, and the rule holds without extra code.
+
+    Ask first: "Does a session that ends at 10 overlap one that starts at 10?" For 100 million sessions in one day, don't sort. Use 86,400 counters, add and subtract there, and take running totals.
+
+- id: wait-for-a-better-price
+  topic: problem-solving/arrays-strings-and-hash-maps
+  problem: "Problem 11: Wait for a better price"
+  title: "Wait for a better price"
+  part: "Arrays, strings and hash maps"
+  level: medium
+  minutes: 15
+  ask: |
+    You have the price of one product for each day, in time order. A customer who sees a price wants to know how long to wait for a better one.
+
+    Return a list with one number for each day: how many days later the first lower price came.
+
+    - Use 0 when no lower price came after that day.
+    - The same price isn't lower.
+    - The list can hold 100,000 days, so looking ahead from every day is too slow.
+  start: |
+    def days_to_lower(prices: list[int]) -> list[int]:
+        """For each day, the days until a lower price, or 0."""
+        ...
+  solution: |
+    def days_to_lower(prices: list[int]) -> list[int]:
+        wait = [0] * len(prices)
+        waiting: list[int] = []  # days without an answer yet
+        for day, price in enumerate(prices):
+            while waiting and prices[waiting[-1]] > price:
+                earlier = waiting.pop()
+                wait[earlier] = day - earlier
+            waiting.append(day)
+        return wait
+  examples: 2
+  tests:
+    - name: "One low price answers three days"
+      call: "days_to_lower([50, 60, 55, 40, 45])"
+      gives: "[3, 1, 1, 0, 0]"
+    - name: "The same price isn't lower"
+      call: "days_to_lower([5, 5, 4])"
+      gives: "[2, 1, 0]"
+    - name: "The price falls every day"
+      call: "days_to_lower([3, 2, 1])"
+      gives: "[1, 1, 0]"
+    - name: "The first lower price counts, not the lowest"
+      call: "days_to_lower([9, 7, 8, 2])"
+      gives: "[1, 2, 1, 0]"
+    - name: "The price never changes"
+      call: "days_to_lower([5, 5, 5])"
+      gives: "[0, 0, 0]"
+    - name: "No days"
+      call: "days_to_lower([])"
+      gives: "[]"
+    - name: "100,001 days, and only the last price is lower"
+      call: "days_to_lower([*range(1, 100_001), 0])"
+      gives: "[*range(100_000, 0, -1), 0]"
+  hints:
+    - "Turn the question round. When a new price comes in, which earlier days does it answer?"
+    - "Keep the days that still wait for an answer. The latest one always has the highest price of them, so start there."
+  why: |
+    The idea: a **monotonic stack**. Keep the days that still wait. A new price answers the days on top of the stack, because the prices in the stack never go down from bottom to top. Each day goes in once and comes out at most once, so it's O(n), even with a loop inside a loop.
+
+    Traps: `>=` treats the same price as lower, and an `if` in place of the `while` answers only one day.
+
+    Ask first: "Is the same price good enough?" You can spot this pattern by its words: "next smaller", "next greater", "how long until". If you scan forward from every item, a stack often removes that loop.
+
+- id: shortest-trace-with-all-the-steps
+  topic: problem-solving/arrays-strings-and-hash-maps
+  problem: "Problem 7: Shortest trace with all the steps"
+  title: "Shortest trace with all the steps"
+  part: "Arrays, strings and hash maps"
+  level: hard
+  minutes: 25
+  ask: |
+    A log holds event names in time order. You need the shortest slice of it that contains all the given steps, in any order. A step that stands twice in `steps` must be there at least twice. Other events may stand between them.
+
+    Return `(start, stop)`, so that `events[start:stop]` is the slice. `stop` isn't included, as always in Python.
+
+    - If several slices have the shortest length, return the earliest.
+    - Return `None` if no slice has all the steps, or if `steps` is empty.
+    - The log can hold 100,000 events, so trying every start is too slow.
+  start: |
+    def shortest_trace(
+        events: list[str], steps: list[str]
+    ) -> tuple[int, int] | None:
+        """Start and stop of the shortest slice with all steps."""
+        ...
+  solution: |
+    from collections import Counter
+
+
+    def shortest_trace(
+        events: list[str], steps: list[str]
+    ) -> tuple[int, int] | None:
+        if not steps:
+            return None
+        need = Counter(steps)  # below zero: more than enough
+        missing = len(steps)
+        left, best = 0, None
+        for right, event in enumerate(events):
+            if event in need:
+                if need[event] > 0:
+                    missing -= 1
+                need[event] -= 1
+            while missing == 0:
+                stop = right + 1
+                if best is None or stop - left < best[1] - best[0]:
+                    best = (left, stop)
+                leaving = events[left]
+                if leaving in need:
+                    need[leaving] += 1
+                    if need[leaving] > 0:
+                        missing += 1
+                left += 1
+        return best
+  examples: 2
+  tests:
+    - name: "The steps can come in any order"
+      call: "shortest_trace(['login', 'view', 'pay', 'view', 'ship', 'pay', 'login', 'pay'], ['login', 'pay'])"
+      gives: "(5, 7)"
+    - name: "One step is needed twice"
+      call: "shortest_trace(['login', 'view', 'pay', 'view', 'ship', 'pay', 'login', 'pay'], ['ship', 'pay', 'pay'])"
+      gives: "(2, 6)"
+    - name: "Two slices of the same length"
+      call: "shortest_trace(['login', 'pay', 'view', 'pay', 'login'], ['login', 'pay'])"
+      gives: "(0, 2)"
+    - name: "A step never happens"
+      call: "shortest_trace(['login', 'pay'], ['login', 'refund'])"
+      gives: "None"
+    - name: "A step happens once but is needed twice"
+      call: "shortest_trace(['pay', 'view'], ['pay', 'pay'])"
+      gives: "None"
+    - name: "The shortest slice comes after a long one"
+      call: "shortest_trace(['pay', 'view', 'view', 'login', 'view', 'pay', 'login'], ['login', 'pay'])"
+      gives: "(5, 7)"
+    - name: "No steps"
+      call: "shortest_trace(['login'], [])"
+      gives: "None"
+    - name: "100,001 events, and the last one is needed"
+      call: "shortest_trace(['login'] * 100_000 + ['pay'], ['pay', 'login'])"
+      gives: "(99_999, 100_001)"
+  hints:
+    - "Let a window grow to the right until it has all the steps. Then drop events on the left while it still has them all."
+    - "Count how many of each step you still need. A count below zero means that the window has more than enough."
+    - "Keep one extra number: how many needed events are missing in total. The window is complete when it's 0."
+  why: |
+    The idea: a **sliding window that grows until it's complete, then shrinks while it stays complete**. The counter `missing` tells you in O(1) whether the window has everything. The cost is O(n + m) for `n` events and `m` steps.
+
+    Traps: a set of steps forgets that one is needed twice. And `<=` in place of `<` returns the latest of two equal slices.
+
+    Ask first: "Do the steps have to happen in this order?" If they do, this window isn't enough. For each position, track the latest start that has matched the first `i` steps, in O(n · m).
+
+- id: closest-shared-manager
+  topic: problem-solving/trees-graphs-heaps-and-dynamic-programming
+  problem: "Problem 3: Closest shared manager"
+  title: "Closest shared manager"
+  part: "Trees, graphs and dynamic programming"
+  level: easy
+  minutes: 8
+  ask: |
+    Two employees swap teams, and the closest manager above both has to approve it. `manager` maps each employee to their one manager. The head of the company isn't a key.
+
+    Return the closest person above both `a` and `b`.
+
+    - A person counts as above themselves. So if `b` is above `a`, the answer is `b`.
+    - Return `None` if they have nobody in common. A name that isn't in the data has nobody else above.
+    - Bad data can contain a circle. Raise `ValueError` if the line of managers above `a` or above `b` runs into one.
+  start: |
+    def shared_manager(
+        manager: dict[str, str], a: str, b: str
+    ) -> str | None:
+        """The closest person above both, or None."""
+        ...
+  solution: |
+    def chain(manager: dict[str, str], person: str) -> list[str]:
+        """The person and everyone above, from bottom to top."""
+        line = [person]
+        while person in manager:
+            person = manager[person]
+            line.append(person)
+            if len(line) > len(manager) + 1:
+                raise ValueError("circle in the hierarchy")
+        return line
+
+
+    def shared_manager(
+        manager: dict[str, str], a: str, b: str
+    ) -> str | None:
+        above_a = set(chain(manager, a))
+        above_b = chain(manager, b)
+        return next((p for p in above_b if p in above_a), None)
+  examples: 2
+  tests:
+    - name: "Two people with the same manager"
+      before: &people |
+        manager = {"ali": "eva", "ben": "eva", "eva": "zoe",
+                   "kim": "tom", "tom": "zoe"}
+      call: 'shared_manager(manager, "ali", "ben")'
+      gives: '"eva"'
+    - name: "Only the head of the company is above both"
+      before: *people
+      call: 'shared_manager(manager, "ali", "kim")'
+      gives: '"zoe"'
+    - name: "Four people are above both, only one is the closest"
+      before: |
+        manager = {"ali": "leo", "ben": "leo", "leo": "zoe",
+                   "zoe": "ada", "ada": "kim"}
+      call: 'shared_manager(manager, "ali", "ben")'
+      gives: '"leo"'
+    - name: "One is the manager of the other"
+      before: *people
+      call: '(shared_manager(manager, "ali", "eva"), shared_manager(manager, "zoe", "ali"))'
+      gives: '("eva", "zoe")'
+    - name: "One stands lower than the other"
+      before: *people
+      call: '(shared_manager(manager, "ali", "tom"), shared_manager(manager, "eva", "kim"))'
+      gives: '("zoe", "zoe")'
+    - name: "A name that isn't in the data"
+      before: *people
+      call: 'shared_manager(manager, "ali", "stranger")'
+      gives: "None"
+    - name: "Two companies in one dictionary"
+      call: 'shared_manager({"ali": "eva", "kim": "tom"}, "ali", "kim")'
+      gives: "None"
+    - name: "A circle above the first person"
+      call: 'shared_manager({"ali": "eva", "eva": "tom", "tom": "eva"}, "ali", "kim")'
+      raises: ValueError
+    - name: "A circle above the second person"
+      call: 'shared_manager({"ali": "eva", "kim": "tom", "tom": "kim"}, "ali", "kim")'
+      raises: ValueError
+  hints:
+    - "Write down everyone above the first person, that person included. What do you do with the second person then?"
+    - "Walk up from the second person. The first name that you've already stored is the closest."
+    - "How long can a real line of managers be, if you know the number of people?"
+  why: |
+    One walk up from each person, with a set for the first line: O(h) time and memory, where `h` is the height of the company.
+
+    **The traps:** climbing one step at a time with both people only works if they stand equally deep, and it's easy to forget that a person counts as above themselves.
+
+    **Ask first:** can the data contain a circle? One wrong update makes a simple `while` loop run for ever. A line longer than the number of people proves it.
+
+    **If they ask for a million questions on one tree:** store each person's depth and jump up in powers of two (binary lifting). Then a question costs O(log h).
+
+- id: is-this-search-tree-valid
+  topic: problem-solving/trees-graphs-heaps-and-dynamic-programming
+  problem: "Problem 2: Is this search tree valid?"
+  title: "Is this search tree valid?"
+  part: "Trees, graphs and dynamic programming"
+  level: medium
+  minutes: 8
+  ask: |
+    A colleague wrote a binary search tree by hand. Check it.
+
+    For every node, **all** keys in its left part must be smaller than its own key, and **all** keys in its right part must be larger. Equal keys are not allowed.
+
+    Return `True` or `False`. `None` is an empty tree, and an empty tree is valid. Keys are whole numbers and can be 0 or negative.
+  start: |
+    from dataclasses import dataclass
+
+
+    @dataclass
+    class Node:
+        key: int
+        left: Node | None = None
+        right: Node | None = None
+
+
+    def is_valid(root: Node | None) -> bool:
+        """True if the tree is a binary search tree."""
+        ...
+  solution: |
+    from dataclasses import dataclass
+    from math import inf
+
+
+    @dataclass
+    class Node:
+        key: int
+        left: Node | None = None
+        right: Node | None = None
+
+
+    def is_valid(root: Node | None) -> bool:
+        stack = [(root, -inf, inf)]
+        while stack:
+            node, low, high = stack.pop()
+            if node is None:
+                continue
+            if not low < node.key < high:
+                return False
+            stack.append((node.left, low, node.key))
+            stack.append((node.right, node.key, high))
+        return True
+  examples: 2
+  tests:
+    - name: "A valid tree"
+      call: "is_valid(Node(50, Node(20, right=Node(40)), Node(70)))"
+      gives: "True"
+    - name: "60 is on the left of 50"
+      call: "is_valid(Node(50, Node(20, right=Node(60)), Node(70)))"
+      gives: "False"
+    - name: "An empty tree"
+      call: "is_valid(None)"
+      gives: "True"
+    - name: "An equal key on the left"
+      call: "is_valid(Node(5, Node(5)))"
+      gives: "False"
+    - name: "An equal key on the right"
+      call: "is_valid(Node(5, right=Node(5)))"
+      gives: "False"
+    - name: "A key deep on the right is too small"
+      call: "is_valid(Node(50, right=Node(80, Node(70, Node(45)))))"
+      gives: "False"
+    - name: "Negative keys only"
+      call: "is_valid(Node(-5, Node(-9), Node(-2)))"
+      gives: "True"
+    - name: "The limit is 0"
+      call: "is_valid(Node(0, right=Node(8, Node(-3))))"
+      gives: "False"
+  hints:
+    - "A node can be fine next to its two children and still be wrong. Which nodes higher up also have a say?"
+    - "Going left lowers the upper limit. Going right raises the lower limit. Take both limits with you."
+    - "Another way: visit left, node, right. What do you know about the order of the keys in a valid tree?"
+  why: |
+    **The trap:** comparing a node only with its two children. 60 is larger than 20, but it's also left of 50. So pass the allowed range down. A limit of 0 is a real limit, so `if low and ...` is a bug.
+
+    Every node is visited once: O(n) time, and O(h) memory for a tree of height `h`. A recursive version is just as good when the tree is balanced. On a chain of thousands of nodes it reaches Python's recursion limit, so say why you chose the stack.
+
+    **Ask first:** are equal keys allowed, and on which side? **Another way to mention:** in the order left, node, right, the keys must always go up.
+
+- id: assign-jobs-to-workers
+  topic: problem-solving/trees-graphs-heaps-and-dynamic-programming
+  problem: "Problem 7: Assign jobs to workers"
+  title: "Assign jobs to workers"
+  part: "Trees, graphs and dynamic programming"
+  level: medium
+  minutes: 10
+  ask: |
+    Jobs arrive in a fixed order, each with a duration in whole minutes, 0 or more. There are `n` workers with the numbers 0 to `n - 1`, all free at minute 0. Each job goes to the worker who is free first. On a tie it goes to the lowest number.
+
+    Return a tuple: the list with the worker of each job, and the minute when everything is done.
+
+    - No jobs give `([], 0)`.
+    - Raise `ValueError` if `n` is below 1, even without jobs.
+
+    There can be 100,000 jobs and 50,000 workers.
+  start: |
+    def assign(durations: list[int], n: int) -> tuple[list[int], int]:
+        """The worker of each job, and the minute when all is done."""
+        ...
+  solution: |
+    import heapq
+
+
+    def assign(durations: list[int], n: int) -> tuple[list[int], int]:
+        if n < 1:
+            raise ValueError("need at least one worker")
+        heap = [(0, worker) for worker in range(n)]  # (free_at, worker)
+        chosen, finished = [], 0
+        for minutes in durations:
+            free_at, worker = heap[0]
+            done = free_at + minutes
+            heapq.heapreplace(heap, (done, worker))
+            chosen.append(worker)
+            finished = max(finished, done)
+        return chosen, finished
+  examples: 2
+  tests:
+    - name: "Five jobs, two workers"
+      call: "assign([5, 2, 4, 1, 3], 2)"
+      gives: "([0, 1, 1, 0, 0], 9)"
+    - name: "More workers than jobs"
+      call: "assign([4, 4], 5)"
+      gives: "([0, 1], 4)"
+    - name: "No jobs"
+      call: "assign([], 3)"
+      gives: "([], 0)"
+    - name: "On a tie, worker 1's job started first, but 0 is lower"
+      call: "assign([1, 3, 2, 4], 2)"
+      gives: "([0, 1, 0, 0], 7)"
+    - name: "The first job ends last"
+      call: "assign([10, 1, 2], 2)"
+      gives: "([0, 1, 1], 10)"
+    - name: "Jobs of 0 minutes"
+      call: "assign([0, 0, 5, 1], 2)"
+      gives: "([0, 0, 0, 1], 5)"
+    - name: "No workers"
+      call: "assign([5], 0)"
+      raises: ValueError
+    - name: "100,000 jobs, 50,000 workers"
+      before: |
+        durations = [5 + i % 7 for i in range(100_000)]
+        chosen, finished = assign(durations, 50_000)
+      call: "(chosen[:2], chosen[50_000:50_003], finished)"
+      gives: "([0, 1], [0, 7, 14], 22)"
+  hints:
+    - "For each job you ask the same question: who is free first? Which structure keeps the smallest item ready?"
+    - "Store the minute and the worker together. How does Python compare two tuples when the first items are equal?"
+  why: |
+    "Who is next?", asked again and again, is a heap. With entries `(free_at, worker)` the tuple order also gives you the tie rule. O(j log n) for `j` jobs. Looking at every worker for each job is O(j · n).
+
+    **The traps:** the last job isn't always the last to finish, so keep the maximum. A heap with only the minutes loses the tie rule.
+
+    **Ask first:** may I change the order of the jobs? Longest first usually ends earlier, but isn't always the best plan. **Then say:** in real systems nobody knows the durations. Let free workers pull from one shared queue, and you get the same behaviour.
+
+- id: build-a-comment-thread
+  topic: problem-solving/trees-graphs-heaps-and-dynamic-programming
+  problem: "Problem 1: Build a comment thread"
+  title: "Build a comment thread"
+  part: "Trees, graphs and dynamic programming"
+  level: medium
+  minutes: 12
+  ask: |
+    The database returns comments as flat rows, `(id, parent_id, text)`, sorted by creation time. A top-level comment has the `parent_id` `None`. Every other `parent_id` is in the list.
+
+    Return the lines in display order:
+
+    - Each reply stands under its parent, with two more spaces in front than the parent.
+    - Comments with the same parent keep the order of the rows. Ids say nothing about the order.
+    - No rows give an empty list.
+
+    There can be 30,000 rows, and a thread can be 5,000 replies deep.
+  start: |
+    Row = tuple[int, int | None, str]
+
+
+    def render(rows: list[Row]) -> list[str]:
+        """The lines of the thread, replies under their parent."""
+        ...
+  solution: |
+    from collections import defaultdict
+
+    Row = tuple[int, int | None, str]
+
+
+    def render(rows: list[Row]) -> list[str]:
+        children: defaultdict[int | None, list[Row]] = defaultdict(list)
+        for row in rows:
+            children[row[1]].append(row)
+
+        lines: list[str] = []
+        # The stack gives the last item first, so push in reverse.
+        stack = [(row, 0) for row in reversed(children[None])]
+        while stack:
+            (comment_id, _, text), depth = stack.pop()
+            lines.append("  " * depth + text)
+            for row in reversed(children[comment_id]):
+                stack.append((row, depth + 1))
+        return lines
+  examples: 1
+  tests:
+    - name: "Two comments with replies"
+      before: |
+        rows = [(1, None, "Great"), (2, None, "Bad"), (3, 1, "Why?"),
+                (4, 3, "Fast"), (5, 1, "Same here")]
+      call: "render(rows)"
+      gives: '["Great", "  Why?", "    Fast", "  Same here", "Bad"]'
+    - name: "No comments"
+      call: "render([])"
+      gives: "[]"
+    - name: "The ids aren't in the order of the rows"
+      before: |
+        rows = [(7, None, "First"), (2, None, "Second"),
+                (9, 7, "Early reply"), (4, 7, "Late reply")]
+      call: "render(rows)"
+      gives: '["First", "  Early reply", "  Late reply", "Second"]'
+    - name: "A reply to the comment with id 0"
+      call: 'render([(0, None, "Hello"), (1, 0, "Hi")])'
+      gives: '["Hello", "  Hi"]'
+    - name: "5,000 replies, each to the one before"
+      before: |
+        rows = [(i, i - 1 if i else None, "x") for i in range(5_001)]
+        lines = render(rows)
+      call: "(len(lines), len(lines[-1]))"
+      gives: "(5001, 10001)"
+    - name: "30,000 rows"
+      before: |
+        rows = [(i, None, f"comment {i}") for i in range(15_000)]
+        rows += [(i + 15_000, i, f"reply {i}") for i in range(15_000)]
+        lines = render(rows)
+      call: "(len(lines), lines[-2:])"
+      gives: '(30000, ["comment 14999", "  reply 14999"])'
+  hints:
+    - "For each comment you need its replies at once. Which dictionary gives you that after one pass over the rows?"
+    - "Python stops at about 1,000 nested calls. Keep your own stack of comments that still wait, each with its depth."
+    - "A stack returns the last item first. In which order do the replies have to go in, so that the oldest comes out first?"
+  why: |
+    Group once by parent, then walk with your own stack. That is O(n), not counting the spaces. Searching all rows for the replies of each comment is O(n²).
+
+    **The traps:** a recursive function fails on a deep thread, and `if not parent_id` takes a reply to comment 0 for a top-level comment.
+
+    **Ask first:** what happens to replies when their parent was deleted? In this code they would disappear without an error. The product may want a "deleted" line in place of the parent. Then name the limits: page the top-level comments, and stop indenting at some depth, because a phone is narrow.
+
+- id: the-warehouse-robot
+  topic: problem-solving/trees-graphs-heaps-and-dynamic-programming
+  problem: "Problem 5: The warehouse robot"
+  title: "The warehouse robot"
+  part: "Trees, graphs and dynamic programming"
+  level: medium
+  minutes: 12
+  ask: |
+    A warehouse is a grid with at least one cell, given as a list of equally long strings: `.` is free, `#` is a shelf. A robot moves up, down, left or right, one cell per second. It can't enter a shelf or leave the grid.
+
+    Return the fewest seconds from the top-left to the bottom-right cell. Return `-1` if there is no way, also when the first or the last cell is a shelf. If the first cell is also the last one and free, the answer is 0.
+
+    The grid can have 300 rows and 300 columns.
+  start: |
+    def fewest_seconds(grid: list[str]) -> int:
+        """Seconds from top-left to bottom-right, or -1."""
+        ...
+  solution: |
+    from collections import deque
+
+
+    def fewest_seconds(grid: list[str]) -> int:
+        rows, cols = len(grid), len(grid[0])
+        if grid[0][0] == "#":
+            return -1
+        seconds = {(0, 0): 0}
+        queue = deque([(0, 0)])
+        while queue:
+            r, c = cell = queue.popleft()
+            if cell == (rows - 1, cols - 1):
+                return seconds[cell]
+            for y, x in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+                inside = 0 <= y < rows and 0 <= x < cols
+                if inside and grid[y][x] == "." and (y, x) not in seconds:
+                    seconds[y, x] = seconds[cell] + 1
+                    queue.append((y, x))
+        return -1
+  examples: 2
+  tests:
+    - name: "One way around the shelves"
+      call: 'fewest_seconds(["..#.", "#...", "...."])'
+      gives: "5"
+    - name: "No way"
+      call: 'fewest_seconds([".#", "#."])'
+      gives: "-1"
+    - name: "One free cell"
+      call: 'fewest_seconds(["."])'
+      gives: "0"
+    - name: "The robot has to go up and left too"
+      before: |
+        grid = [
+            "...#...",
+            "##.#.#.",
+            "...#.#.",
+            ".###.#.",
+            ".....#.",
+        ]
+      call: "fewest_seconds(grid)"
+      gives: "22"
+    - name: "Shelves around the start, and nothing beyond the border"
+      call: 'fewest_seconds([".#.", "##.", "..."])'
+      gives: "-1"
+    - name: "The first cell is a shelf"
+      call: 'fewest_seconds(["#.", ".."])'
+      gives: "-1"
+    - name: "The last cell is a shelf"
+      call: 'fewest_seconds(["..", ".#"])'
+      gives: "-1"
+    - name: "300 rows and 300 columns, all free"
+      call: 'fewest_seconds(["." * 300] * 300)'
+      gives: "598"
+  hints:
+    - "A grid is a graph: cells are nodes, and free neighbours are links. All steps cost the same. Which search fits?"
+    - "Visit all cells at 1 second, then all at 2 seconds. Remember a cell when it enters the queue, not when it leaves."
+    - "What does Python return for `grid[-1]`?"
+  why: |
+    All steps cost the same, so breadth-first search: the first time you reach a cell is the fastest way to it. O(rows · cols) time and memory.
+
+    **The traps:** in Python `grid[-1]` is the last row, not an error, so a missing border check lets the robot jump across the building. Only going right and down finds no way in a maze. A `list` of seen cells turns a fast search into a slow one: use a set or a dictionary.
+
+    **Ask first:** can the start be a shelf? Can the robot move diagonally? **If it may break one shelf:** add that to the state, `(row, column, broke_one)`. If steps have different costs, use Dijkstra.
+
+- id: the-slowest-speed-that-is-fast-enough
+  topic: problem-solving/trees-graphs-heaps-and-dynamic-programming
+  problem: "Problem 8: The slowest speed that is fast enough"
+  title: "The slowest speed that is fast enough"
+  part: "Trees, graphs and dynamic programming"
+  level: medium
+  minutes: 12
+  ask: |
+    `files` holds the number of rows of each file in an import, 1 or more. One worker processes one file per hour, at most `speed` rows of it. A bigger file continues in the next hour. A file that finishes early still uses its whole hour.
+
+    Return the smallest `speed` that finishes all files within `hours`. It's a whole number, at least 1.
+
+    - No files give 1.
+    - Raise `ValueError` if there are more files than hours.
+
+    A file can have a billion rows.
+  start: |
+    def smallest_speed(files: list[int], hours: int) -> int:
+        """Fewest rows per hour that finish all files in time."""
+        ...
+  solution: |
+    def smallest_speed(files: list[int], hours: int) -> int:
+        if len(files) > hours:
+            raise ValueError("every file needs at least one hour")
+
+        def enough(speed: int) -> bool:
+            needed = sum((rows + speed - 1) // speed for rows in files)
+            return needed <= hours
+
+        low, high = 1, max(files, default=1)
+        while low < high:
+            middle = (low + high) // 2
+            if enough(middle):
+                high = middle  # maybe a smaller one works too
+            else:
+                low = middle + 1
+        return low
+  examples: 2
+  tests:
+    - name: "Five files, six hours"
+      call: "smallest_speed([30, 11, 23, 4, 20], 6)"
+      gives: "23"
+    - name: "One hour for each file"
+      call: "smallest_speed([30, 11, 23, 4, 20], 5)"
+      gives: "30"
+    - name: "More hours than rows"
+      call: "smallest_speed([10], 25)"
+      gives: "1"
+    - name: "No files"
+      call: "smallest_speed([], 4)"
+      gives: "1"
+    - name: "More files than hours"
+      call: "smallest_speed([3, 3, 3], 2)"
+      raises: ValueError
+    - name: "The rows don't divide evenly"
+      call: "smallest_speed([10, 10], 7)"
+      gives: "4"
+    - name: "Files with a billion and 300 million rows"
+      call: "smallest_speed([1_000_000_000, 300_000_000], 6)"
+      gives: "250000000"
+  hints:
+    - "Finding the speed is hard. How would you check whether one given speed is enough?"
+    - "If a speed is enough, every higher speed is enough too. How do you find the first yes in no, no, no, yes, yes?"
+    - "The answer lies between 1 and the largest file. After each check, one half of that range is out."
+  why: |
+    You can't calculate the speed directly, but you can **check** one easily, and the checks go no, no, yes, yes. That is binary search on the answer: O(n log m) for `n` files, where `m` is the largest one.
+
+    **The traps:** total rows divided by hours can be too low, because a file uses whole hours. `math.ceil(rows / speed)` goes through a float, which isn't exact for very large numbers. An endless loop comes from a range that doesn't get smaller: `high = middle` and `low = middle + 1` always work when `middle` is rounded down.
+
+    **Ask first:** can two files share an hour? What if there are more files than hours?
+
+- id: fewest-packs
+  topic: problem-solving/trees-graphs-heaps-and-dynamic-programming
+  problem: "Problem 9: Fewest packs"
+  title: "Fewest packs"
+  part: "Trees, graphs and dynamic programming"
+  level: hard
+  minutes: 15
+  ask: |
+    A product is sold in packs, for example of 1, 6 and 10 pieces. `packs` holds the sizes, each 1 or more, in any order. There are enough packs of each size.
+
+    An order must be filled **exactly**. Return the smallest list of packs, one item for each pack, or `None` when it's impossible.
+
+    - The packs in the list can stand in any order. If two lists are equally short, both are right.
+    - An order of 0 pieces gives an empty list.
+
+    An order can have 10,000 pieces.
+  start: |
+    def fewest_packs(packs: list[int], order: int) -> list[int] | None:
+        """The shortest list of packs that adds up to order."""
+        ...
+  solution: |
+    from math import inf
+
+
+    def fewest_packs(packs: list[int], order: int) -> list[int] | None:
+        best = [0] + [inf] * order  # fewest packs for i pieces
+        last = [0] * (order + 1)  # the pack that was added last
+        for pieces in range(1, order + 1):
+            for pack in packs:
+                if pack > pieces:
+                    continue
+                if best[pieces - pack] + 1 < best[pieces]:
+                    best[pieces] = best[pieces - pack] + 1
+                    last[pieces] = pack
+        if best[order] == inf:
+            return None
+        chosen = []
+        while order:
+            chosen.append(last[order])
+            order -= last[order]
+        return chosen
+  examples: 2
+  tests:
+    - name: "6 + 6 is better than 10 + 1 + 1"
+      call: "fewest_packs([1, 6, 10], 12)"
+      gives: "[6, 6]"
+    - name: "14 pieces can't be made"
+      call: "fewest_packs([6, 10], 14)"
+      gives: "None"
+    - name: "An order of 0 pieces"
+      call: "fewest_packs([6, 10], 0)"
+      gives: "[]"
+    - name: "The sizes aren't sorted, and one pack is used twice"
+      call: "sorted(fewest_packs([10, 6, 1], 8))"
+      gives: "[1, 1, 6]"
+    - name: "The biggest pack leads nowhere"
+      call: "sorted(fewest_packs([6, 10], 18))"
+      gives: "[6, 6, 6]"
+    - name: "The order is smaller than every pack"
+      call: "fewest_packs([6, 10], 4)"
+      gives: "None"
+    - name: "No packs"
+      call: "fewest_packs([], 5)"
+      gives: "None"
+    - name: "10,000 pieces"
+      before: |
+        chosen = fewest_packs([7, 31, 53], 10_000)
+      call: "(len(chosen), sum(chosen), set(chosen) <= {7, 31, 53})"
+      gives: "(192, 10000, True)"
+  hints:
+    - "Taking the biggest pack first gives 10 + 1 + 1 for 12 pieces. If the last pack is a 6, what is left to solve?"
+    - "Fill a table from 0 pieces up. For each amount, try every pack as the last one and keep the best."
+    - "Store the last pack of each amount as well. Then you can walk back from the order to 0 and collect the packs."
+  why: |
+    Dynamic programming in three sentences. **State:** the fewest packs for exactly `i` pieces. **Choice:** the last pack added. **Base case:** 0 pieces need 0 packs. Say these before you write code.
+
+    **The traps:** "biggest first" gives too many packs, or finds none for 18 pieces from 6 and 10. `if not result` mixes up an empty order with an impossible one.
+
+    O(order · packs) time and O(order) memory. This grows with the number itself, so 50 million pieces need another idea.
+
+    **Ask first:** is the stock of each size limited? Then one amount can leave different stock, and you handle one size at a time.
+
+- id: one-person-many-accounts
+  topic: problem-solving/trees-graphs-heaps-and-dynamic-programming
+  problem: "Problem 4: One person, many accounts"
+  title: "One person, many accounts"
+  part: "Trees, graphs and dynamic programming"
+  level: hard
+  minutes: 20
+  ask: |
+    Support wants to merge duplicate accounts. You get a dictionary from account id to a set of e-mail addresses. Two accounts belong to the same person if they share an address, directly or through other accounts.
+
+    Return the groups of account ids as a list of lists:
+
+    - Ids inside a group go up, and the groups are sorted by their first id. The dictionary can be in any order.
+    - Upper and lower case don't matter in an address.
+    - An account that shares nothing is a group of its own, also when it has no address.
+
+    There can be 30,000 accounts, and one person's accounts can form a chain of 5,000, each linked only to the next.
+  start: |
+    def merge_accounts(accounts: dict[int, set[str]]) -> list[list[int]]:
+        """Groups of account ids that belong to one person."""
+        ...
+  solution: |
+    from collections import defaultdict
+
+
+    def merge_accounts(accounts: dict[int, set[str]]) -> list[list[int]]:
+        leader = {account: account for account in accounts}
+
+        def find(x: int) -> int:
+            while leader[x] != x:
+                leader[x] = leader[leader[x]]  # shorten the path
+                x = leader[x]
+            return x
+
+        owner: dict[str, int] = {}  # address -> first account seen
+        for account, emails in accounts.items():
+            for email in emails:
+                first = owner.setdefault(email.lower(), account)
+                leader[find(account)] = find(first)
+
+        groups: defaultdict[int, list[int]] = defaultdict(list)
+        for account in sorted(accounts):
+            groups[find(account)].append(account)
+        return sorted(groups.values())
+  examples: 1
+  tests:
+    - name: "The third account joins the first two"
+      before: |
+        accounts = {
+            1: {"a@example.com"},
+            2: {"b@example.com", "c@example.com"},
+            3: {"A@example.com", "b@example.com"},
+            4: {"d@example.com"},
+        }
+      call: "merge_accounts(accounts)"
+      gives: "[[1, 2, 3], [4]]"
+    - name: "No accounts"
+      call: "merge_accounts({})"
+      gives: "[]"
+    - name: "Two accounts without any address"
+      call: 'merge_accounts({1: set(), 2: {"a@example.com"}, 3: set()})'
+      gives: "[[1], [2], [3]]"
+    - name: "The last account joins two groups that already exist"
+      before: |
+        accounts = {
+            1: {"a@example.com"}, 2: {"b@example.com"},
+            3: {"a@example.com", "c@example.com"},
+            4: {"b@example.com", "d@example.com"},
+            5: {"e@example.com"},
+            6: {"c@example.com", "d@example.com"},
+        }
+      call: "merge_accounts(accounts)"
+      gives: "[[1, 2, 3, 4, 6], [5]]"
+    - name: "The dictionary isn't sorted by id"
+      before: |
+        accounts = {9: {"a@example.com"}, 5: {"b@example.com"},
+                    2: {"a@example.com"}, 7: {"b@example.com"}}
+      call: "merge_accounts(accounts)"
+      gives: "[[2, 9], [5, 7]]"
+    - name: "30,000 accounts, two for each person"
+      before: |
+        accounts = {i: {f"user{i // 2}@example.com", f"own{i}@example.com"}
+                    for i in range(30_000)}
+        groups = merge_accounts(accounts)
+      call: "(len(groups), groups[0], groups[-1])"
+      gives: "(15000, [0, 1], [29998, 29999])"
+    - name: "A chain of 5,000 accounts"
+      before: |
+        accounts = {i: {f"user{i}@example.com", f"user{i + 1}@example.com"}
+                    for i in range(5_000)}
+        groups = merge_accounts(accounts)
+      call: "(len(groups), len(groups[0]))"
+      gives: "(1, 5000)"
+  hints:
+    - "Draw the accounts as dots and each shared address as a line. Which parts of the drawing do you want?"
+    - "Don't compare accounts with each other. Remember the first account of each address in a dictionary."
+    - "Give every group one leader. To join two groups, let the leader of one follow the leader of the other."
+  why: |
+    Accounts are nodes and shared addresses are links, so you want the connected parts. Union-find or a search both work. Union-find is better when links arrive one by one. With `m` addresses it costs at most O(m log n).
+
+    **The traps:** joining two accounts in place of their **leaders** loses the rest of a group. One pass that adds each account to the first matching group misses the account that joins two groups. A recursive search fails on a long chain.
+
+    **Ask first:** is a shared address always the same person? `info@example.com` belongs to a whole office. Merge only on verified addresses, keep a log and make it reversible.
+
+- id: start-services-in-waves
+  topic: problem-solving/trees-graphs-heaps-and-dynamic-programming
+  problem: "Problem 6: Start services in waves"
+  title: "Start services in waves"
+  part: "Trees, graphs and dynamic programming"
+  level: hard
+  minutes: 20
+  ask: |
+    `needs` maps each service to the set of services that it needs. A service starts in the first wave after everything it needs has started. Services that need nothing form the first wave.
+
+    Return the waves as a list of lists, the names in each wave in alphabetical order. A service that is named only as a need of another one starts too, and needs nothing itself.
+
+    If some services can never start, because they are in a cycle or need one that is, raise `ValueError`. Its message has the name of each service that can't start, and of no other.
+
+    Write the sort by hand, without `graphlib`. There can be 40,000 services in one long chain.
+  start: |
+    def waves(needs: dict[str, set[str]]) -> list[list[str]]:
+        """Services that can start together, wave by wave."""
+        ...
+  solution: |
+    from collections import defaultdict
+
+
+    def waves(needs: dict[str, set[str]]) -> list[list[str]]:
+        missing = {service: len(deps) for service, deps in needs.items()}
+        needed_by: defaultdict[str, list[str]] = defaultdict(list)
+        for service, deps in needs.items():
+            for dep in deps:
+                needed_by[dep].append(service)
+                missing.setdefault(dep, 0)  # named only as a need
+
+        result = []
+        wave = sorted(s for s, count in missing.items() if count == 0)
+        while wave:
+            result.append(wave)
+            ready = []
+            for started in wave:
+                for service in needed_by[started]:
+                    missing[service] -= 1
+                    if missing[service] == 0:
+                        ready.append(service)
+            wave = sorted(ready)
+
+        stuck = sorted(s for s, count in missing.items() if count > 0)
+        if stuck:
+            raise ValueError(f"can't start: {', '.join(stuck)}")
+        return result
+  examples: 1
+  tests:
+    - name: "Three waves, and cache is named only as a need"
+      before: |
+        needs = {"api": {"db", "cache"}, "worker": {"db"},
+                 "web": {"api"}, "db": set()}
+      call: "waves(needs)"
+      gives: '[["cache", "db"], ["api", "worker"], ["web"]]'
+    - name: "No services"
+      call: "waves({})"
+      gives: "[]"
+    - name: "One need is ready early, the other late"
+      before: |
+        needs = {"web": {"db", "api"}, "api": {"queue"}, "queue": {"db"}}
+      call: "waves(needs)"
+      gives: '[["db"], ["queue"], ["api"], ["web"]]'
+    - name: "A service that needs itself"
+      call: 'waves({"db": set(), "mail": {"mail"}})'
+      raises: ValueError
+    - name: "The error names the cycle and what waits behind it, not db"
+      before: |
+        needs = {"login": {"users", "db"}, "users": {"login"},
+                 "shop": {"users"}, "db": set()}
+        message = ""
+        try:
+            waves(needs)
+        except ValueError as error:
+            message = str(error)
+      call: '[s for s in ("db", "login", "shop", "users") if s in message]'
+      gives: '["login", "shop", "users"]'
+    - name: "40,000 services, each needs the one before"
+      before: |
+        needs = {f"s{i}": {f"s{i - 1}"} for i in range(1, 40_000)}
+        result = waves(needs)
+      call: "(len(result), result[0], result[-1])"
+      gives: '(40000, ["s0"], ["s39999"])'
+  hints:
+    - "Which services can start right now? What changes for the others when these have started?"
+    - "Count the open needs of each service. Also store the other direction: who waits for this one?"
+    - "When no count is zero any more, the services that are left are in a cycle or behind one."
+  why: |
+    A topological sort by waves: count open needs, start everything at zero, lower the counts of those that waited. O(V + E), plus the sorting. Looking through all services again in each wave is O(V²) on a long chain.
+
+    **The traps:** a service that is only named as a need must start too, and a cycle must not end in a short result without an error.
+
+    **Ask first:** may a service start as soon as its own needs are ready? Waves are simple, but one slow service holds up everybody. In real code use `graphlib.TopologicalSorter`: its `get_ready()` and `done()` fit that case.
+
+- id: did-you-mean
+  topic: problem-solving/trees-graphs-heaps-and-dynamic-programming
+  problem: "Problem 10: Did you mean?"
+  title: "Did you mean?"
+  part: "Trees, graphs and dynamic programming"
+  level: hard
+  minutes: 20
+  ask: |
+    A user types a city name with mistakes. Write two functions.
+
+    `edits(a, b)` returns the fewest single-letter edits that turn `a` into `b`. An edit adds, removes or replaces one letter. Upper and lower case are different letters here.
+
+    `suggest(typed, names, limit)` returns the name with the fewest edits, spelled as in `names`.
+
+    - It ignores upper and lower case when it compares.
+    - On a tie it returns the name that comes first in the alphabet.
+    - It returns `None` if the best name needs more than `limit` edits, or if there are no names.
+
+    A word can have 100 letters.
+  start: |
+    def edits(a: str, b: str) -> int:
+        """Fewest letters to add, remove or replace."""
+        ...
+
+
+    def suggest(
+        typed: str, names: list[str], limit: int = 2
+    ) -> str | None:
+        """The closest name within the limit, or None."""
+        ...
+  solution: |
+    def edits(a: str, b: str) -> int:
+        above = list(range(len(b) + 1))
+        for i, x in enumerate(a, start=1):
+            row = [i]
+            for j, y in enumerate(b, start=1):
+                if x == y:
+                    row.append(above[j - 1])
+                else:
+                    # remove, add or replace
+                    row.append(1 + min(above[j], row[-1], above[j - 1]))
+            above = row
+        return above[-1]
+
+
+    def suggest(
+        typed: str, names: list[str], limit: int = 2
+    ) -> str | None:
+        ranked = [
+            (edits(typed.lower(), name.lower()), name) for name in names
+        ]
+        distance, name = min(ranked, default=(limit + 1, ""))
+        return name if distance <= limit else None
+  examples: 3
+  tests:
+    - name: "One letter is missing"
+      call: 'edits("lahor", "lahore")'
+      gives: "1"
+    - name: "Two letters are swapped, that is two edits"
+      call: 'suggest("Lodnon", ["Lahore", "Lisbon", "London"])'
+      gives: '"London"'
+    - name: "Nothing is close enough"
+      call: 'suggest("Paris", ["Lahore", "Lisbon", "London"])'
+      gives: "None"
+    - name: "An empty word on either side, and equal words"
+      call: '(edits("", "abc"), edits("abc", ""), edits("same", "same"))'
+      gives: "(3, 3, 0)"
+    - name: "Replace, add and remove in one word"
+      call: '(edits("kitten", "sitting"), edits("sunday", "saturday"), edits("Rome", "rome"))'
+      gives: "(3, 3, 1)"
+    - name: "Upper and lower case"
+      call: 'suggest("LAHORE", ["Lisbon", "Lahore"])'
+      gives: '"Lahore"'
+    - name: "A tie goes to the first in the alphabet"
+      call: 'suggest("Ber", ["Bern", "Berg", "Berlin"])'
+      gives: '"Berg"'
+    - name: "No names, and a limit of 0"
+      call: '(suggest("Rome", []), suggest("Rom", ["Rome"], 0), suggest("rome", ["Rome"], 0))'
+      gives: '(None, None, "Rome")'
+    - name: "Words with 100 letters"
+      call: 'edits("a" * 100, "b" * 99)'
+      gives: "100"
+  hints:
+    - "Compare the starts of both words. If you know the answer for slightly shorter starts, how do you add one letter?"
+    - "Are the two letters equal? Then this step is free. If not, take the best of remove, add and replace, plus one."
+    - "Each row of the table needs only the row above. The first row is the cost of turning an empty word into 0, 1, 2 ... letters."
+  why: |
+    **State:** the edits between the first `i` letters of `a` and the first `j` of `b`. **Choice:** remove, add or replace. **Base case:** an empty word needs `j` edits. This is the Levenshtein distance: O(a · b) time, and two rows are enough memory.
+
+    **The traps:** comparing letter by letter at the same position fails after one missing letter. Plain recursion without a cache never ends on long words.
+
+    **Ask first:** do swapped letters count as one edit? That is Damerau-Levenshtein. **With two million names** don't compare them all: let a trigram index in Postgres (`pg_trgm`) find candidates, and rank only those.
+
+- id: the-best-set-of-bookings
+  topic: problem-solving/trees-graphs-heaps-and-dynamic-programming
+  problem: "Problem 11: The best set of bookings"
+  title: "The best set of bookings"
+  part: "Trees, graphs and dynamic programming"
+  level: hard
+  minutes: 20
+  ask: |
+    A studio with one room receives booking requests as `(start, end, price)`, in any order. All three are whole numbers, the start is before the end, and the price is above 0.
+
+    Choose requests that don't overlap and bring the most money. A booking may start at the moment when another one ends. Two equal requests are two requests, and only one of them fits.
+
+    Return the total. No requests give 0.
+
+    There can be 50,000 requests.
+  start: |
+    def most_money(requests: list[tuple[int, int, int]]) -> int:
+        """The highest total price without an overlap."""
+        ...
+  solution: |
+    from bisect import bisect_right
+
+
+    def most_money(requests: list[tuple[int, int, int]]) -> int:
+        by_end = sorted(requests, key=lambda request: request[1])
+        ends = [end for _, end, _ in by_end]
+        best = [0]  # best[i]: the most from the first i requests
+        for i, (start, _, price) in enumerate(by_end):
+            fit_before = bisect_right(ends, start)
+            best.append(max(best[i], price + best[fit_before]))
+        return best[-1]
+  examples: 2
+  tests:
+    - name: "Four requests"
+      call: "most_money([(9, 12, 50), (11, 13, 90), (12, 15, 60), (13, 14, 20)])"
+      gives: "110"
+    - name: "One ends when the next one starts"
+      call: "most_money([(9, 10, 5), (10, 11, 5)])"
+      gives: "10"
+    - name: "No requests"
+      call: "most_money([])"
+      gives: "0"
+    - name: "The highest price alone isn't the best"
+      call: "most_money([(12, 15, 60), (11, 13, 90), (9, 12, 60)])"
+      gives: "120"
+    - name: "One long booking beats many short ones"
+      call: "most_money([(9, 10, 10), (10, 11, 10), (9, 17, 100), (12, 13, 10)])"
+      gives: "100"
+    - name: "The best partner isn't the request just before"
+      call: "most_money([(1, 3, 40), (2, 5, 10), (4, 6, 30), (3, 7, 35), (7, 9, 5)])"
+      gives: "80"
+    - name: "The same request twice"
+      call: "most_money([(9, 12, 50), (9, 12, 50)])"
+      gives: "50"
+    - name: "50,000 requests"
+      before: |
+        requests = [(i, i + 20_000, 1 + i * 37 % 101)
+                    for i in range(50_000)]
+      call: "most_money(requests)"
+      gives: "303"
+  hints:
+    - "Sort by the end time. For the last request there are only two choices: skip it or take it."
+    - "If you take it, its price is added to the best total of the requests that end before it starts. How many are they?"
+    - "The end times are sorted, so you don't have to count. Python has a module that finds the place in a sorted list."
+  why: |
+    Sort by end, then for each request take the better one: **skip it** (the total so far) or **take it** (its price plus the best total of everything that ends in time). `bisect_right` finds that place, so it's O(n log n). Trying all sets is O(2ⁿ).
+
+    **The traps:** highest price first and earliest end first are both wrong here. `bisect_left` forbids a booking that starts exactly when another ends.
+
+    **Ask first:** may one start when another ends, or does the room need cleaning time? **Say this too:** if all prices are equal, earliest end first is enough. Knowing when the simple rule is right is a strong answer.
+
+- id: rate-limiter-per-user
+  topic: problem-solving/python-live-coding-exercises
+  problem: "Exercise 2: Rate limiter per user"
+  title: "Rate limiter per user"
+  part: "Classes and tools to build"
+  level: medium
+  minutes: 15
+  ask: |
+    Each user may make at most `limit` requests in any period of `window` seconds. The limit is exact: no double burst at the edge of a minute.
+
+    `check(user)` returns a pair:
+
+    - `(True, 0)` if the request is allowed
+    - `(False, seconds)` if not, with the seconds until this user's next request would be allowed
+
+    An allowed request stops counting exactly `window` seconds after it was made. Rejected requests never count.
+
+    Get the time only from `clock()`. The tests pass their own clock. It gives seconds and never goes back.
+  start: |
+    import time
+    from collections.abc import Callable
+
+
+    class SlidingWindowLimiter:
+        def __init__(self, limit: int, window: float,
+                     clock: Callable[[], float] = time.monotonic) -> None:
+            ...
+
+        def check(self, user: str) -> tuple[bool, float]:
+            ...
+  solution: |
+    import time
+    from collections import deque
+    from collections.abc import Callable
+
+
+    class SlidingWindowLimiter:
+        def __init__(self, limit: int, window: float,
+                     clock: Callable[[], float] = time.monotonic) -> None:
+            self._limit, self._window, self._clock = limit, window, clock
+            self._hits: dict[str, deque[float]] = {}
+
+        def check(self, user: str) -> tuple[bool, float]:
+            now = self._clock()
+            hits = self._hits.setdefault(user, deque())
+            while hits and hits[0] <= now - self._window:
+                hits.popleft()
+            if len(hits) < self._limit:
+                hits.append(now)
+                return True, 0
+            return False, hits[0] + self._window - now
+  examples: 2
+  tests:
+    - name: "Two a minute: the third one waits for the first to leave"
+      before: |
+        limiter = SlidingWindowLimiter(2, 60, clock=lambda: now)
+        seen = []
+        for now in (0, 50, 59, 60):
+            seen.append(limiter.check("ana"))
+      call: "seen"
+      gives: "[(True, 0), (True, 0), (False, 1), (True, 0)]"
+    - name: "Each user has their own limit"
+      before: |
+        now = 0
+        limiter = SlidingWindowLimiter(1, 60, clock=lambda: now)
+      call: "[limiter.check(user) for user in ('ana', 'bo', 'ana')]"
+      gives: "[(True, 0), (True, 0), (False, 60)]"
+    - name: "Rejected requests don't count"
+      before: |
+        limiter = SlidingWindowLimiter(1, 10, clock=lambda: now)
+        seen = []
+        for now in (0, 5, 9, 10, 19, 20):
+            seen.append(limiter.check("ana"))
+      call: "seen"
+      gives: "[(True, 0), (False, 5), (False, 1), (True, 0), (False, 1), (True, 0)]"
+    - name: "No double burst at the edge of a minute"
+      before: |
+        limiter = SlidingWindowLimiter(2, 60, clock=lambda: now)
+        seen = []
+        for now in (58, 59, 60, 61, 118):
+            seen.append(limiter.check("ana"))
+      call: "seen"
+      gives: "[(True, 0), (True, 0), (False, 58), (False, 57), (True, 0)]"
+    - name: "The window moves with the requests, it doesn't start again"
+      before: |
+        limiter = SlidingWindowLimiter(2, 60, clock=lambda: now)
+        seen = []
+        for now in (0, 59, 60, 61):
+            seen.append(limiter.check("ana"))
+      call: "seen"
+      gives: "[(True, 0), (True, 0), (True, 0), (False, 58)]"
+    - name: "Three requests at the same moment"
+      before: |
+        now = 1000
+        limiter = SlidingWindowLimiter(3, 10, clock=lambda: now)
+      call: "[limiter.check('ana') for _ in range(4)]"
+      gives: "[(True, 0), (True, 0), (True, 0), (False, 10)]"
+    - name: "Back after a long time"
+      before: |
+        limiter = SlidingWindowLimiter(2, 10, clock=lambda: now)
+        seen = []
+        for now in (0, 1, 500, 501, 502):
+            seen.append(limiter.check("ana"))
+      call: "seen"
+      gives: "[(True, 0), (True, 0), (True, 0), (True, 0), (False, 8)]"
+  hints:
+    - "One counter a minute isn't enough. What do you have to remember about each request to know when it stops counting?"
+    - "Keep the times of the allowed requests for each user, oldest first. Which of them can you throw away at the start of every call?"
+  why: |
+    This is a sliding window log. Each time is added once and removed once, so a call is O(1) on average. A counter that starts again every minute is shorter, but it lets a double burst through at the edge.
+
+    The traps: `<` in place of `<=`, and storing rejected requests, which locks an impatient client out for ever.
+
+    Ask first: must the limit be exact, and is there one server process or several? Then name the limits. The memory grows with `limit` and with users who never come back. Threads need a lock around "read, decide, write". Several processes need shared state, such as Redis with one atomic script.
+
+- id: log-report-per-route
+  topic: problem-solving/python-live-coding-exercises
+  problem: "Exercise 7: Log parser"
+  title: "Log report per route"
+  part: "Classes and tools to build"
+  level: hard
+  minutes: 20
+  ask: |
+    A log file may be larger than memory. A good line looks like `2026-12-01T10:00:00Z GET /orders/17 200 35ms`: a time, a method in capital letters, a path that starts with `/`, a status of three digits, and a whole number with `ms`. One space stands between them. Any other line is broken, an empty one too.
+
+    Return `(report, broken)`: a dict, and the number of broken lines. The dict has a key like `"GET /orders/{id}"` for each route, with `(requests, error_share, p95)`:
+
+    - In a path, drop everything from `?` on, and write `{id}` for each part that has only digits.
+    - `error_share` is the share of statuses from 500 up, not rounded.
+    - `p95` is a real duration: sort the n durations and take number `ceil(0.95 * n)`, counting from 1.
+
+    `lines` can be read only once. A line may end with `\n`.
+  start: |
+    from collections.abc import Iterable
+
+
+    def summarise(
+        lines: Iterable[str],
+    ) -> tuple[dict[str, tuple[int, float, int]], int]:
+        ...
+  solution: |
+    import math
+    import re
+    from collections import defaultdict
+    from collections.abc import Iterable
+
+    LINE = re.compile(
+        r"\S+ (?P<method>[A-Z]+) (?P<path>/\S*) "
+        r"(?P<status>\d{3}) (?P<ms>\d+)ms"
+    )
+
+
+    def parse(line: str) -> tuple[str, int, int] | None:
+        match = LINE.fullmatch(line.removesuffix("\n"))
+        if match is None:
+            return None
+        path = match["path"].partition("?")[0]
+        route = re.sub(r"/\d+(?=/|$)", "/{id}", path)
+        return (f"{match['method']} {route}",
+                int(match["status"]), int(match["ms"]))
+
+
+    def p95(durations: list[int]) -> int:
+        return sorted(durations)[math.ceil(0.95 * len(durations)) - 1]
+
+
+    def summarise(
+        lines: Iterable[str],
+    ) -> tuple[dict[str, tuple[int, float, int]], int]:
+        durations: dict[str, list[int]] = defaultdict(list)
+        errors: dict[str, int] = defaultdict(int)
+        broken = 0
+        for line in lines:
+            record = parse(line)
+            if record is None:
+                broken += 1
+                continue
+            route, status, ms = record
+            durations[route].append(ms)
+            errors[route] += status >= 500
+        report = {route: (len(all_ms), errors[route] / len(all_ms), p95(all_ms))
+                  for route, all_ms in durations.items()}
+        return report, broken
+  examples: 2
+  tests:
+    - name: "Two orders are one route, a list of items is another"
+      before: |
+        log = [
+            "2026-12-01T10:00:00Z GET /orders/17 200 35ms",
+            "2026-12-01T10:00:01Z GET /orders/18?full=1 503 900ms",
+            "2026-12-01T10:00:01Z GET /orders/18/items 200 20ms",
+            "2026-12-01T10:00:02Z POST /orders 201 80ms",
+        ]
+      call: "summarise(log)"
+      gives: |
+        ({'GET /orders/{id}': (2, 0.5, 900),
+          'GET /orders/{id}/items': (1, 0.0, 20),
+          'POST /orders': (1, 0.0, 80)}, 0)
+    - name: "Broken lines are counted"
+      before: |
+        log = [
+            "2026-12-01T10:00:00Z GET /orders/17 200 35ms",
+            "Traceback (most recent call last):",
+            "2026-12-01T10:00:03Z GET /orders/19 200",
+            "2026-12-01T10:00:04Z GET /orders/19 200 35",
+            "",
+        ]
+      call: "summarise(log)"
+      gives: "({'GET /orders/{id}': (1, 0.0, 35)}, 4)"
+    - name: "More broken lines with five parts or a good piece in them"
+      before: |
+        log = [
+            "2026-12-01T10:00:00Z GET orders 200 35ms",
+            "2026-12-01T10:00:00Z GET /orders 2000 35ms",
+            "2026-12-01T10:00:00Z GET /orders abc 35ms",
+            "2026-12-01T10:00:00Z GET /orders 200 fastms",
+            "2026-12-01T10:00:00Z GET /orders 200 35ms 2026-12-01T",
+        ]
+      call: "summarise(log)"
+      gives: "({}, 5)"
+    - name: "Two spaces in a row, or a method in small letters, is broken"
+      before: |
+        log = [
+            "2026-12-01T10:00:00Z GET  /orders 200 35ms",
+            "2026-12-01T10:00:00Z get /orders 200 35ms",
+        ]
+      call: "summarise(log)"
+      gives: "({}, 2)"
+    - name: "Only parts that are all digits become {id}"
+      before: |
+        log = [
+            "2026-12-01T10:00:00Z GET /v2/shops/7/12/2026-list 200 5ms",
+            "2026-12-01T10:00:00Z GET /7/42?page=3 200 6ms",
+        ]
+      call: "sorted(summarise(log)[0])"
+      gives: "['GET /v2/shops/{id}/{id}/2026-list', 'GET /{id}/{id}']"
+    - name: "A 404 is no server error, 500 and 503 are"
+      before: |
+        log = [f"2026-12-01T10:00:00Z GET /menu {status} 10ms"
+               for status in (200, 404, 499, 500, 503)]
+      call: "summarise(log)"
+      gives: "({'GET /menu': (5, 0.4, 10)}, 0)"
+    - name: "20 durations: the p95 is number 19, sorted as numbers"
+      before: |
+        log = [f"2026-12-01T10:00:00Z GET /menu 200 {ms}ms"
+               for ms in (100, 9, *range(10, 27), 90)]
+      call: "summarise(log)"
+      gives: "({'GET /menu': (20, 0.0, 90)}, 0)"
+    - name: "A stream of lines that can be read only once"
+      before: |
+        text = "2026-12-01T10:00:00Z GET /menu 200 {}ms\n"
+        log = (text.format(ms) for ms in (30, 10, 20))
+      call: "summarise(log)"
+      gives: "({'GET /menu': (3, 0.0, 30)}, 0)"
+    - name: "An empty log"
+      call: "summarise([])"
+      gives: "({}, 0)"
+  hints:
+    - "Write a small function first: one line in, a record out, or `None` if the line is broken. Then the loop stays short."
+    - "A regular expression can check the whole line, but only if it has to match all of it. Which method of a pattern does that?"
+    - "Two numbers can stand next to each other in a path. Does your replacement use up the `/` that the next one needs? Splitting at `/` works too."
+  why: |
+    Keep parsing apart from counting: you can test each alone, and a new log format changes one function. A loop over `lines` reads one line at a time, so a file object works.
+
+    The traps: `match` or `search`, which accept a line with rubbish behind it, and hiding broken lines. If 40% are broken, the format has changed and the report is wrong.
+
+    Ask first: what does p95 mean here, and which lines may be skipped? Then name the memory that's left, one number for each request. Counting durations in fixed buckets keeps it flat. Bucket counts from many files can be added, percentiles can't.
+
+- id: start-order-of-services
+  topic: problem-solving/python-live-coding-exercises
+  problem: "Exercise 8: Dependency resolver"
+  title: "Start order of services"
+  part: "Classes and tools to build"
+  level: hard
+  minutes: 20
+  ask: |
+    `needs` maps each service to the set of services it needs. Return the start order as groups. Each service stands in the earliest group possible: right after everything it needs has started. Names in a group are sorted from a to z. Don't change `needs`.
+
+    Raise a `DependencyError` with a message of your own and `names`:
+
+    - Something needed isn't a key of `needs`: `names` has all these unknown services, sorted. Check this first.
+    - A cycle: `names` has the services of one cycle, each once, and each needs the next. The last needs the first. It may begin with any of them. Services that only wait for the cycle don't belong in it.
+
+    Write it without `graphlib`.
+  start: |
+    class DependencyError(Exception):
+        def __init__(self, message: str, names: list[str]) -> None:
+            super().__init__(message)
+            self.names = names
+
+
+    def start_groups(needs: dict[str, set[str]]) -> list[list[str]]:
+        ...
+  solution: |
+    class DependencyError(Exception):
+        def __init__(self, message: str, names: list[str]) -> None:
+            super().__init__(message)
+            self.names = names
+
+
+    def start_groups(needs: dict[str, set[str]]) -> list[list[str]]:
+        unknown = sorted(set().union(*needs.values()) - needs.keys())
+        if unknown:
+            raise DependencyError(f"unknown: {', '.join(unknown)}", unknown)
+
+        waiting = {name: set(deps) for name, deps in needs.items()}
+        groups: list[list[str]] = []
+        while waiting:
+            ready = sorted(name for name, deps in waiting.items()
+                           if not deps)
+            if not ready:
+                cycle = find_cycle(waiting)
+                text = " -> ".join(cycle + cycle[:1])
+                raise DependencyError(f"cycle: {text}", cycle)
+            groups.append(ready)
+            for name in ready:
+                del waiting[name]
+            for deps in waiting.values():
+                deps.difference_update(ready)
+        return groups
+
+
+    def find_cycle(waiting: dict[str, set[str]]) -> list[str]:
+        """Everybody waits here, so following the needs must come back."""
+        path = [min(waiting)]
+        while (following := min(waiting[path[-1]])) not in path:
+            path.append(following)
+        return path[path.index(following):]
+  examples: 3
+  tests:
+    - name: "Six services in four groups"
+      before: |
+        needs = {
+            "config": set(), "db": {"config"}, "cache": {"config"},
+            "api": {"db", "cache"}, "worker": {"db"}, "web": {"api"},
+        }
+      call: "start_groups(needs)"
+      gives: "[['config'], ['cache', 'db'], ['api', 'worker'], ['web']]"
+    - name: "An unknown service"
+      before: |
+        needs = {"db": {"vault", "config"}, "config": set(),
+                 "api": {"db", "auth"}}
+        try:
+            names = start_groups(needs)
+        except DependencyError as error:
+            names = error.names
+      call: "names"
+      gives: "['auth', 'vault']"
+    - name: "A cycle, and a service that only waits for it"
+      before: |
+        needs = {"admin": {"api"}, "api": {"db", "config"}, "db": {"web"},
+                 "web": {"api"}, "config": set()}
+        try:
+            names = start_groups(needs)
+        except DependencyError as error:
+            names = error.names
+        chain = all(b in needs[a]
+                    for a, b in zip(names, names[1:] + names[:1]))
+      call: "[sorted(names), chain]"
+      gives: "[['api', 'db', 'web'], True]"
+    - name: "A long and a short way to the same service"
+      before: |
+        needs = {"web": {"config", "api"}, "api": {"db"},
+                 "db": {"config"}, "config": set(), "mail": set()}
+      call: "start_groups(needs)"
+      gives: "[['config', 'mail'], ['db'], ['api'], ['web']]"
+    - name: "A service that needs itself"
+      before: |
+        try:
+            names = start_groups({"api": {"api"}, "db": set()})
+        except DependencyError as error:
+            names = error.names
+      call: "names"
+      gives: "['api']"
+    - name: "An unknown service and a cycle: the unknown one comes first"
+      before: |
+        needs = {"api": {"db"}, "db": {"api"}, "mail": {"smtp"}}
+        try:
+            names = start_groups(needs)
+        except DependencyError as error:
+            names = error.names
+      call: "names"
+      gives: "['smtp']"
+    - name: "The cycle isn't at the first name, and one service needs more"
+      before: |
+        needs = {"a": {"b"}, "b": {"c", "z"}, "c": {"d"}, "d": {"b"},
+                 "z": set()}
+        try:
+            names = start_groups(needs)
+        except DependencyError as error:
+            names = error.names
+        chain = all(b in needs[a]
+                    for a, b in zip(names, names[1:] + names[:1]))
+      call: "[sorted(names), chain]"
+      gives: "[['b', 'c', 'd'], True]"
+    - name: "The input stays as it was"
+      before: |
+        needs = {"config": set(), "db": {"config"}, "api": {"db"}}
+        start_groups(needs)
+      call: "needs"
+      gives: "{'config': set(), 'db': {'config'}, 'api': {'db'}}"
+    - name: "No services"
+      call: "start_groups({})"
+      gives: "[]"
+  hints:
+    - "Which services can start first? Take them out, and ask the same question again."
+    - "If nobody can start, there's a cycle. Everyone left waits for somebody left. What happens if you begin anywhere and follow the needs?"
+    - "The walk may begin outside the cycle. Which part of your path is the cycle, once you meet a name for the second time?"
+  why: |
+    This is topological sorting, one level at a time. If nobody is ready, each remaining service waits for another remaining one, so a walk along the needs must meet a name twice. That part of the path is the cycle.
+
+    The error is half of the task. "Cycle found" is no help with 200 services, the path is. In a real project the message would also say who needs the unknown one.
+
+    Ask first: is a group really started together, or may a service start as soon as its own needs are up? Then `graphlib.TopologicalSorter` with `get_ready()` and `done()` fits better. A long chain costs O(n²) here. With a counter per service it's O(services + needs).
+
+- id: lru-cache
+  topic: problem-solving/python-live-coding-exercises
+  problem: "Exercise 1: LRU cache without OrderedDict"
+  title: "LRU cache without OrderedDict"
+  part: "Classes and tools to build"
+  level: hard
+  minutes: 25
+  ask: |
+    Build a cache with a maximum size. When it's full and a new key comes in, remove the key that nobody has used for the longest time.
+
+    - `put(key, value)` stores or replaces a value. Both count as use. Replacing never removes another key.
+    - `get(key, default=None)` returns the value and counts as use. For a key that isn't there it returns `default`. A stored `0` or `None` is a real value.
+    - A `capacity` under 1 raises `ValueError`.
+
+    `get` and `put` must be O(1): one test uses 50,000 keys. Don't use `OrderedDict` or `lru_cache`. `Node` is there to help. You may change it.
+  start: |
+    class Node:
+        def __init__(self, key=None, value=None) -> None:
+            self.key, self.value = key, value
+            self.prev = self.next = self
+
+
+    class LRUCache:
+        def __init__(self, capacity: int) -> None:
+            ...
+
+        def get(self, key, default=None):
+            ...
+
+        def put(self, key, value) -> None:
+            ...
+  solution: |
+    class Node:
+        def __init__(self, key=None, value=None) -> None:
+            self.key, self.value = key, value
+            self.prev = self.next = self
+
+
+    class LRUCache:
+        def __init__(self, capacity: int) -> None:
+            if capacity < 1:
+                raise ValueError("capacity must be at least 1")
+            self._capacity = capacity
+            self._nodes: dict = {}
+            # A ring: ends.next is the newest node, ends.prev the oldest.
+            self._ends = Node()
+
+        def get(self, key, default=None):
+            node = self._nodes.get(key)
+            if node is None:
+                return default
+            self._unlink(node)
+            self._push_front(node)
+            return node.value
+
+        def put(self, key, value) -> None:
+            node = self._nodes.get(key)
+            if node is not None:
+                node.value = value
+                self._unlink(node)
+            else:
+                if len(self._nodes) >= self._capacity:
+                    oldest = self._ends.prev
+                    self._unlink(oldest)
+                    del self._nodes[oldest.key]
+                node = self._nodes[key] = Node(key, value)
+            self._push_front(node)
+
+        def _unlink(self, node: Node) -> None:
+            node.prev.next, node.next.prev = node.next, node.prev
+
+        def _push_front(self, node: Node) -> None:
+            first = self._ends.next
+            node.prev, node.next = self._ends, first
+            self._ends.next = first.prev = node
+  examples: 2
+  tests:
+    - name: "The key that was read stays, the other one goes"
+      before: |
+        cache = LRUCache(2)
+        cache.put("a", 1)
+        cache.put("b", 2)
+        cache.get("a")
+        cache.put("c", 3)
+      call: "[cache.get('a'), cache.get('b'), cache.get('c')]"
+      gives: "[1, None, 3]"
+    - name: "Replacing a value counts as use and removes nothing"
+      before: |
+        cache = LRUCache(2)
+        cache.put("a", 1)
+        cache.put("b", 2)
+        cache.put("b", 20)
+        kept = cache.get("b"), cache.get("a")
+        cache.put("b", 21)
+        cache.put("c", 3)
+      call: "[kept, cache.get('a'), cache.get('b'), cache.get('c')]"
+      gives: "[(20, 1), None, 21, 3]"
+    - name: "A replaced key is the newest one"
+      before: |
+        cache = LRUCache(2)
+        cache.put("a", 1)
+        cache.put("b", 2)
+        cache.put("a", 10)
+        cache.put("c", 3)
+      call: "[cache.get('a'), cache.get('b'), cache.get('c')]"
+      gives: "[10, None, 3]"
+    - name: "Stored 0 and None are values, a missing key gives the default"
+      before: |
+        cache = LRUCache(3)
+        cache.put("zero", 0)
+        cache.put("none", None)
+      call: "[cache.get(key, 'no') for key in ('zero', 'none', 'x')]"
+      gives: "[0, None, 'no']"
+    - name: "Reading a stored 0 or None counts as use too"
+      before: |
+        seen = []
+        for value in (0, None):
+            cache = LRUCache(2)
+            cache.put("a", value)
+            cache.put("b", 2)
+            cache.get("a")
+            cache.put("c", 3)
+            seen.append(cache.get("a", "gone"))
+      call: "seen"
+      gives: "[0, None]"
+    - name: "Asking for a missing key doesn't store it"
+      before: |
+        cache = LRUCache(1)
+        cache.put("a", 1)
+        cache.get("b", 5)
+      call: "[cache.get('a'), cache.get('b')]"
+      gives: "[1, None]"
+    - name: "Room for one key only"
+      before: |
+        cache = LRUCache(1)
+        for n in range(4):
+            cache.put(n, n * 10)
+      call: "[cache.get(n) for n in range(4)]"
+      gives: "[None, None, None, 30]"
+    - name: "A capacity of 0"
+      call: "LRUCache(0)"
+      raises: ValueError
+    - name: "50,000 keys, all of them read, half of them pushed out"
+      before: |
+        size = 50_000
+        cache = LRUCache(size)
+        for n in range(size):
+            cache.put(n, n)
+        for n in reversed(range(size)):
+            cache.get(n)
+        for n in range(size, size + size // 2):
+            cache.put(n, n)
+      call: "[cache.get(size // 2 - 1), cache.get(size // 2), cache.get(size)]"
+      gives: "[24_999, None, 50_000]"
+  hints:
+    - "A dict finds an entry at once. Which structure can move an item from the middle to the front at once, if you already hold that item?"
+    - "Let the dict point from a key to a node of a doubly linked list. One empty node that marks both ends saves you all the special cases."
+    - "Write two small helpers, one that takes a node out and one that puts it at the front. When you push out the oldest node, how do you know which dict entry to delete?"
+  why: |
+    The dict finds a node, the linked list moves it. The node keeps its own key, because without it you can't delete the dict entry when you push the oldest one out.
+
+    The traps: forgetting that `get` is a use, and `if value:` for "is it there?", which loses a stored `0`.
+
+    Ask first: does replacing a value count as use, and do several threads share the cache? If they do, both methods need a lock, since `get` changes the list too. In a real project you'd take `OrderedDict` with `move_to_end`. A plain dict works too, since it keeps the order in which keys came in: take the key out and put it back. Say so, but be ready to write the list.
+
+- id: store-with-transactions
+  topic: problem-solving/python-live-coding-exercises
+  problem: "Exercise 6: Key-value store with TTL and transactions"
+  title: "Key-value store: add transactions"
+  part: "Classes and tools to build"
+  level: hard
+  minutes: 25
+  ask: |
+    Part 1 is done: a store where a key can have a time to live (`ttl`, in seconds). Now part 2: add transactions.
+
+    - `begin()` opens a transaction. `rollback()` undoes every `set` and `delete` since then. `commit()` keeps them.
+    - Transactions can be nested. `commit` and `rollback` close the innermost one. An outer rollback also undoes what an inner one has committed.
+    - `get` always sees the newest state, with changes that aren't committed yet.
+    - A `ttl` counts from the `set`. When a value expires, the key is gone: the older value under it doesn't come back, unless a rollback undoes the `set`.
+    - `commit` or `rollback` without a transaction raises `RuntimeError`.
+
+    `begin` must not copy the store: one test opens many transactions on a large one. You may change part 1.
+  start: |
+    import time
+    from collections.abc import Callable
+    from typing import Any
+
+
+    class Store:
+        def __init__(self, clock: Callable[[], float] = time.monotonic):
+            self._clock = clock
+            self._data: dict[str, tuple[Any, float | None]] = {}
+
+        def set(self, key: str, value: Any, ttl: float | None = None):
+            ends = None if ttl is None else self._clock() + ttl
+            self._data[key] = (value, ends)
+
+        def get(self, key: str) -> Any:
+            """The value, or None if the key isn't there or has expired."""
+            value, ends = self._data.get(key, (None, None))
+            expired = ends is not None and ends <= self._clock()
+            return None if expired else value
+
+        def delete(self, key: str) -> None:
+            """A key that isn't there is no error."""
+            self._data.pop(key, None)
+
+        def begin(self) -> None:
+            ...
+
+        def commit(self) -> None:
+            ...
+
+        def rollback(self) -> None:
+            ...
+  solution: |
+    import time
+    from collections.abc import Callable
+    from typing import Any
+
+    DELETED = (None, None)
+
+
+    class Store:
+        def __init__(self, clock: Callable[[], float] = time.monotonic):
+            self._clock = clock
+            # The real data, then one dict of changes per transaction.
+            self._layers: list[dict[str, tuple[Any, float | None]]] = [{}]
+
+        def set(self, key: str, value: Any, ttl: float | None = None):
+            ends = None if ttl is None else self._clock() + ttl
+            self._layers[-1][key] = (value, ends)
+
+        def get(self, key: str) -> Any:
+            for layer in reversed(self._layers):
+                if key in layer:
+                    value, ends = layer[key]
+                    expired = ends is not None and ends <= self._clock()
+                    return None if expired else value
+            return None
+
+        def delete(self, key: str) -> None:
+            if len(self._layers) == 1:
+                self._layers[0].pop(key, None)
+            else:
+                self._layers[-1][key] = DELETED
+
+        def begin(self) -> None:
+            self._layers.append({})
+
+        def commit(self) -> None:
+            changes = self._close()
+            for key, entry in changes.items():
+                if entry is DELETED:
+                    self.delete(key)
+                else:
+                    self._layers[-1][key] = entry
+
+        def rollback(self) -> None:
+            self._close()
+
+        def _close(self) -> dict:
+            if len(self._layers) == 1:
+                raise RuntimeError("no transaction is open")
+            return self._layers.pop()
+  examples: 2
+  tests:
+    - name: "A rollback brings the old value back, a commit doesn't"
+      before: |
+        db, seen = Store(), []
+        db.set("price", 10)
+        db.begin()
+        db.set("price", 12)
+        seen.append(db.get("price"))
+        db.rollback()
+        seen.append(db.get("price"))
+        db.begin()
+        db.set("price", 15)
+        db.commit()
+        seen.append(db.get("price"))
+      call: "seen"
+      gives: "[12, 10, 15]"
+    - name: "A delete inside a transaction, undone and then kept"
+      before: |
+        db, seen = Store(), []
+        db.set("price", 10)
+        db.begin()
+        db.delete("price")
+        seen.append(db.get("price"))
+        db.rollback()
+        seen.append(db.get("price"))
+        db.begin()
+        db.delete("price")
+        db.delete("nothing")
+        db.commit()
+        seen.append(db.get("price"))
+      call: "seen"
+      gives: "[None, 10, None]"
+    - name: "Two levels: only the inner one is rolled back"
+      before: |
+        db, seen = Store(), []
+        db.set("price", 10)
+        db.begin()
+        db.delete("price")
+        db.set("name", "tea")
+        db.begin()
+        db.set("price", 12)
+        seen.append(db.get("price"))
+        db.rollback()
+        seen.append((db.get("price"), db.get("name")))
+        db.commit()
+        seen.append((db.get("price"), db.get("name")))
+      call: "seen"
+      gives: "[12, (None, 'tea'), (None, 'tea')]"
+    - name: "An outer rollback undoes an inner commit"
+      before: |
+        db, seen = Store(), []
+        db.set("price", 10)
+        db.begin()
+        db.set("price", 11)
+        db.begin()
+        db.set("price", 12)
+        db.set("name", "tea")
+        db.commit()
+        seen.append(db.get("price"))
+        db.rollback()
+        seen += [db.get("price"), db.get("name")]
+      call: "seen"
+      gives: "[12, 10, None]"
+    - name: "A delete goes through two commits"
+      before: |
+        db, seen = Store(), []
+        db.set("price", 10)
+        db.begin()
+        db.begin()
+        db.delete("price")
+        db.commit()
+        seen.append(db.get("price"))
+        db.commit()
+        seen.append(db.get("price"))
+      call: "seen"
+      gives: "[None, None]"
+    - name: "The new value expires, the old one doesn't come back"
+      before: |
+        now = 0
+        db, seen = Store(clock=lambda: now), []
+        db.set("code", "old")
+        db.begin()
+        db.set("code", "new", ttl=30)
+        seen.append(db.get("code"))
+        now = 30
+        seen.append(db.get("code"))
+        db.rollback()
+        seen.append(db.get("code"))
+      call: "seen"
+      gives: "['new', None, 'old']"
+    - name: "The ttl counts from the set, not from the commit"
+      before: |
+        now = 0
+        db, seen = Store(clock=lambda: now), []
+        db.begin()
+        db.set("code", "1234", ttl=30)
+        now = 20
+        db.commit()
+        seen.append(db.get("code"))
+        now = 30
+        seen.append(db.get("code"))
+      call: "seen"
+      gives: "['1234', None]"
+    - name: "A commit and a rollback with no transaction open"
+      before: |
+        db, seen = Store(), []
+        db.begin()
+        db.commit()
+        for close in (db.commit, db.rollback):
+            try:
+                close()
+            except RuntimeError:
+                seen.append("RuntimeError")
+      call: "seen"
+      gives: "['RuntimeError', 'RuntimeError']"
+    - name: "50,000 transactions on a store of 200,000 keys"
+      before: |
+        db = Store()
+        for n in range(200_000):
+            db.set(n, n)
+        for n in range(50_000):
+            db.begin()
+            db.set(n, -1)
+            db.rollback()
+      call: "[db.get(0), db.get(49_999)]"
+      gives: "[0, 49_999]"
+  hints:
+    - "What if a transaction holds only its changes, in a new empty dict on top of the data? Where does `get` have to look, and in which order?"
+    - "A delete inside a transaction has to hide the value below it. What could you write into the top dict to say \"this key is gone\"?"
+    - "When an inner transaction commits, its deletes move down one level. Which level is the first where you can really forget the key?"
+  why: |
+    Each transaction is a dict of changes. Writes go to the top, reads go down and stop at the first dict that knows the key. Commit moves the changes one step down, rollback throws them away. An undo list with the old values works too.
+
+    The trap is the delete. Without a marker (a tombstone), it does nothing for older keys, and most first versions fail there.
+
+    Ask first: can transactions be nested, and does one user work at a time? With two, each needs their own changes, and you have to talk about isolation and conflicts. Say aloud that expired keys still use memory here. A heap ordered by the end time could remove them.
+
+- id: rack-of-blood-tubes
+  topic: concurrency/asyncio-queues-locks-and-contextvars
+  title: "A rack of blood tubes"
+  part: "Async"
+  level: medium
+  minutes: 12
+  ask: |
+    In a lab, blood tubes arrive on an `asyncio.Queue`. A machine tests a whole rack at once, so it pays to wait a little for more tubes. But the first tube in the rack mustn't wait for long.
+
+    Write `await next_rack(queue, size, wait)`. It returns a list of tubes, in the order they came:
+
+    - Wait for the first tube, as long as it takes.
+    - From then on, collect more until the rack holds `size` tubes or `wait` seconds have passed since the first one. That's one time limit for the whole rack, not one for each tube.
+    - If the queue is shut down (`queue.shutdown()`), return what you have at once. If there is nothing, return `[]`.
+
+    No tube may get lost: one that comes too late belongs to the next rack. `size` is at least 1. An event loop is already running: don't call `asyncio.run`.
+  start: |
+    import asyncio
+
+
+    async def next_rack(
+        queue: asyncio.Queue[str], size: int, wait: float
+    ) -> list[str]:
+        """Up to size tubes, at most wait seconds after the first."""
+        return [await queue.get()]
+  solution: |
+    import asyncio
+
+
+    async def next_rack(
+        queue: asyncio.Queue[str], size: int, wait: float
+    ) -> list[str]:
+        """Up to size tubes, at most wait seconds after the first."""
+        rack: list[str] = []
+        try:
+            rack.append(await queue.get())    # no limit here
+            async with asyncio.timeout(wait):
+                while len(rack) < size:
+                    rack.append(await queue.get())
+        except (TimeoutError, asyncio.QueueShutDown):
+            pass    # both mean: send what we have
+        return rack
+  examples: 2
+  tests:
+    - name: "Enough tubes are there, so nobody waits"
+      before: |
+        import asyncio
+        queue = asyncio.Queue()
+        for tube in "ABCDE":
+            queue.put_nowait(tube)
+        async with asyncio.timeout(0.3):
+            first = await next_rack(queue, 3, 5)
+      call: "(first, queue.qsize())"
+      gives: "(['A', 'B', 'C'], 2)"
+    - name: "Time is up before the rack is full"
+      before: |
+        import asyncio
+        queue = asyncio.Queue()
+        queue.put_nowait("A")
+        queue.put_nowait("B")
+      call: "await next_rack(queue, 3, 0.05)"
+      gives: "['A', 'B']"
+    - name: "One limit for the rack, and no tube gets lost"
+      before: |
+        import asyncio
+        queue = asyncio.Queue()
+        async def bring():
+            for tube in "ABC":
+                queue.put_nowait(tube)
+                await asyncio.sleep(0.1)
+        nurse = asyncio.create_task(bring())
+        first = await next_rack(queue, 10, 0.15)
+        await nurse
+        left = [queue.get_nowait() for _ in range(queue.qsize())]
+      call: "(first, left)"
+      gives: "(['A', 'B'], ['C'])"
+    - name: "The first tube takes longer than the limit"
+      before: |
+        import asyncio
+        queue = asyncio.Queue()
+        asyncio.get_running_loop().call_later(
+            0.15, queue.put_nowait, "A")
+      call: "await next_rack(queue, 3, 0.05)"
+      gives: "['A']"
+    - name: "The lab closes while the rack is half full"
+      before: |
+        import asyncio
+        queue = asyncio.Queue()
+        queue.put_nowait("A")
+        asyncio.get_running_loop().call_later(0.05, queue.shutdown)
+        async with asyncio.timeout(0.3):
+            rack = await next_rack(queue, 3, 5)
+      call: "rack"
+      gives: "['A']"
+    - name: "Closed, first with a tube left and then with none"
+      before: |
+        import asyncio
+        queue = asyncio.Queue()
+        queue.put_nowait("A")
+        queue.shutdown()
+      call: "[await next_rack(queue, 2, 5), await next_rack(queue, 2, 5)]"
+      gives: "[['A'], []]"
+  hints:
+    - "There are two different waits here: one without a limit, and one with a limit. Which code belongs to which?"
+    - "`asyncio.timeout` can stand around a whole loop, not only around one `await`."
+    - "What do a time limit and `asyncio.QueueShutDown` have in common for the rack that you've collected so far?"
+  why: |
+    Batching trades a little waiting time for much less work: one insert with 100 rows in place of 100 inserts. It always needs both limits, a size and a time, or a quiet hour leaves the last items lying there.
+
+    The usual mistake is a new `wait_for(queue.get(), wait)` for each item. If a tube comes just before each limit, the first one can wait up to `size - 1` times as long as promised.
+
+    Cancelling a waiting `queue.get()` is safe: the item stays in the queue. That isn't true for every awaitable, so say that you know it. Ask what happens if the machine fails with a full rack in hand. The items have left the queue, so you need a retry, or a broker that waits for your "done".
+
+- id: retry-for-sync-and-async
+  topic: problem-solving/python-live-coding-exercises
+  problem: "Exercise 3: One retry decorator for sync and async"
+  title: "One retry decorator for sync and async"
+  part: "Async"
+  level: hard
+  minutes: 20
+  ask: |
+    Write `@retry(ConnectionError, attempts=3)` for normal functions and for `async def` functions.
+
+    - `attempts` counts all calls, the first one too. Every call of the decorated function starts again with all its attempts.
+    - Retry only the errors that are named, and their subclasses. Any other error goes to the caller at once.
+    - The wait after the first failure is `base` seconds, then twice as long each time, but never over `cap`.
+    - After the last failure don't wait. Raise that last error unchanged.
+    - Wait with `sleep(seconds)` for a normal function and with `await async_sleep(seconds)` for an async one. The tests pass their own.
+    - The decorated function keeps its name.
+  start: |
+    import asyncio
+    import time
+
+
+    def retry(*errors: type[Exception], attempts: int = 3,
+              base: float = 0.1, cap: float = 5.0,
+              sleep=time.sleep, async_sleep=asyncio.sleep):
+        def decorator(func):
+            return func
+        return decorator
+  solution: |
+    import asyncio
+    import functools
+    import inspect
+    import time
+
+
+    def retry(*errors: type[Exception], attempts: int = 3,
+              base: float = 0.1, cap: float = 5.0,
+              sleep=time.sleep, async_sleep=asyncio.sleep):
+        waits = [min(cap, base * 2**n) for n in range(attempts - 1)]
+
+        def decorator(func):
+            @functools.wraps(func)
+            async def async_wrapper(*args, **kwargs):
+                for wait in waits:
+                    try:
+                        return await func(*args, **kwargs)
+                    except errors:
+                        await async_sleep(wait)
+                return await func(*args, **kwargs)
+
+            @functools.wraps(func)
+            def sync_wrapper(*args, **kwargs):
+                for wait in waits:
+                    try:
+                        return func(*args, **kwargs)
+                    except errors:
+                        sleep(wait)
+                return func(*args, **kwargs)  # the last try may raise
+
+            if inspect.iscoroutinefunction(func):
+                return async_wrapper
+            return sync_wrapper
+        return decorator
+  examples: 2
+  tests:
+    - name: "A normal function works at the third attempt"
+      before: |
+        calls, slept = [], []
+
+        @retry(ConnectionError, attempts=3, base=1, sleep=slept.append)
+        def load(user):
+            calls.append(user)
+            if len(calls) < 3:
+                raise ConnectionError("closed")
+            return "ok"
+      call: "[load(7), calls, slept]"
+      gives: "['ok', [7, 7, 7], [1, 2]]"
+    - name: "An async function works at the third attempt"
+      before: |
+        calls, slept = [], []
+
+        async def nap(seconds):
+            slept.append(seconds)
+
+        @retry(ConnectionError, attempts=3, base=1, async_sleep=nap)
+        async def load(user):
+            calls.append(user)
+            if len(calls) < 3:
+                raise ConnectionError("closed")
+            return "ok"
+      call: "[await load(7), calls, slept]"
+      gives: "['ok', [7, 7, 7], [1, 2]]"
+    - name: "The last error comes out, with no wait after it"
+      before: |
+        calls, slept = [], []
+
+        @retry(OSError, attempts=3, base=1, sleep=slept.append)
+        def load():
+            calls.append(1)
+            raise ConnectionError(f"failure {len(calls)}")
+
+        try:
+            load()
+        except ConnectionError as error:
+            message = str(error)
+      call: "[message, slept]"
+      gives: "['failure 3', [1, 2]]"
+    - name: "The last error of an async function comes out unchanged"
+      before: |
+        calls, slept = [], []
+
+        async def nap(seconds):
+            slept.append(seconds)
+
+        @retry(OSError, attempts=2, base=1, async_sleep=nap)
+        async def load():
+            calls.append(1)
+            raise ConnectionError(f"failure {len(calls)}")
+
+        try:
+            await load()
+        except ConnectionError as error:
+            message = str(error)
+      call: "[message, slept]"
+      gives: "['failure 2', [1]]"
+    - name: "An error that isn't named is not retried"
+      before: |
+        calls = []
+
+        @retry(ConnectionError, TimeoutError, sleep=calls.append)
+        def load():
+            calls.append("call")
+            raise KeyError("a bug")
+
+        try:
+            load()
+        except KeyError:
+            calls.append("KeyError")
+      call: "calls"
+      gives: "['call', 'KeyError']"
+    - name: "The wait stops growing at the cap"
+      before: |
+        slept = []
+
+        @retry(ConnectionError, TimeoutError, attempts=6, base=1, cap=5,
+               sleep=slept.append)
+        def load():
+            if len(slept) < 5:
+                raise TimeoutError
+            return "ok"
+      call: "[load(), slept]"
+      gives: "['ok', [1, 2, 4, 5, 5]]"
+    - name: "Every call has all its attempts again"
+      before: |
+        calls, slept = [], []
+
+        @retry(ConnectionError, attempts=2, base=1, sleep=slept.append)
+        def load():
+            calls.append(1)
+            if len(calls) % 2:
+                raise ConnectionError
+            return len(calls)
+      call: "[load(), load(), load(), slept]"
+      gives: "[2, 4, 6, [1, 1, 1]]"
+    - name: "One attempt means one call"
+      before: |
+        calls = []
+
+        @retry(ConnectionError, attempts=1, sleep=calls.append)
+        def load():
+            calls.append("call")
+            raise ConnectionError
+
+        try:
+            load()
+        except ConnectionError:
+            calls.append("ConnectionError")
+      call: "calls"
+      gives: "['call', 'ConnectionError']"
+    - name: "Keyword arguments and the name of the function survive"
+      before: |
+        @retry(ConnectionError)
+        def price(item, *, size=1):
+            return f"{item} {size}"
+      call: "[price('tea', size=2), price.__name__]"
+      gives: "['tea 2', 'price']"
+  hints:
+    - "Calling an `async def` function only makes a coroutine. When does its error appear, and could a normal `try` around the call see it?"
+    - "Write two wrappers and choose between them once, when the function is decorated. The `inspect` module can tell which kind it is."
+    - "Three attempts have two waits. Loop over the waits, and make the last call after the loop, outside any `try`."
+  why: |
+    The error of an `async def` function appears at the `await`, not at the call. So a sync wrapper around it catches nothing. And `time.sleep` in the async version would stop every other request on the loop.
+
+    With the last call after the loop, its error leaves with its own traceback, and there's no "was this the last one?" check.
+
+    Ask first: which errors are worth another try, and is the call safe to repeat? A payment without an idempotency key isn't. Then say what's missing: in production you'd add jitter, a random part in each wait, so that a thousand clients don't come back at the same moment.
+
+- id: event-emitter
+  topic: problem-solving/python-live-coding-exercises
+  problem: "Exercise 4: Event emitter"
+  title: "Event emitter"
+  part: "Async"
+  level: hard
+  minutes: 20
+  ask: |
+    Write a small event emitter.
+
+    - `on(name, handler)` registers a handler and returns a function that unsubscribes it. That function returns `True` if it removed the handler, `False` if it was already gone. The same handler may be registered twice and then runs twice.
+    - `once(name, handler)` is the same, but the handler runs at most once, even when two emits run at the same time. Once it's unsubscribed, it doesn't run any more, not even in an emit that has already started.
+    - `await emit(name, *args)` calls the handlers that were registered when it started, one after another in that order. If a handler returns an awaitable, `emit` awaits it before the next handler. An `Exception` from a handler doesn't stop the others. `emit` returns a list of these exceptions, empty if all went well.
+  start: |
+    from collections.abc import Callable
+
+
+    class Emitter:
+        def __init__(self) -> None:
+            ...
+
+        def on(self, name: str, handler: Callable) -> Callable[[], bool]:
+            ...
+
+        def once(self, name: str, handler: Callable) -> Callable[[], bool]:
+            ...
+
+        async def emit(self, name: str, *args) -> list[Exception]:
+            ...
+  solution: |
+    import inspect
+    from collections import defaultdict
+    from collections.abc import Callable
+    from itertools import count
+
+
+    class Emitter:
+        def __init__(self) -> None:
+            self._handlers: dict[str, dict[int, Callable]] = (
+                defaultdict(dict))
+            self._ids = count()
+
+        def on(self, name: str, handler: Callable) -> Callable[[], bool]:
+            handlers, token = self._handlers[name], next(self._ids)
+            handlers[token] = handler
+            return lambda: handlers.pop(token, None) is not None
+
+        def once(self, name: str, handler: Callable) -> Callable[[], bool]:
+            def wrapper(*args):
+                if off():  # true only for the first caller
+                    return handler(*args)
+            off = self.on(name, wrapper)
+            return off
+
+        async def emit(self, name: str, *args) -> list[Exception]:
+            errors: list[Exception] = []
+            # A copy, so a handler may unsubscribe while we loop.
+            for handler in list(self._handlers[name].values()):
+                try:
+                    result = handler(*args)
+                    if inspect.isawaitable(result):
+                        await result
+                except Exception as error:
+                    errors.append(error)
+            return errors
+  examples: 2
+  tests:
+    - name: "A sync and an async handler, in order"
+      before: |
+        import asyncio
+        events, seen = Emitter(), []
+
+        async def mail(order):
+            await asyncio.sleep(0.01)
+            seen.append(f"mail {order}")
+
+        events.on("paid", mail)
+        events.on("paid", lambda order: seen.append(f"stats {order}"))
+        errors = await events.emit("paid", 7)
+      call: "[seen, errors]"
+      gives: "[['mail 7', 'stats 7'], []]"
+    - name: "Two handlers fail, the third still runs"
+      before: |
+        events, seen = Emitter(), []
+
+        def stats(order):
+            raise RuntimeError("stats down")
+
+        async def mail(order):
+            raise OSError("mail down")
+
+        events.on("paid", stats)
+        events.on("paid", mail)
+        events.on("paid", seen.append)
+        errors = await events.emit("paid", 7)
+      call: "[seen, [str(error) for error in errors]]"
+      gives: "[[7], ['stats down', 'mail down']]"
+    - name: "Unsubscribe one of two equal handlers"
+      before: |
+        events, seen = Emitter(), []
+        events.on("paid", seen.append)
+        off = events.on("paid", seen.append)
+        await events.emit("paid", 1)
+        answers = [off(), off()]
+        await events.emit("paid", 2)
+      call: "[answers, seen]"
+      gives: "[[True, False], [1, 1, 2]]"
+    - name: "Once means once, also for two emits at the same time"
+      before: |
+        import asyncio
+        events, seen = Emitter(), []
+
+        async def slow(order):
+            await asyncio.sleep(0.01)
+
+        events.on("paid", slow)
+        events.once("paid", lambda order: seen.append("badge"))
+        await asyncio.gather(events.emit("paid", 1),
+                             events.emit("paid", 2))
+        await events.emit("paid", 3)
+      call: "seen"
+      gives: "['badge']"
+    - name: "Once with an async handler, and once taken back before the event"
+      before: |
+        events, seen = Emitter(), []
+
+        async def badge(order):
+            seen.append(f"badge {order}")
+
+        events.once("paid", badge)
+        off = events.once("paid", seen.append)
+        answers = [off(), off()]
+        await events.emit("paid", 1)
+        await events.emit("paid", 2)
+      call: "[answers, seen]"
+      gives: "[[True, False], ['badge 1']]"
+    - name: "A handler unsubscribes itself during the event"
+      before: |
+        events, seen = Emitter(), []
+
+        def first(order):
+            seen.append(f"first {order}")
+            off()
+
+        off = events.on("paid", first)
+        events.on("paid", lambda order: seen.append(f"second {order}"))
+        await events.emit("paid", 1)
+        await events.emit("paid", 2)
+      call: "seen"
+      gives: "['first 1', 'second 1', 'second 2']"
+    - name: "A lambda that returns a coroutine is awaited"
+      before: |
+        events, seen = Emitter(), []
+
+        async def mail(order, copy):
+            seen.append(f"mail {order} {copy}")
+
+        events.on("paid", lambda order: mail(order, "boss"))
+        await events.emit("paid", 1)
+      call: "seen"
+      gives: "['mail 1 boss']"
+    - name: "An event that nobody listens to"
+      before: |
+        events, seen = Emitter(), []
+        events.on("paid", seen.append)
+      call: "[await events.emit('refunded', 1), seen]"
+      gives: "[[], []]"
+  hints:
+    - "The same handler can be there twice, so the handler itself can't be what you search for when you unsubscribe. What else could name one registration?"
+    - "Give each registration its own number and keep them in a dict. What happens to your loop if a handler unsubscribes while it runs?"
+    - "For `once`, wrap the handler. The function that unsubscribes already tells you whether you were the first."
+  why: |
+    `on` returns the function that unsubscribes, so two equal handlers are no problem. `emit` loops over a copy. Without it, a handler that unsubscribes breaks the loop.
+
+    The traps: asking `iscoroutinefunction(handler)`, which misses a lambda that returns a coroutine, so test the result. And removing a `once` handler only after the loop, so two emits both run it.
+
+    Ask first: what should happen when a handler fails? Returning the errors is one answer. Dropping them in silence is the worst. Say the limits too: a handler that is a bound method keeps its object alive, and an event that must survive a crash needs a real queue.
+
+- id: trip-all-or-nothing
+  topic: concurrency/tasks-taskgroups-and-cancellation
+  title: "The whole trip or nothing"
+  part: "Async"
+  level: hard
+  minutes: 20
+  ask: |
+    A travel agency books the parts of a trip with different partners: a boat, a hotel, a guide. Half a trip is worth nothing.
+
+    Write `book_all(names, book, undo)`. `await book(name)` returns a reference or raises. `await undo(reference)` cancels a booking and never fails.
+
+    - Book all parts at the same time. Return the references in the order of `names`.
+    - If a booking raises, cancel the ones that still run and wait until they've stopped. Then undo every booking that succeeded, in any order. When that's done, raise `TripFailed`.
+    - If the caller is cancelled while it waits, for example by `asyncio.timeout`, do the same clean-up, but let the `CancelledError` go on. Don't raise `TripFailed`.
+
+    A booking that you cancel while it runs hasn't happened, so it needs no `undo`. A second cancel during the clean-up isn't part of this task. An event loop is already running: don't call `asyncio.run`.
+  start: |
+    import asyncio
+    from collections.abc import Awaitable, Callable
+
+
+    class TripFailed(Exception):
+        pass
+
+
+    async def book_all(
+        names: list[str],
+        book: Callable[[str], Awaitable[str]],
+        undo: Callable[[str], Awaitable[None]],
+    ) -> list[str]:
+        """Book every part, or none of them."""
+        return await asyncio.gather(*(book(n) for n in names))
+  solution: |
+    import asyncio
+    from collections.abc import Awaitable, Callable
+
+
+    class TripFailed(Exception):
+        pass
+
+
+    async def book_all(
+        names: list[str],
+        book: Callable[[str], Awaitable[str]],
+        undo: Callable[[str], Awaitable[None]],
+    ) -> list[str]:
+        """Book every part, or none of them."""
+        booked: list[str] = []
+
+        async def book_one(name: str) -> str:
+            reference = await book(name)
+            booked.append(reference)
+            return reference
+
+        try:
+            async with asyncio.TaskGroup() as group:
+                tasks = [
+                    group.create_task(book_one(name)) for name in names
+                ]
+        except BaseException as error:
+            # here every task of the group has stopped
+            for reference in booked:
+                await undo(reference)
+            if isinstance(error, ExceptionGroup):
+                raise TripFailed("nothing is booked") from error
+            raise    # we were cancelled ourselves
+        return [task.result() for task in tasks]
+  examples: 2
+  tests:
+    - name: "All parts, in the order of the names"
+      before: |
+        import asyncio
+        log = []
+        wait = {"boat": 0.1, "hotel": 0.01, "guide": 0.05}
+        async def book(name):
+            await asyncio.sleep(wait[name])
+            return name.upper()
+        async def undo(reference):
+            log.append(reference)
+        refs = await book_all(["boat", "hotel", "guide"], book, undo)
+      call: "(refs, log)"
+      gives: "(['BOAT', 'HOTEL', 'GUIDE'], [])"
+    - name: "The guide fails, so the hotel is undone"
+      before: |
+        import asyncio
+        log = []
+        async def book(name):
+            await asyncio.sleep({"hotel": 0.01, "guide": 0.08}[name])
+            if name == "guide":
+                raise ConnectionError(name)
+            log.append(f"book {name}")
+            return name.upper()
+        async def undo(reference):
+            await asyncio.sleep(0.01)
+            log.append(f"undo {reference}")
+        try:
+            await book_all(["hotel", "guide"], book, undo)
+        except TripFailed:
+            log.append("failed")
+      call: "log"
+      gives: "['book hotel', 'undo HOTEL', 'failed']"
+    - name: "The slow boat is stopped before the undoing starts"
+      before: |
+        import asyncio
+        log = []
+        async def book(name):
+            if name == "guide":
+                await asyncio.sleep(0.05)
+                raise ConnectionError(name)
+            if name == "boat":
+                try:
+                    await asyncio.sleep(0.15)
+                    log.append("book boat")
+                except asyncio.CancelledError:
+                    await asyncio.sleep(0.01)
+                    log.append("boat stopped")
+                    raise
+            return name.upper()
+        async def undo(reference):
+            log.append(f"undo {reference}")
+        try:
+            await book_all(["boat", "hotel", "guide"], book, undo)
+        except TripFailed:
+            log.append("failed")
+        await asyncio.sleep(0.2)
+      call: "log"
+      gives: "['boat stopped', 'undo HOTEL', 'failed']"
+    - name: "The caller runs out of time"
+      before: |
+        import asyncio
+        log = []
+        async def book(name):
+            await asyncio.sleep({"hotel": 0.01, "boat": 0.25}[name])
+            log.append(f"book {name}")
+            return name.upper()
+        async def undo(reference):
+            await asyncio.sleep(0.01)
+            log.append(f"undo {reference}")
+        try:
+            async with asyncio.timeout(0.1):
+                await book_all(["boat", "hotel"], book, undo)
+        except TimeoutError:
+            log.append("time is up")
+        except TripFailed:
+            log.append("failed")
+        await asyncio.sleep(0.2)
+      call: "log"
+      gives: "['book hotel', 'undo HOTEL', 'time is up']"
+    - name: "Two parts fail at the same moment"
+      before: |
+        import asyncio
+        log = []
+        async def book(name):
+            await asyncio.sleep(0)
+            if name != "hotel":
+                raise ConnectionError(name)
+            return name.upper()
+        async def undo(reference):
+            log.append(reference)
+        try:
+            await book_all(["hotel", "boat", "guide"], book, undo)
+        except TripFailed:
+            log.append("failed")
+      call: "log"
+      gives: "['HOTEL', 'failed']"
+    - name: "All bookings run at the same time"
+      before: |
+        import asyncio
+        running = most = 0
+        async def book(name):
+            global running, most
+            running += 1
+            most = max(most, running)
+            await asyncio.sleep(0.02)
+            running -= 1
+            return name
+        async def undo(reference): ...
+        await book_all(["a", "b", "c", "d"], book, undo)
+      call: "most"
+      gives: "4"
+    - name: "A trip without parts"
+      before: |
+        async def never(name): ...
+      call: "await book_all([], never, never)"
+      gives: "[]"
+  hints:
+    - "Which tool cancels the other tasks when one fails, and waits until they've stopped?"
+    - "Write down each reference at the moment its booking succeeds. After a failure you need to know what there is to undo."
+    - "A group reports failed bookings as an `ExceptionGroup`. Your own cancellation arrives as a `CancelledError`, which is a `BaseException`."
+  why: |
+    `gather` is the trap: after the first error the others go on, and the boat is booked a second after you've said "nothing is booked". A `TaskGroup` cancels them and waits, so after the block you know what succeeded.
+
+    Undoing steps that already happened is called compensation, and the whole pattern is a **saga**. `except Exception` isn't enough here, because the caller's timeout arrives as `CancelledError`.
+
+    Then say what the task leaves out. A booking that you cancel may still have reached the partner, an `undo` can fail, and the process can die in the middle. So real systems save each step in a database first, send an idempotency key, and let a worker finish the clean-up.
+
+- id: async-worker-pool
+  topic: problem-solving/python-live-coding-exercises
+  problem: "Exercise 5: Async worker pool with results"
+  title: "Async worker pool with results"
+  part: "Async"
+  level: hard
+  minutes: 25
+  ask: |
+    Write a pool that runs at most `size` async jobs at the same time, in the order they were submitted.
+
+    - It's used as `async with WorkerPool(2) as pool:`.
+    - `await pool.submit(func, *args)` returns an `asyncio.Future` without waiting for the job. The future gets the result of `await func(*args)`, or its exception. It can be awaited inside the block or read after it.
+    - A job that fails doesn't stop the other jobs, and leaving the block doesn't raise its error.
+    - If a future is cancelled before its job has started, the job never runs.
+    - Leaving the block waits until all jobs are done. Then no task of the pool is left.
+
+    What happens when the block itself fails, or when a job cancels itself, isn't part of this task.
+  start: |
+    import asyncio
+    from collections.abc import Awaitable, Callable
+
+
+    class WorkerPool:
+        def __init__(self, size: int) -> None:
+            ...
+
+        async def __aenter__(self) -> "WorkerPool":
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            ...
+
+        async def submit(self, func: Callable[..., Awaitable],
+                         *args) -> asyncio.Future:
+            ...
+  solution: |
+    import asyncio
+    from collections.abc import Awaitable, Callable
+
+
+    class WorkerPool:
+        def __init__(self, size: int) -> None:
+            self._size = size
+            self._queue: asyncio.Queue = asyncio.Queue()
+
+        async def __aenter__(self) -> "WorkerPool":
+            self._workers = [asyncio.create_task(self._work())
+                             for _ in range(self._size)]
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb) -> None:
+            self._queue.shutdown()  # no new jobs, finish the rest
+            await asyncio.gather(*self._workers)
+
+        async def submit(self, func: Callable[..., Awaitable],
+                         *args) -> asyncio.Future:
+            future = asyncio.get_running_loop().create_future()
+            await self._queue.put((future, func, args))
+            return future
+
+        async def _work(self) -> None:
+            while True:
+                try:
+                    future, func, args = await self._queue.get()
+                except asyncio.QueueShutDown:
+                    return
+                if future.cancelled():
+                    continue
+                try:
+                    result = await func(*args)
+                except Exception as error:
+                    if not future.done():
+                        future.set_exception(error)
+                else:
+                    if not future.done():
+                        future.set_result(result)
+  examples: 2
+  tests:
+    - name: "Three jobs, results read after the block"
+      before: |
+        import asyncio
+        async def resize(photo, width):
+            await asyncio.sleep(0.01)
+            return f"photo {photo}, {width} px"
+
+        async def main():
+            async with WorkerPool(2) as pool:
+                futures = [await pool.submit(resize, n, 80)
+                           for n in (1, 2, 3)]
+            return [future.result() for future in futures]
+      call: "await asyncio.wait_for(main(), 2)"
+      gives: "['photo 1, 80 px', 'photo 2, 80 px', 'photo 3, 80 px']"
+    - name: "One job fails, the others still run"
+      before: |
+        import asyncio
+        async def share(people):
+            return 12 // people
+
+        async def main():
+            async with WorkerPool(1) as pool:
+                futures = [await pool.submit(share, n) for n in (3, 0, 4)]
+            return [type(future.exception()).__name__ if future.exception()
+                    else future.result() for future in futures]
+      call: "await asyncio.wait_for(main(), 2)"
+      gives: "[4, 'ZeroDivisionError', 3]"
+    - name: "Two at the same time, never three"
+      before: |
+        import asyncio
+        running, peak = set(), []
+
+        async def job(n):
+            running.add(n)
+            peak.append(len(running))
+            await asyncio.sleep(0.01)
+            running.remove(n)
+
+        async def main():
+            async with WorkerPool(2) as pool:
+                for n in range(6):
+                    await pool.submit(job, n)
+            return max(peak), len(peak)
+      call: "await asyncio.wait_for(main(), 2)"
+      gives: "(2, 6)"
+    - name: "submit doesn't wait, and the jobs start in order"
+      before: |
+        import asyncio
+        log = []
+
+        async def job(n):
+            await asyncio.sleep(0.01)
+            log.append(n)
+
+        async def main():
+            async with WorkerPool(1) as pool:
+                for n in range(3):
+                    await pool.submit(job, n)
+                log.append("all submitted")
+            return log
+      call: "await asyncio.wait_for(main(), 2)"
+      gives: "['all submitted', 0, 1, 2]"
+    - name: "A result and an error awaited inside the block"
+      before: |
+        import asyncio
+        async def share(people):
+            return 12 // people
+
+        async def main():
+            async with WorkerPool(1) as pool:
+                first = await (await pool.submit(share, 4))
+                try:
+                    await (await pool.submit(share, 0))
+                except ZeroDivisionError:
+                    return [first, "error"]
+      call: "await asyncio.wait_for(main(), 2)"
+      gives: "[3, 'error']"
+    - name: "A waiting job is cancelled and never runs"
+      before: |
+        import asyncio
+        ran = []
+
+        async def job(n):
+            await asyncio.sleep(0.01)
+            ran.append(n)
+
+        async def main():
+            async with WorkerPool(1) as pool:
+                futures = [await pool.submit(job, n) for n in range(3)]
+                await asyncio.sleep(0)
+                futures[1].cancel()
+            return ran, [future.cancelled() for future in futures]
+      call: "await asyncio.wait_for(main(), 2)"
+      gives: "([0, 2], [False, True, False])"
+    - name: "No task is left after the block"
+      before: |
+        import asyncio
+        async def main():
+            before = asyncio.all_tasks()
+            async with WorkerPool(3) as pool:
+                await pool.submit(asyncio.sleep, 0.01)
+            await asyncio.sleep(0.02)
+            return len(asyncio.all_tasks() - before)
+      call: "await asyncio.wait_for(main(), 2)"
+      gives: "0"
+    - name: "An empty block"
+      before: |
+        import asyncio
+        async def main():
+            async with WorkerPool(2):
+                pass
+            return "left"
+      call: "await asyncio.wait_for(main(), 2)"
+      gives: "'left'"
+  hints:
+    - "`submit` has to return something before the job has run. The running event loop can create an empty future for you."
+    - "Put the future into a queue together with the function and its arguments. `size` workers take jobs out and fill the futures."
+    - "What does one failed job do to its worker? And how does a worker that waits for the next job learn that no more jobs will come?"
+  why: |
+    A future is an empty box for one result: the caller holds it, a worker fills it. Every future must end with a result, an error or a cancel. If not, somebody waits for ever.
+
+    The trap: no `try` around the job. Then each bad job ends one worker, and the pool gets smaller until everything hangs.
+
+    Ask first: may the queue grow without end, and what happens to waiting jobs when the block fails? In production you'd give the queue a `maxsize`, so a fast producer waits, and cancel the rest on an error. `Queue.shutdown()` needs Python 3.13. If you only need the results of a known list, say that a `Semaphore` with `gather` is enough.

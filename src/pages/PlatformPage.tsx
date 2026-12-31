@@ -4,7 +4,7 @@ import type { Platform } from '../content/types';
 import { Link } from '../lib/router';
 import { usePageMeta } from '../lib/meta';
 import { MAX_STARS, trackStars } from '../lib/score';
-import { dueCards, resetProgress, useDone, useDrill, useLastRead, usePlan, useQuick } from '../lib/storage';
+import { dueCards, resetProgress, useDone, useDrill, useLastRead, useAttempts, usePlan, useQuick } from '../lib/storage';
 import { plural } from '../lib/day';
 import { CheckIcon, ChevronRight } from '../components/Icons';
 import { ReadinessPanel } from '../components/Readiness';
@@ -52,6 +52,9 @@ export function PlatformPage({ platform }: { platform: Platform }) {
   const mustKnow = platform.sections.flatMap((section) => section.topics).filter((topic) => topic.mustKnow);
   const inSteps = mustKnow.filter((topic) => topic.steps).sort((a, b) => a.mustKnow! - b.mustKnow!);
   const rounds = roundsOf(platform).length;
+  const attempts = useAttempts();
+  const written = platform.exercises.length;
+  const solved = platform.exercises.filter(({ id }) => attempts[`${platform.id}/${id}`]?.solved).length;
   const coach: [to: string, title: string, text: string][] = [
     ...(rounds ? [[`/${platform.id}/round`, 'Timed design round', `45 minutes, one of ${rounds} cases, the answer hidden. Then score yourself.`] as [string, string, string]] : []),
     plan?.track === platform.id
@@ -59,6 +62,7 @@ export function PlatformPage({ platform }: { platform: Platform }) {
       : [`/plan?track=${platform.id}`, 'Make a plan', 'Say how many days you have and get a list for each one.'],
     [`/${platform.id}/must-know`, 'What you must know', `${mustKnow.length} topics and ${platform.critical.length} questions, most important first.`],
     [`/${platform.id}/drill`, 'Quick drill', due > 0 ? `${plural(due, 'question is', 'questions are')} back today.` : 'Tap the right answer, find the bug, or say it out loud. Earn stars and a readiness score.'],
+    ...(written ? [[`/${platform.id}/exercises`, 'Write it and run it', solved ? `${solved} of ${written} exercises solved.` : `${written} exercises. Your code runs on the page and is checked at once.`] as [string, string, string]] : []),
   ];
 
   return (

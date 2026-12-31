@@ -17,6 +17,8 @@ import type { Element, ElementContent } from 'hast';
 import { DEFAULT_DESCRIPTION, HOME_TITLE, pageText, SITE_NAME, SITE_URL } from '../src/site';
 import { remarkCallouts, remarkCollapsibles, remarkHeadingIds } from '../src/markdown/remark';
 import { CompareTable } from '../src/components/CompareTable';
+import { RowsTable, TableOfRows } from '../src/components/RowsTable';
+import { LEVELS } from '../src/content/exercises';
 import { COMPARED, splitComparison } from '../src/content/compare';
 import { knowNote, stageTopics } from '../src/content/paths';
 import type { Content, FollowUpRow, PlatformMeta, TopicMeta } from './content';
@@ -342,6 +344,11 @@ function pagesOf(content: Content, base: string): Page[] {
           <li>
             <a href={link(`/${platform.id}/drill`)}>Quick drill</a>
           </li>
+          {platform.exercises.length > 0 && (
+            <li>
+              <a href={link(`/${platform.id}/exercises`)}>Exercises that run on the page</a>
+            </li>
+          )}
           {topics.some((topic) => topic.round) && (
             <li>
               <a href={link(`/${platform.id}/round`)}>{pageText.round.title}</a>
@@ -367,6 +374,80 @@ function pagesOf(content: Content, base: string): Page[] {
 
     const drill = pageText.drill(platform.name);
     render({ path: `/${platform.id}/drill`, ...drill, image: common.image }, <Listing title={drill.title} text={drill.description} />);
+
+    const exercises = content.exercises.get(platform.id) ?? [];
+    if (exercises.length) {
+      const text = pageText.exercises(platform.name, exercises.length);
+      render(
+        { path: `/${platform.id}/exercises`, ...text, ...common },
+        <Listing title="Write it and run it" text={text.description}>
+          {[...new Set(exercises.map(({ part }) => part))].map((part) => (
+            <section key={part}>
+              <h2>{part}</h2>
+              <ul>
+                {exercises
+                  .filter((exercise) => exercise.part === part)
+                  .map((exercise) => (
+                    <li key={exercise.id}>
+                      <a href={link(`/${platform.id}/exercises/${exercise.id}`)}>{exercise.title}</a>, {LEVELS[exercise.level].toLowerCase()}, about {exercise.minutes} minutes
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ))}
+        </Listing>,
+      );
+      for (const exercise of exercises)
+        render(
+          {
+            path: `/${platform.id}/exercises/${exercise.id}`,
+            title: `${exercise.title}: ${platform.name} exercise`,
+            description: `Write it, run it and get it checked: a ${platform.name} interview exercise on ${exercise.part.toLowerCase()}, about ${exercise.minutes} minutes.`,
+            image: common.image,
+          },
+          // Same widths as src/pages/ExercisePage.tsx.
+          <div className="mx-auto max-w-[84rem] px-5 pb-24 pt-6 sm:px-8 sm:pt-10">
+            <nav className="text-[0.9375rem] text-slate-500 dark:text-slate-400">
+              <a href={link(`/${platform.id}/exercises`)} className="inline-flex min-h-8 items-center">
+                {platform.name} exercises
+              </a>
+            </nav>
+            <h1 className="mt-3 text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.5rem]">{exercise.title}</h1>
+            <p className="mt-3 text-[0.9375rem] text-slate-600 dark:text-slate-400">
+              {LEVELS[exercise.level]}, about {exercise.minutes} min
+            </p>
+            <div className="exercise mt-8">
+              <div className="exercise__task">
+                <div className="article prose prose-slate dark:prose-invert">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{exercise.ask}</ReactMarkdown>
+                </div>
+                {exercise.language === 'sql' ? (
+                  <>
+                    <h2 className="exercise__heading mt-8">The tables</h2>
+                    {exercise.tables.map((table) => (
+                      <TableOfRows key={table.name} table={table} />
+                    ))}
+                    <h2 className="exercise__heading mt-8">{exercise.look ? 'What should be there afterwards' : 'What should come out'}</h2>
+                    <RowsTable rows={exercise.result} />
+                  </>
+                ) : (
+                  <>
+                    <h2 className="exercise__heading mt-8">Examples</h2>
+                    {exercise.tests.slice(0, exercise.examples).map((test) => (
+                      <pre key={test.name} className="printed">
+                        {test.before && `${test.before.trimEnd()}\n`}
+                        {test.call}
+                        {'\n'}
+                        <b>{test.raises ? `raises ${test.raises}` : `→ ${test.gives}`}</b>
+                      </pre>
+                    ))}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>,
+        );
+    }
 
     const rounds = topics.filter((topic) => topic.round);
     if (rounds.length) {

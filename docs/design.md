@@ -31,6 +31,10 @@ A quiet place to study. Flat paper, dark ink, one deep blue, and enough white sp
 
 A step is one part of a page, a thin line, and one question. Marks on top show how each question went, and a ring marks the open step. The button to go on appears with the answer, within reach of a thumb. Answers at the end stay closed until the reader opens them.
 
+## Exercises
+
+The task stands on the left and the work on the right. On a phone the work follows the task. The editor is quiet: the colours of the code blocks, line numbers, one blue button. The answer to a run starts with a verdict in words, then shows the reader's own result, then each case by name. Only the first failed case is open. Hints come one by one, and the full answer stays closed until it is asked for or the exercise is solved.
+
 ## Home and progress
 
 A first visit sees what the site is for. After that the same place holds today: what is due, one button for a five-minute mix, the days practised this week, and where the reader stopped. It counts what was done and never what was missed: no streak to lose.

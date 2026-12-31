@@ -500,7 +500,7 @@ def merge_accounts(accounts: dict[int, set[str]]) -> list[list[int]]:
             leader[find(account)] = find(first)
 
     groups: defaultdict[int, list[int]] = defaultdict(list)
-    for account in accounts:
+    for account in sorted(accounts):
         groups[find(account)].append(account)
     return sorted(groups.values())
 

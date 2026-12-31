@@ -38,7 +38,9 @@ import { COMPARED, splitComparison, type ComparedId, type ComparisonMeta, type S
 import { questionId, questionNumber, REVISION_PAGE_QUESTIONS, shortNodes, splitQuestions } from '../src/content/parts';
 import { readPaths } from './paths';
 import { readQuiz, type TrackQuiz } from './quiz';
+import { readExercises } from './exercises.ts';
 import { readSteps } from './steps';
+import type { Exercise, ExerciseSummary } from '../src/content/exercises.ts';
 import { stepNodes, type TopicStep } from '../src/content/steps';
 
 const MANIFEST_ID = 'virtual:content-manifest';
@@ -107,6 +109,8 @@ export interface PlatformMeta {
   critical: [id: string, topic: string, quiz?: 1][];
   /** Code questions: the id and its topic's id without the track. */
   code: [id: string, topic: string][];
+  /** Exercises that run on the page, in the order of the list. */
+  exercises: ExerciseSummary[];
   /** Pages with a job of their own in a plan. */
   pages: { cases: string[]; mobile?: string[]; rapid?: string; puzzles?: string; stories?: string };
 }
@@ -305,7 +309,7 @@ export type Content = ReturnType<typeof scan>;
 export function scan(root: string) {
   const contentDir = path.join(root, 'content');
   const platformsFile = path.join(contentDir, 'platforms.json');
-  const declared: Omit<PlatformMeta, 'sections' | 'critical' | 'code' | 'pages'>[] = fs.existsSync(platformsFile)
+  const declared: Omit<PlatformMeta, 'sections' | 'critical' | 'code' | 'exercises' | 'pages'>[] = fs.existsSync(platformsFile)
     ? JSON.parse(fs.readFileSync(platformsFile, 'utf8'))
     : [];
 
@@ -315,6 +319,7 @@ export function scan(root: string) {
   const followUps = new Map<string, FollowUpEntry[]>();
   const quizzes = new Map<string, TrackQuiz>();
   const steps = new Map<string, Record<string, TopicStep[]>>();
+  const exercises = new Map<string, Exercise[]>();
   // Finds a question by its topic and its words. Splitting a page is done once, and only for pages that are named.
   const pages = new Map<string, ReturnType<typeof splitQuestions>>();
   const find = (track: string, topic: string, text: string): FollowUpRow | undefined => {
@@ -404,6 +409,8 @@ export function scan(root: string) {
     };
     const parts = readSteps(platformDir, platform.id, quick, (topic, text) => find(platform.id, topic, text)?.[0], minutes);
     steps.set(platform.id, parts);
+    const written = readExercises(platformDir, platform.id);
+    exercises.set(platform.id, written.exercises);
     for (const topic of sections.flatMap((section) => section.topics)) {
       const list = parts[topic.id];
       if (list) topic.steps = [list.length, list.reduce((sum, step) => sum + step.minutes, 0)];
@@ -416,6 +423,7 @@ export function scan(root: string) {
       sections,
       critical: list.map(({ id, topic }) => (asked.has(id) ? [id, local(topic), 1] : [id, local(topic)])),
       code: quick.code.map(({ id, topic }) => [id, local(topic)]),
+      exercises: written.list,
       pages: {
         cases: (marks.cases ?? []).map((id) => `${platform.id}/${id}`),
         mobile: marks.mobile?.map((id) => `${platform.id}/${id}`),
@@ -441,7 +449,7 @@ export function scan(root: string) {
     docs.push({ id: `${id}#title`, topic: id, heading: item.title, anchor: '', text: `Career path. ${item.summary}` });
   }
 
-  return { platforms, docs, bodies, critical, followUps, quizzes, steps, comparisons, paths };
+  return { platforms, docs, bodies, critical, followUps, quizzes, steps, exercises, comparisons, paths };
 }
 
 export function contentPlugin(): Plugin {
@@ -500,7 +508,7 @@ export function contentPlugin(): Plugin {
           readyIds()
             .map((platformId) => `  ${JSON.stringify(platformId)}: () => import(${JSON.stringify(`${DRILL_ID}/${name}-${platformId}`)})`)
             .join(',\n');
-        return `export const critical = {\n${loaders('critical')}\n};\nexport const all = {\n${loaders('questions')}\n};\nexport const followUps = {\n${loaders('follow-ups')}\n};\nexport const quiz = {\n${loaders('quiz')}\n};\nexport const code = {\n${loaders('code')}\n};\nexport const points = {\n${loaders('points')}\n};\nexport const steps = {\n${loaders('steps')}\n};`;
+        return `export const critical = {\n${loaders('critical')}\n};\nexport const all = {\n${loaders('questions')}\n};\nexport const followUps = {\n${loaders('follow-ups')}\n};\nexport const quiz = {\n${loaders('quiz')}\n};\nexport const code = {\n${loaders('code')}\n};\nexport const points = {\n${loaders('points')}\n};\nexport const steps = {\n${loaders('steps')}\n};\nexport const exercises = {\n${loaders('exercises')}\n};`;
       }
       if (id.startsWith(resolved(`${DRILL_ID}/follow-ups-`))) {
         const platformId = id.slice(resolved(`${DRILL_ID}/follow-ups-`).length);
@@ -517,6 +525,12 @@ export function contentPlugin(): Plugin {
         return `export default {\n${Object.keys(topics)
           .map((topic) => `  ${JSON.stringify(topic)}: () => import(${JSON.stringify(`${DRILL_ID}/steps-${topic}`)})`)
           .join(',\n')}\n};`;
+      }
+      if (id.startsWith(resolved(`${DRILL_ID}/exercises-`))) {
+        const [track, name] = id.slice(resolved(`${DRILL_ID}/exercises-`).length).split('/');
+        const list = data().exercises.get(track) ?? [];
+        if (name) return `export default ${JSON.stringify(list.find((exercise) => exercise.id === name) ?? null)};`;
+        return `export default {\n${list.map((exercise) => `  ${JSON.stringify(exercise.id)}: () => import(${JSON.stringify(`${DRILL_ID}/exercises-${track}/${exercise.id}`)})`).join(',\n')}\n};`;
       }
       if (id.startsWith(resolved(`${DRILL_ID}/critical-`))) {
         const platformId = id.slice(resolved(`${DRILL_ID}/critical-`).length);

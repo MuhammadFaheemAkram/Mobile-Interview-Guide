@@ -31,6 +31,13 @@ declare module 'virtual:drill' {
   export const points: Record<string, () => Promise<{ default: unknown }>>;
   /** The short steps of topics that have them, one lazy loader per platform. It holds one more loader per topic. */
   export const steps: Record<string, () => Promise<{ default: unknown }>>;
+  /** The exercises that run on the page, in the same two turns: one loader per platform, which holds one per exercise. */
+  export const exercises: Record<string, () => Promise<{ default: unknown }>>;
+}
+
+declare module 'virtual:engines' {
+  /** Where Postgres and Python lie, and how many megabytes they are. */
+  export const engines: Record<'sql' | 'python', { folder: string; size: number }>;
 }
 
 declare module 'virtual:search-index' {

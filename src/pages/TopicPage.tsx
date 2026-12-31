@@ -18,7 +18,9 @@ import { MustKnowChip, primaryButton, secondaryButton, Segmented } from '../comp
 import { plural } from '../lib/day';
 import { CheckIcon, ChevronDown, ChevronRight, CloseIcon } from '../components/Icons';
 import { TestYourself } from '../components/TestYourself';
+import { exercisePath, TopicExercises } from '../components/ExerciseLinks';
 import { Markdown } from '../markdown/lazy';
+import { ProblemLinks } from '../markdown/problems';
 
 /** With the questions and their code colours, so it loads only on a topic that has steps. */
 const StepsView = splitPage(() => import('../components/StepsView').then((module) => module.StepsView));
@@ -263,6 +265,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
   const { prev, next } = neighbours(topic.id);
   const isDone = Boolean(done[topic.id]);
   const inSteps = view === 'steps';
+  const problems = useMemo(() => new Map(platform.exercises.flatMap(({ id, topic: of, problem }) => (of === topic.id && problem ? [[problem, exercisePath(platform.id, id)]] : []))), [platform, topic.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -425,7 +428,9 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
             {body !== null && !inSteps && (
               <Suspense fallback={waiting}>
                 <FollowUpContext value={followUps}>
-                  <Markdown key={view} source={body} short={view === 'short'} critical={topic.critical} />
+                  <ProblemLinks value={problems}>
+                    <Markdown key={view} source={body} short={view === 'short'} critical={topic.critical} />
+                  </ProblemLinks>
                 </FollowUpContext>
               </Suspense>
             )}
@@ -458,6 +463,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
                 {isDone ? 'Marked as done' : 'Mark as done'}
               </button>
               <TestYourself refInfo={refInfo} />
+              <TopicExercises refInfo={refInfo} />
               <NextUp topicId={topic.id} />
 
               <JoinedLinks refInfo={refInfo} />

@@ -16,4 +16,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check:content
+      - run: npm run check:exercises
       - run: npm run build

@@ -257,6 +257,58 @@ cases:                  # the two design cases asked most often, the likelier on
 - The critical questions, closed, and the recap follow the last step by themselves.
 - `npm run check:content` checks the file. For one file: `node scripts/check-steps.mjs ios content/ios/_steps.yaml`.
 
+## Exercises
+
+`_exercises.yaml` holds the tasks that a reader solves on the page. A track with this file gets a list under `/<track>/exercises`, and each topic shows its own exercises at the end.
+
+```yaml
+- id: books-that-are-late                    # the address, and the key of the saved code: never change it
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 1: Books that are late"  # optional: this heading of the page gets a link to the exercise
+  title: "Books that are late"
+  part: "Filters and nulls"                  # groups the list
+  level: easy                                # easy, middle or hard
+  minutes: 5
+  ask: |                                     # the task in Markdown, with every rule that a check tests
+  start: |                                   # what stands in the editor at first
+  solution: |
+  hints: ["...", "..."]                      # shown one by one, each a little closer
+  why: |                                     # the idea, the trap and the cost
+```
+
+SQL runs on Postgres and adds:
+
+```yaml
+  tables:
+    loans:
+      columns: "id int primary key, book text not null, due_on date not null"
+      rows: |
+        1 | Dune | 2026-12-01
+  result: |                                  # what the solution gives for these rows
+    book | days_late
+    Dune | 9
+  ordered: true                              # the order of the rows counts
+  look: "select ..."                         # for a task that changes rows: the query that shows the outcome
+  checks:                                    # other rows, on which the answer must match the solution too
+    - name: "No book is late"
+      sql: "delete from loans"
+```
+
+Python has tests instead. The first `examples` of them stand under the task:
+
+```yaml
+  examples: 2
+  tests:
+    - name: "One late book"
+      before: "books = [...]"                # optional lines before the call
+      call: "late_books(books)"
+      gives: "['Dune']"                      # or raises: "ValueError"
+```
+
+- Each check catches one mistake that people really make, and its name says which case it is. The reader sees that name when it fails.
+- An answer that follows the task must pass, whatever way it takes. If two answers are right, change the task.
+- `npm run check:exercises` runs every solution. It must pass, and the first lines must fail.
+
 ## One question, four platforms
 
 Each file in `content/_compare/` is one page under `/compare`. It answers one interview question for iOS, Android, Flutter and React Native.

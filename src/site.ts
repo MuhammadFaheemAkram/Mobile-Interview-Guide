@@ -41,6 +41,10 @@ export const pageText = {
     title: 'Timed system design round',
     description: 'Practise a 45-minute system design interview. A clock moves you through six steps, you type your notes, then score them against what a mid-level, senior and staff answer covers.',
   },
+  exercises: (track: string, count: number) => ({
+    title: `${track} exercises that run in your browser`,
+    description: `${count} ${track} interview exercises, from easy to hard. Write the code on the page, run it, and see at once whether it's right. No account and nothing to install.`,
+  }),
   mustKnow: (track: string, topics: number, questions: number) => ({
     title: `${track}: must-know topics and critical questions`,
     description: `The ${topics} ${track} topics and ${questions} interview questions a senior interviewer is most likely to ask, most important first.`,

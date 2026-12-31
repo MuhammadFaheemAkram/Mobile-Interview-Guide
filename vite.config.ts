@@ -3,6 +3,7 @@ import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { contentPlugin, scan } from './plugins/content';
+import { engineFolders, enginesPlugin } from './plugins/engines';
 import { writePages } from './plugins/pages';
 
 /**
@@ -46,6 +47,7 @@ function staticHostingPlugin(): Plugin {
         source: template
           .replace('__VERSION__', version)
           .replace('__BASE__', base)
+          .replace('"__ENGINES__"', JSON.stringify(engineFolders(root).map((folder) => base + folder)))
           .replace('"__CORE__"', JSON.stringify([`${base}app.html`, ...[...core].map((file) => base + file)])),
       });
     },
@@ -59,7 +61,8 @@ function staticHostingPlugin(): Plugin {
 
 export default defineConfig({
   base,
-  plugins: [react(), contentPlugin(), staticHostingPlugin()],
+  plugins: [react(), contentPlugin(), enginesPlugin(), staticHostingPlugin()],
+  worker: { format: 'es' },
   server: {
     port: process.env.PORT ? Number(process.env.PORT) : 5173,
   },

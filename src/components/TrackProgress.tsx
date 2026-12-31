@@ -3,7 +3,7 @@ import type { Platform } from '../content/types';
 import { plural } from '../lib/day';
 import { Link } from '../lib/router';
 import { readiness, readinessWords } from '../lib/score';
-import { useDone, useDrill, useQuick } from '../lib/storage';
+import { useAttempts, useDone, useDrill, useQuick } from '../lib/storage';
 import { weakSections } from '../lib/weak';
 import { ReadinessRing } from './Readiness';
 
@@ -14,7 +14,8 @@ export function TrackProgress() {
   const done = useDone();
   const drill = useDrill();
   const quick = useQuick();
-  const topics = new Set([...Object.keys(done), ...[drill, quick].flatMap(({ cards }) => Object.values(cards).map((card) => card.topic))].map((id) => id.split('/')[0]));
+  const attempts = useAttempts();
+  const topics = new Set([...Object.keys(done), ...Object.keys(attempts), ...[drill, quick].flatMap(({ cards }) => Object.values(cards).map((card) => card.topic))].map((id) => id.split('/')[0]));
   const ready = platforms.filter((platform) => platform.critical.length > 0);
   const started = ready.filter((platform) => topics.has(platform.id)).map((platform) => ({ platform, result: readiness(platform, drill, quick) }));
   if (!started.length) return null;
@@ -51,6 +52,8 @@ function TrackRow({ platform, result }: { platform: Platform; result: ReturnType
   const done = useDone();
   const list = topicsOf(platform);
   const finished = list.filter(({ topic }) => done[topic.id]).length;
+  const attempts = useAttempts();
+  const solved = platform.exercises.filter(({ id }) => attempts[`${platform.id}/${id}`]?.solved).length;
   const weak = weakSections(platform, useDrill(), useQuick()).slice(0, WEAK_IN_ROW);
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1 border-t border-slate-200 py-6 dark:border-slate-800">
@@ -63,7 +66,7 @@ function TrackRow({ platform, result }: { platform: Platform; result: ReturnType
         </h3>
         <p className="mt-0.5 text-slate-700 dark:text-slate-300">{readinessWords(result)}</p>
         <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          {result.stars} of {plural(result.starsOf, 'star')}, {finished} of {plural(list.length, 'topic')} done
+          {result.stars} of {plural(result.starsOf, 'star')}, {finished} of {plural(list.length, 'topic')} done{platform.exercises.length > 0 && `, ${solved} of ${plural(platform.exercises.length, 'exercise')} solved`}
         </p>
         {weak.length > 0 ? (
           <p className="mt-3 leading-relaxed text-slate-700 dark:text-slate-300">

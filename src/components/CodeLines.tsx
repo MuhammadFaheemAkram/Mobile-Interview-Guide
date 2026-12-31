@@ -5,7 +5,7 @@ import { CheckIcon, CloseIcon } from './Icons';
 const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Highlighted code, one piece of HTML per line. A token that runs over a line end is closed and opened again. */
-function useLines(code: string, language: string): string[] {
+export function useLines(code: string, language: string): string[] {
   return useMemo(() => {
     const html = highlight(code, resolveLanguage(language)) ?? escapeHtml(code);
     const open: string[] = [];

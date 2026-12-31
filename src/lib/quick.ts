@@ -1,7 +1,8 @@
 /** Picks the questions of a quick round: the quiz and the code questions, which the site marks. */
-import { code, points, quiz, steps } from 'virtual:drill';
+import { code, exercises, points, quiz, steps } from 'virtual:drill';
 import { findPlatform } from '../content';
 import type { ChoiceQuestion, CodeQuestion, QuickQuestion } from '../content/quiz';
+import type { Exercise } from '../content/exercises';
 import { stepId, type TopicStep } from '../content/steps';
 import { ROUND, shuffle } from './drill';
 import { dueCards, forgetQuick, getDrill, getQuick } from './storage';
@@ -33,14 +34,19 @@ export const loadCode = cached<CodeQuestion[]>(code, []);
 /** The points of a strong spoken answer, by the id of its question. */
 export const loadPoints = cached<Record<string, string[]>>(points, {});
 
-/** One loader per topic with short steps, for each track. */
-const stepLoaders = cached<Record<string, Loader>>(steps, {});
-const stepLists = new Map<string, Promise<TopicStep[]>>();
-
-/** The short steps of one topic, by its id. */
-export function loadSteps(topic: string): Promise<TopicStep[]> {
-  return once(stepLists, topic, async () => ((await (await stepLoaders(topic.split('/')[0]))[topic]?.())?.default as TopicStep[] | undefined) ?? []);
+/** Too much for one file: the track's file holds a loader for each item, and the item comes in a second turn. */
+function inTurns<T>(loaders: Record<string, Loader>, empty: T) {
+  const tracks = cached<Record<string, Loader>>(loaders, {});
+  const items = new Map<string, Promise<T>>();
+  return (track: string, name: string): Promise<T> => once(items, `${track} ${name}`, async () => ((await (await tracks(track))[name]?.())?.default as T | undefined) ?? empty);
 }
+
+const stepsOf = inTurns<TopicStep[]>(steps, []);
+/** The short steps of one topic, by its id. */
+export const loadSteps = (topic: string) => stepsOf(topic.split('/')[0], topic);
+
+/** One exercise of a track. */
+export const loadExercise = inTurns<Exercise | null>(exercises, null);
 
 /** Code questions in a mixed round of ten. */
 const CODE_IN_MIX = 3;

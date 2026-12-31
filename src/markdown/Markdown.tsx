@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
 import { CodeBlock } from './CodeBlock';
 import { Mermaid } from './Mermaid';
+import { ProblemLinks } from './problems';
 import { remarkCallouts, remarkCollapsibles, remarkHeadingIds, remarkShortVersion, type TopicMarks } from './remark';
 import { QuestionFollowUps } from '../components/FollowUps';
 import { Link } from '../lib/router';
@@ -67,7 +68,31 @@ function Reveal({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function Heading({ text, children, ...rest }: ComponentProps<'h3'> & { text: string }) {
+  const to = useContext(ProblemLinks).get(text);
+  return (
+    <>
+      <h3 {...rest}>{children}</h3>
+      {to && (
+        <p className="no-print not-prose -mt-1 mb-4 font-sans text-[0.9375rem]">
+          <Link to={to} className="text-link">
+            Solve it here
+          </Link>
+          <span className="text-slate-600 dark:text-slate-400">, with an editor that checks your code</span>
+        </p>
+      )}
+    </>
+  );
+}
+
 const components: Components = {
+  h3({ node, children, ...rest }) {
+    return (
+      <Heading {...rest} text={textOf(node?.children ?? [])}>
+        {children}
+      </Heading>
+    );
+  },
   pre({ node }) {
     const code = node?.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code');
     const language = classes(code).find((name) => name.startsWith('language-'))?.slice(9) ?? 'text';

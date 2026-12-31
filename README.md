@@ -85,6 +85,7 @@ For the next months instead of the next interview.
 - **Light to load:** each topic is its own small file that loads only when opened, so the site stays fast however much content is added.
 - **Offline:** once a page has been opened, it stays readable without a connection.
 - **Search:** full-text search across titles, headings and questions (`Ctrl K`, `⌘K` or `/`). On a track's pages it searches that track, with one tap to search all of them. Each track has its own index, which loads the first time search needs it.
+- **Exercises in SQL and Python:** write the code on the page, run it, and see whether it's right, also for the cases that interviewers add. Postgres and Python run inside the browser, so there is no server and no account.
 - **Practice mode:** hides every answer so you can test yourself, then reveal answers one by one. Problem solutions start collapsed.
 - **Progress:** mark topics as done and pick up where you left off. Progress is stored in the browser on your device.
 - **Diagrams and code:** Mermaid diagrams, syntax colours for Dart, Swift, Kotlin, TypeScript, Python, SQL, YAML, Terraform and more, with a copy button on every code block.
@@ -99,6 +100,7 @@ npm run dev        # http://localhost:5173
 npm run build      # type-check and build to dist/
 npm run preview    # serve the production build locally
 npm run check:content
+npm run check:exercises   # runs the solution of every exercise
 ```
 
 ## Add or edit content
@@ -160,6 +162,8 @@ The workflow builds with `BASE_PATH=/<repository-name>/` so links work under the
 - Code is highlighted with Prism; Mermaid loads only on pages that contain a diagram.
 - `plugins/steps.ts` reads the short steps of the topics in each `_steps.yaml`.
 - `plugins/quiz.ts` reads the quizzes, checklists and code questions. Each track's lists load when its drill is opened.
+- `plugins/exercises.ts` reads the exercises. Each one is a small file that loads when it is opened.
+- `plugins/engines.ts` copies [PGlite](https://github.com/electric-sql/pglite) (Postgres, Apache License 2.0) and [Pyodide](https://github.com/pyodide/pyodide) (Python, Mozilla Public License 2.0) next to the site. They run in a web worker and load with the first run of an exercise. The code around them is in `src/run/`.
 - `plugins/paths.ts` reads the career paths. Their stages are one chunk that loads only where a path is shown.
 - `plugins/pages.tsx` writes a ready-made HTML file for every address after the build, with its own title, description, link preview and text, plus `sitemap.xml` and `robots.txt`.
 - Plans, career paths and drill scheduling are plain functions in `src/lib/plan.ts`, `src/lib/path.ts`, `src/lib/quick.ts`, `src/lib/score.ts` and `src/lib/storage.ts`. Everything a reader does stays in their browser.
@@ -172,7 +176,8 @@ src/
   content/                manifest types, topic loading, short versions
   markdown/               renderer, remark plugins, code blocks, diagrams
   components/             header, sidebar, search, plan form and lists
-  pages/                  home, plan, career paths, drill, timed round, must-know, progress, track, section and topic pages
+  run/                    runs and checks the reader's SQL and Python
+  pages/                  home, plan, career paths, drill, exercises, timed round, must-know, progress, track, section and topic pages
   lib/                    router, local storage, plan, drill and score logic
 plugins/                  content scanner, ready-made pages and service worker template
 content/                  all guide content

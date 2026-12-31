@@ -1,0 +1,3231 @@
+# Exercises that the reader solves on the page. See docs/content-guide.md. Checked by: npm run check:exercises
+
+- id: books-that-are-late
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 1: Books that are late"
+  title: "Books that are late"
+  part: "Filters and nulls"
+  level: easy
+  minutes: 5
+  ask: |
+    A library. Today is 10 December 2026. Which books are late and still not back, and by how many days?
+
+    `returned_on` is null while a book is out. A book isn't late on its due day, and a book that came back late doesn't count any more.
+
+    Return `book` and `days_late` (a whole number). The most days come first, and equal days are sorted by `book`.
+  tables:
+    loans:
+      columns: "id int primary key, book text not null, due_on date not null, returned_on date"
+      rows: |
+        1 | Dune    | 2026-12-01 | 2026-11-28
+        2 | Emma    | 2026-12-03 | 2026-12-09
+        3 | Ulysses | 2026-12-05 | null
+        4 | Momo    | 2026-12-10 | null
+        5 | Heidi   | 2026-12-20 | null
+  start: |
+    select book
+    from loans
+  solution: |
+    select
+      book,
+      date '2026-12-10' - due_on as days_late
+    from loans
+    where returned_on is null
+      and due_on < date '2026-12-10'
+    order by days_late desc, book;
+  result: |
+    book    | days_late
+    Ulysses | 5
+  ordered: true
+  checks:
+    - name: "More late books, two of them by the same number of days"
+      sql: "insert into loans values (6, 'Walden', '2026-12-08', null), (7, 'Matilda', '2026-12-08', null), (8, 'Beloved', '2026-12-09', null)"
+    - name: "A book that is late by more than a month"
+      sql: "insert into loans values (6, 'Persuasion', '2026-10-28', null)"
+    - name: "No book is late"
+      sql: "update loans set returned_on = '2026-12-06' where id = 3"
+  hints:
+    - "Which column tells you that a book is still out, and how do you test for a missing value?"
+    - "One date minus another gives a whole number of days."
+  why: |
+    "Still out" is a missing value, so test it with `is null`. The trap is `where returned_on > due_on`. For a book that's still out, this comparison is null, and `where` keeps only true. The worst cases disappear.
+
+    Ask first: should books that came back late count too? And is a book late on its due day?
+
+    Cost: most loans are finished. A partial index `on loans (due_on) where returned_on is null` holds only the open ones, so it stays small. In real code, today's date comes in as a parameter, which also makes the query easy to test.
+
+- id: everyone-but-the-kitchen
+  topic: sql-foundations/select-filter-and-null
+  title: "Everyone but the kitchen team"
+  part: "Filters and nulls"
+  level: easy
+  minutes: 5
+  ask: |
+    A street festival has volunteers. Some have no team yet, so their `team` is null. The entrance has moved, and everybody who has confirmed should get a message, except the kitchen team. People who have confirmed and have no team yet get the message too.
+
+    Return the `name` of each person who gets it, in any order.
+  tables:
+    volunteers:
+      columns: "id int primary key, name text, team text, confirmed boolean not null"
+      rows: |
+        1 | Ana  | gate    | true
+        2 | Bela | kitchen | true
+        3 | Chen | null    | true
+        4 | Dov  | gate    | false
+        5 | Esra | bar     | true
+  start: |
+    select name
+    from volunteers
+  solution: |
+    select name
+    from volunteers
+    where confirmed
+      and team is distinct from 'kitchen'
+  result: |
+    name
+    Ana
+    Chen
+    Esra
+  checks:
+    - name: "Somebody without a team who hasn't confirmed"
+      sql: "insert into volunteers values (6, 'Finn', null, false)"
+    - name: "Nobody has a team yet"
+      sql: "update volunteers set team = null"
+  hints:
+    - "What is the result of `null <> 'kitchen'`? Put it in the select list and look."
+    - "`where` keeps a row only if the condition is true. Look for a comparison that treats null as a value of its own."
+    - "If you use `or`, remember that `and` is evaluated before it."
+  why: |
+    `team <> 'kitchen'` is null for Chen, and `where` drops null just like false. No error appears, one person only hears nothing. `is distinct from` always answers true or false.
+
+    The longer form works too: `confirmed and (team <> 'kitchen' or team is null)`. Without the brackets, everybody without a team gets the message, confirmed or not.
+
+    The question to ask first: "Can the team be null, and what does it mean?" If "no team" is a normal state, say so in your answer. If it never should happen, the better repair is `not null` on the column.
+
+- id: three-heaviest-pumpkins
+  topic: sql-foundations/select-filter-and-null
+  title: "The three heaviest pumpkins"
+  part: "Filters and nulls"
+  level: easy
+  minutes: 5
+  ask: |
+    A village fair gives prizes to the three heaviest pumpkins. `weight_kg` is null until a pumpkin has been on the scales, and a pumpkin without a weight can't win. If two have the same weight, the one with the lower `id` comes first, because it was entered earlier.
+
+    Return `grower` and `weight_kg` of the three winners, the heaviest first. If fewer than three have a weight, return only those.
+  tables:
+    pumpkins:
+      columns: "id int primary key, grower text, weight_kg numeric(5,1)"
+      rows: |
+        1 | Rosa | 212.5
+        2 | Nils | 248.0
+        3 | Ivo  | null
+        4 | Maja | 230.5
+        5 | Otto | 212.5
+        6 | Lena | 199.0
+  start: |
+    select grower, weight_kg
+    from pumpkins
+  solution: |
+    select grower, weight_kg
+    from pumpkins
+    where weight_kg is not null
+    order by weight_kg desc, id
+    limit 3
+  result: |
+    grower | weight_kg
+    Nils   | 248.0
+    Maja   | 230.5
+    Rosa   | 212.5
+  ordered: true
+  checks:
+    - name: "Only two pumpkins have a weight"
+      sql: "update pumpkins set weight_kg = null where id not in (4, 6)"
+    - name: "Two share the first place"
+      sql: "insert into pumpkins values (0, 'Pia', 248.0)"
+    - name: "Four with the same weight"
+      sql: "update pumpkins set weight_kg = 200 where id in (1, 2, 4, 5)"
+  hints:
+    - "Sort by weight, the highest first, and look at the first row. Where does Postgres put nulls?"
+    - "Moving the nulls to the end isn't enough when only two pumpkins have a weight."
+    - "What decides between Rosa and Otto? Put it into the `order by`."
+  why: |
+    Postgres sorts nulls first in descending order, so "highest first" starts with the rows that have no value. `nulls last` moves them to the end, but with only two weights one of them would still win the third prize. The filter says what you mean.
+
+    A `limit` needs a sort key without ties. Otherwise the third row may change from one run to the next, and nobody can explain why.
+
+    Ask first: "Three rows, or everybody who has one of the three best weights?" The second needs `rank` or `fetch first 3 rows with ties`. With an index on `(weight_kg desc, id)` the database reads only a few rows, however long the table is.
+
+- id: words-to-practise-again
+  topic: sql-foundations/select-filter-and-null
+  title: "Words to practise again"
+  part: "Filters and nulls"
+  level: medium
+  minutes: 10
+  ask: |
+    A language app counts for each word how often you tried it and how often you were right. A word comes back into the practice list in two cases: less than 60 percent of the tries were right, or you've never tried it.
+
+    Return `word` and `pct`, the percentage of right tries, rounded to one digit after the point. `pct` is null for a word you've never tried. Compare with 60 before you round. Any order.
+  tables:
+    words:
+      columns: "word text primary key, tried int not null, correct int not null"
+      rows: |
+        haus    | 10 | 9
+        fenster | 8  | 4
+        gabel   | 0  | 0
+        lampe   | 3  | 1
+        tisch   | 5  | 3
+        wolke   | 7  | 5
+  start: |
+    select word
+    from words
+  solution: |
+    select word,
+      round(100.0 * correct / nullif(tried, 0), 1) as pct
+    from words
+    where tried = 0
+      or correct * 100 < tried * 60
+  result: |
+    word    | pct
+    fenster | 50.0
+    gabel   | null
+    lampe   | 33.3
+  checks:
+    - name: "A word that is only just below 60 percent"
+      sql: "insert into words values ('regen', 10000, 5999)"
+    - name: "A word that was never right"
+      sql: "insert into words values ('dach', 4, 0)"
+    - name: "No word has been tried"
+      sql: "update words set tried = 0, correct = 0"
+  hints:
+    - "What does `select 5 / 7` return? Both numbers are integers."
+    - "Dividing by zero is an error, dividing by null is null. One function turns a 0 into a null."
+    - "The name `pct` doesn't exist yet when `where` runs. Repeat the calculation there, or compare without a division."
+  why: |
+    Three small traps in one query. Two integers divide as integers, so 5 / 7 is 0 and every word below 100 percent looks bad: `100.0 *` in front makes it exact. `nullif(tried, 0)` turns the division error into a null. And that null then fails the filter, so words never tried need their own condition.
+
+    Don't trust `tried > 0 and correct / tried < 0.6` to run from left to right. SQL doesn't promise the order. Comparing `correct * 100 < tried * 60` has no division at all.
+
+    Ask first: "Is a word with no tries at 0 percent, or unknown?" The two look different on a chart and give different averages.
+
+- id: who-cleaned-floor-two
+  topic: sql-foundations/joins
+  title: "Who cleaned the second floor"
+  part: "Joins"
+  level: easy
+  minutes: 5
+  ask: |
+    A small hotel writes down who cleaned which room on which day. A room is cleaned at most once a day. The manager wants to see all rooms on floor 2 with the person who cleaned them on 3 August 2026.
+
+    Return `room` and `cleaner`, sorted by room. A room that nobody cleaned that day stays in the list, with null as `cleaner`.
+  tables:
+    rooms:
+      columns: "room int primary key, floor int not null"
+      rows: |
+        101 | 1
+        102 | 1
+        201 | 2
+        202 | 2
+        203 | 2
+    cleanings:
+      columns: "id int primary key, room int not null, day date not null, cleaner text not null"
+      rows: |
+        1 | 202 | 2026-08-02 | Tom
+        2 | 101 | 2026-08-03 | Ida
+        3 | 201 | 2026-08-02 | Ida
+        4 | 201 | 2026-08-03 | Tom
+  start: |
+    select r.room
+    from rooms r
+  solution: |
+    select r.room, c.cleaner
+    from rooms r
+    left join cleanings c on c.room = r.room
+      and c.day = date '2026-08-03'
+    where r.floor = 2
+    order by r.room
+  result: |
+    room | cleaner
+    201  | Tom
+    202  | null
+    203  | null
+  ordered: true
+  checks:
+    - name: "Nobody cleaned anything that day"
+      sql: "delete from cleanings where day = '2026-08-03'"
+    - name: "A room that was cleaned the day after"
+      sql: "insert into cleanings values (5, 203, '2026-08-04', 'Ida')"
+  hints:
+    - "Which table has every row that you want to see? Start there, with a join that keeps rows without a partner."
+    - "Room 202 has a cleaning, but on another day. At which moment does your query throw that row away?"
+    - "One filter is about rooms, the other about cleanings. They belong in two different places."
+  why: |
+    `where c.day = '2026-08-03'` runs after the join and removes every row with a null, so the left join becomes an inner join. `or c.day is null` looks like a repair, but room 202 was cleaned on another day: it had a partner, so there's no null, and it still disappears.
+
+    The rule for a left join: a filter on the right table goes in `on`, because it says what counts as a match. A filter on the left table goes in `where`, because it says which rows you want.
+
+    In a review, look for a column of the right table in the `where` of a left join. It's nearly always a mistake, apart from the `is null` of an anti join. On a large table, add an index on `(room, day)`.
+
+- id: smoke-detectors-without-a-test
+  topic: sql-foundations/joins
+  title: "Smoke detectors without a test"
+  part: "Joins"
+  level: easy
+  minutes: 5
+  ask: |
+    A school has to test each smoke detector once a year. Some lines in `tests` have no `detector_id`, because nobody could read the label. Such a line counts for no detector.
+
+    Which detectors have no test in 2026? Return `id` and `place`, in any order.
+  tables:
+    detectors:
+      columns: "id int primary key, place text not null"
+      rows: |
+        1 | Kitchen
+        2 | Hall
+        3 | Attic
+        4 | Cellar
+    tests:
+      columns: "id int primary key, detector_id int, tested_on date not null"
+      rows: |
+        1 | 2    | 2025-03-02
+        2 | 3    | 2025-03-02
+        3 | 1    | 2026-02-10
+        4 | null | 2026-02-11
+        5 | 2    | 2026-02-11
+  start: |
+    select d.id, d.place
+    from detectors d
+  solution: |
+    select d.id, d.place
+    from detectors d
+    where not exists (
+      select 1
+      from tests t
+      where t.detector_id = d.id
+        and t.tested_on >= date '2026-01-01'
+        and t.tested_on < date '2027-01-01'
+    )
+  result: |
+    id | place
+    4  | Cellar
+    3  | Attic
+  checks:
+    - name: "Tests on the first and the last day of the year"
+      sql: "insert into tests values (6, 3, '2026-01-01'), (7, 4, '2026-12-31')"
+    - name: "A test on the last day of the year before"
+      sql: "insert into tests values (6, 4, '2025-12-31')"
+    - name: "There are no tests at all"
+      sql: "delete from tests"
+  hints:
+    - "You need nothing from `tests`, only a yes or no: is there a test in 2026 for this detector?"
+    - "The Hall was tested in both years. A detector is fine if one test fits, so don't look for a test that doesn't fit."
+    - "If your result is empty, look at the line without a `detector_id`. What does `not in` do with a null?"
+  why: |
+    "Has none" is an anti join, and `not exists` says it directly. One null in the list makes `not in (select detector_id ...)` false or unknown for every detector, so the result is empty. Here that would read as "all tested", which is the dangerous kind of wrong.
+
+    The year belongs inside the subquery. If you ask for detectors with a test outside 2026, you get the Hall too, and you miss the Cellar, which was never tested.
+
+    A left join works as well: the year in `on`, then `where t.detector_id is null`. Say that an index on `tests (detector_id, tested_on)` helps, and ask who looks after the lines without a label.
+
+- id: who-is-coming-to-class
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 3: Who is coming to class"
+  title: "Who is coming to class"
+  part: "Joins"
+  level: easy
+  minutes: 6
+  ask: |
+    A gym. How many people are coming to each of today's classes?
+
+    A booking has the status `ok` or `cancelled`, and only `ok` counts. The trainers also want to see the classes to which nobody is coming, with a 0.
+
+    Return `name` and `coming`, one row per class, in any order. Two classes can have the same name. They're still two classes.
+  tables:
+    classes:
+      columns: "id int primary key, name text not null, places int not null"
+      rows: |
+        1 | Yoga    | 3
+        2 | Boxing  | 2
+        3 | Pilates | 4
+    bookings:
+      columns: "id int primary key, class_id int not null, status text not null"
+      rows: |
+        1 | 1 | ok
+        2 | 1 | ok
+        3 | 1 | cancelled
+        4 | 2 | cancelled
+  start: |
+    select c.name
+    from classes c
+  solution: |
+    select
+      c.name,
+      count(b.id) as coming
+    from classes c
+    left join bookings b
+      on b.class_id = c.id
+      and b.status = 'ok'
+    group by c.id, c.name
+    order by c.id;
+  result: |
+    name    | coming
+    Yoga    | 2
+    Boxing  | 0
+    Pilates | 0
+  checks:
+    - name: "A second yoga class in the evening"
+      sql: "insert into classes values (4, 'Yoga', 5); insert into bookings values (5, 4, 'ok')"
+    - name: "No bookings at all"
+      sql: "delete from bookings"
+    - name: "Every class has somebody"
+      sql: "insert into bookings values (5, 2, 'ok'), (6, 3, 'ok'), (7, 3, 'ok'), (8, 3, 'cancelled')"
+  hints:
+    - "Start from the table that must keep all its rows."
+    - "What does the condition on the status do to a class without bookings, once in `on` and once in `where`?"
+    - "`count(*)` counts rows. `count(column)` counts values that aren't null."
+  why: |
+    Start from the table whose rows must all appear, and `left join` the rest. Two traps wait here. `where b.status = 'ok'` removes the classes that the left join kept, because their status is null. So the condition belongs in `on`. And `count(*)` gives 1 for an empty class, because one row is still there. `count(b.id)` skips the null.
+
+    Group by the key, not only by the name, or two yoga classes become one.
+
+    Ask first: should a class with nobody appear?
+
+    Cost: a hash join over both tables. In a big table, filter the classes by day first and have an index on `bookings (class_id)`.
+
+- id: books-nobody-borrowed
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 2: Books nobody borrowed"
+  title: "Books nobody borrowed"
+  part: "Joins"
+  level: easy
+  minutes: 7
+  ask: |
+    A library looks back at 2026. Which of its books did nobody borrow in that calendar year?
+
+    `lendings` has one row per loan, also from other years. When `book_id` is null, the book came from another library.
+
+    Return `title`, sorted by `title`. A book that was never borrowed belongs in the list, and so does one that was only borrowed in other years.
+  tables:
+    books:
+      columns: "id int primary key, title text not null"
+      rows: |
+        1 | Dune
+        2 | Emma
+        3 | Momo
+        4 | Heidi
+    lendings:
+      columns: "id int primary key, book_id int, lent_on date not null"
+      rows: |
+        1 | 1    | 2026-03-02
+        2 | 3    | 2025-06-11
+        3 | 1    | 2026-10-20
+        4 | null | 2026-11-05
+  start: |
+    select b.title
+    from books b
+  solution: |
+    select b.title
+    from books b
+    where not exists (
+      select 1
+      from lendings l
+      where l.book_id = b.id
+        and l.lent_on >= date '2026-01-01'
+        and l.lent_on < date '2027-01-01'
+    )
+    order by b.title;
+  result: |
+    title
+    Emma
+    Heidi
+    Momo
+  ordered: true
+  checks:
+    - name: "Loans on the first and last day of 2026, and one in 2027"
+      sql: "insert into lendings values (5, 2, '2026-12-31'), (6, 4, '2026-01-01'), (7, 3, '2027-01-01')"
+    - name: "A book that was borrowed in 2025 and in 2026"
+      sql: "insert into lendings values (5, 3, '2026-05-14')"
+    - name: "Nobody borrowed anything"
+      sql: "delete from lendings"
+    - name: "Every book was borrowed"
+      sql: "insert into lendings values (5, 2, '2026-02-01'), (6, 3, '2026-02-02'), (7, 4, '2026-02-03')"
+  hints:
+    - "You don't need any column of `lendings` in the answer. You only need to know whether a matching row exists."
+    - "If you use a left join, think about where the condition on the year belongs. A book without loans has no date."
+    - "If your result is empty, look for a null in the list that you compare with."
+  why: |
+    You ask whether a row exists, so say it that way: `not exists`. The trap is `b.id not in (select book_id ...)`. One null in that list makes each comparison false or unknown, and you get no rows at all.
+
+    A `left join` works too, but the condition on the year must stand in `on`. In `where`, it removes the books without a loan.
+
+    Ask first: the calendar year, or the last twelve months? The half-open range (from 1 January, before the next 1 January) also stays right if the column becomes a timestamp.
+
+    Cost: an anti join, about one pass over each table. For one book, an index on `lendings (book_id, lent_on)` helps.
+
+- id: a-direct-bus
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 11: A direct bus"
+  title: "A direct bus"
+  part: "Joins"
+  level: medium
+  minutes: 10
+  ask: |
+    Which bus lines take me from `Station` to `Hospital` without changing?
+
+    A line drives its stops in the order of `pos`, which counts 1, 2, 3 without gaps, and only in that direction. Some lines call at the same stop more than once.
+
+    Return `line` and `stops_to_ride`, sorted by `line`. Each line appears once, with its shortest ride. From one stop to the next is 1.
+  tables:
+    stops:
+      columns: "line int not null, pos int not null, stop text not null"
+      rows: |
+        4  | 1 | Station
+        4  | 2 | Market
+        4  | 3 | Hospital
+        7  | 1 | Hospital
+        7  | 2 | Market
+        7  | 3 | Station
+        9  | 1 | Station
+        9  | 2 | Park
+        12 | 1 | Station
+        12 | 2 | Hospital
+        12 | 3 | Park
+        12 | 4 | Hospital
+  start: |
+    select line
+    from stops
+  solution: |
+    select
+      a.line,
+      min(b.pos - a.pos) as stops_to_ride
+    from stops a
+    join stops b
+      on b.line = a.line
+      and b.pos > a.pos
+    where a.stop = 'Station'
+      and b.stop = 'Hospital'
+    group by a.line
+    order by a.line;
+  result: |
+    line | stops_to_ride
+    4    | 2
+    12   | 1
+  ordered: true
+  checks:
+    - name: "A line that calls at the station three times"
+      sql: "insert into stops values (15, 1, 'Station'), (15, 2, 'Market'), (15, 3, 'Station'), (15, 4, 'Hospital'), (15, 5, 'Station'), (15, 6, 'Park'), (15, 7, 'Market'), (15, 8, 'Hospital')"
+    - name: "A line that calls at the hospital before and after the station"
+      sql: "insert into stops values (3, 1, 'Hospital'), (3, 2, 'Station'), (3, 3, 'Park'), (3, 4, 'Hospital')"
+    - name: "No direct line"
+      sql: "delete from stops where line in (4, 12)"
+  hints:
+    - "The answer compares two rows of the same table: where you get on, and where you get off."
+    - "Join the table with itself. What has to be equal in both rows, and what has to be greater?"
+    - "Line 12 gives you two pairs. You want one row per line, with the smaller distance."
+  why: |
+    When an answer compares two rows of one table, join the table with itself. One copy is where you get on, the other where you get off.
+
+    The trap is `where stop in ('Station', 'Hospital')` with `having count(*) = 2`. It finds line 7, which drives the wrong way, and it loses line 12, which stops at the hospital twice.
+
+    Ask first: does the direction matter, and can a line call at a stop more than once?
+
+    Cost: small with an index on `(stop, line, pos)`, because only the rows of two stops are read. For one change, join four copies. For any number of changes, it's a path search with a recursive query and a limit on the depth.
+
+- id: bills-that-are-still-open
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 12: What is still open"
+  title: "What is still open"
+  part: "Joins"
+  level: medium
+  minutes: 10
+  ask: |
+    A vet. Which bills are still open, and how much is missing on each?
+
+    A bill has one or more items and can be paid in parts. All amounts are in cents. Every payment belongs to a bill that has items, but some bills have no payment yet.
+
+    Return `bill_id` and `open_cents`, sorted by `bill_id`. Leave out bills that are paid in full or overpaid.
+  tables:
+    bill_items:
+      columns: "bill_id int not null, cents int not null"
+      rows: |
+        1 | 3000
+        1 | 2000
+        2 | 4500
+        3 | 2500
+    bill_payments:
+      columns: "bill_id int not null, cents int not null"
+      rows: |
+        1 | 1000
+        1 | 1000
+        3 | 2500
+  start: |
+    select bill_id
+    from bill_items
+  solution: |
+    with billed as (
+      select bill_id, sum(cents) as cents
+      from bill_items
+      group by bill_id
+    ),
+    paid as (
+      select bill_id, sum(cents) as cents
+      from bill_payments
+      group by bill_id
+    )
+    select
+      b.bill_id,
+      b.cents - coalesce(p.cents, 0) as open_cents
+    from billed b
+    left join paid p on p.bill_id = b.bill_id
+    where b.cents > coalesce(p.cents, 0)
+    order by b.bill_id;
+  result: |
+    bill_id | open_cents
+    1       | 3000
+    2       | 4500
+  ordered: true
+  checks:
+    - name: "A bill with two equal items and one payment"
+      sql: "insert into bill_items values (4, 1200), (4, 1200); insert into bill_payments values (4, 400)"
+    - name: "A bill that was overpaid"
+      sql: "insert into bill_payments values (2, 5000)"
+    - name: "Nobody has paid anything"
+      sql: "delete from bill_payments"
+  hints:
+    - "Join the two tables for bill 1 only and count the rows. How often does each amount appear?"
+    - "Bring each table to one row per bill before you join them."
+    - "Bill 2 has no payment. What is 4500 minus null?"
+  why: |
+    Two items that meet two payments make four rows, so each amount counts twice. This is called fan-out. Reduce each side to one row per bill before the join.
+
+    `sum(distinct cents)` isn't a repair: the two payments of 1000 are equal, and one disappears. And without `coalesce`, bill 2 vanishes, although it's the one that nobody has paid.
+
+    Ask first: can a bill be paid in parts, and what about overpaid bills?
+
+    Cost: two groupings and a join. For a single bill, filter by `bill_id` on both sides and have an index on it.
+
+    A good test: over all bills, open must equal items minus payments, with overpaid bills included.
+
+- id: two-tents-on-one-pitch
+  topic: problem-solving/sql-problems-hard
+  problem: "Problem 4: Two tents on one pitch"
+  title: "Two tents on one pitch"
+  part: "Joins"
+  level: medium
+  minutes: 10
+  ask: |
+    A campsite. Find the double bookings: two stays on the same pitch that share at least one night.
+
+    `to_day` is the day of departure. If one guest leaves on the 5th and the next arrives on the 5th, that's fine. Every stay has at least one night.
+
+    Return `pitch`, `first_id` and `second_id`, one row for each pair of stays that collide. The smaller id is `first_id`, and each pair appears once.
+  tables:
+    stays:
+      columns: "id int primary key, pitch int not null, from_day date not null, to_day date not null"
+      rows: |
+        1 | 1 | 2026-07-01 | 2026-07-05
+        2 | 1 | 2026-07-05 | 2026-07-08
+        3 | 1 | 2026-07-07 | 2026-07-09
+        4 | 2 | 2026-07-01 | 2026-07-30
+        5 | 2 | 2026-07-03 | 2026-07-04
+        6 | 2 | 2026-07-10 | 2026-07-12
+  start: |
+    select pitch, id
+    from stays
+  solution: |
+    select
+      a.pitch,
+      a.id as first_id,
+      b.id as second_id
+    from stays a
+    join stays b
+      on b.pitch = a.pitch
+      and b.id > a.id
+      -- each one starts before the other ends
+      and a.from_day < b.to_day
+      and b.from_day < a.to_day
+    order by a.pitch, a.id, b.id;
+  result: |
+    pitch | first_id | second_id
+    1     | 2        | 3
+    2     | 4        | 5
+    2     | 4        | 6
+  checks:
+    - name: "Two stays with exactly the same days"
+      sql: "insert into stays values (7, 3, '2026-08-01', '2026-08-03'), (8, 3, '2026-08-01', '2026-08-03')"
+    - name: "The later booking starts earlier"
+      sql: "insert into stays values (7, 1, '2026-06-29', '2026-07-02'), (8, 1, '2026-06-27', '2026-06-29')"
+    - name: "The later booking lies around the older one"
+      sql: "insert into stays values (7, 4, '2026-08-10', '2026-08-12'), (8, 4, '2026-08-01', '2026-08-31')"
+  hints:
+    - "Any two stays of a pitch may collide, not only neighbours. So the table has to meet itself."
+    - "When do two stays **not** collide? One is over before the other begins. Turn that sentence round."
+    - "Compare the ids too, or a stay meets itself and each pair comes twice."
+  why: |
+    Two ranges overlap when **each one starts before the other ends**. This covers every case, also one stay inside another.
+
+    **The trap:** sort by start and compare with the row before, using `lag`. Stay 6 looks fine next to stay 5, but the long stay 4 is still there. With a window function, compare with the latest end so far.
+
+    **Ask first:** may one arrive on the day the other leaves?
+
+    **Cost:** all pairs of a pitch, so 1,000 stays make about 500,000 pairs. The running maximum needs only one sort, but it doesn't list the pairs.
+
+    To make it impossible, use an exclusion constraint on the pitch and `daterange(from_day, to_day)`. A check in the app loses when two requests arrive together.
+
+- id: money-of-the-tour
+  topic: sql-foundations/joins
+  title: "The money of a tour"
+  part: "Joins"
+  level: medium
+  minutes: 10
+  ask: |
+    A band has been on tour. For each concert there can be several ticket payments in `sales` and several bills in `costs`, or none.
+
+    Return one row per concert: `id`, `city`, `income` (the sum of its sales) and `spent` (the sum of its costs). Show 0 where there is nothing. Any order.
+  tables:
+    concerts:
+      columns: "id int primary key, city text not null"
+      rows: |
+        1 | Porto
+        2 | Lyon
+        3 | Graz
+    sales:
+      columns: "id int primary key, concert_id int not null, eur int not null"
+      rows: |
+        1 | 1 | 900
+        2 | 1 | 600
+        3 | 2 | 1200
+    costs:
+      columns: "id int primary key, concert_id int not null, eur int not null"
+      rows: |
+        1 | 1 | 400
+        2 | 1 | 250
+        3 | 2 | 500
+        4 | 3 | 300
+  start: |
+    select c.id, c.city
+    from concerts c
+  solution: |
+    with s as (
+      select concert_id, sum(eur) as eur
+      from sales
+      group by concert_id
+    ), k as (
+      select concert_id, sum(eur) as eur
+      from costs
+      group by concert_id
+    )
+    select c.id, c.city,
+      coalesce(s.eur, 0) as income,
+      coalesce(k.eur, 0) as spent
+    from concerts c
+    left join s on s.concert_id = c.id
+    left join k on k.concert_id = c.id
+  result: |
+    id | city  | income | spent
+    1  | Porto | 1500   | 650
+    2  | Lyon  | 1200   | 500
+    3  | Graz  | 0      | 300
+  checks:
+    - name: "Two sales of the same amount"
+      sql: "insert into sales values (4, 1, 600)"
+    - name: "A concert with nothing yet"
+      sql: "insert into concerts values (4, 'Bern')"
+    - name: "A second concert in the same city"
+      sql: "insert into concerts values (5, 'Porto'); insert into sales values (5, 5, 700); insert into costs values (5, 5, 100)"
+  hints:
+    - "Join all three tables without any sum and look at the rows for Porto. How many are there, and why?"
+    - "Bring each side down to one row per concert before the tables meet."
+  why: |
+    Porto has 2 sales and 2 costs. Joined in one query they give 4 rows, and both sums are doubled: 3000 and 1300. Nothing fails, and Lyon with one of each looks right, so a small test doesn't show it.
+
+    One "many" side per join is safe to sum. With two, group each to one row per key first. `sum(distinct eur)` is no repair: it loses the second sale of the same amount.
+
+    Two scalar subqueries in the select list are right as well, and fine for a short list with an index on `concert_id`. In the interview, say the grain aloud: "one row per concert", and check the result against a plain `sum` over `sales`.
+
+- id: running-partners
+  topic: sql-foundations/joins
+  title: "Running partners"
+  part: "Joins"
+  level: medium
+  minutes: 10
+  ask: |
+    A running club wants to suggest partners. Two runners fit if they live in the same district and their pace differs by at most 10 seconds per kilometre. A runner whose `district` is null fits nobody.
+
+    Return each pair once, as the names `runner` and `partner`. The one with the lower `id` is the `runner`. Two runners can have the same name. The pairs can come in any order.
+  tables:
+    runners:
+      columns: "id int primary key, name text not null, district text, pace int not null"
+      rows: |
+        1 | Ada  | North | 330
+        2 | Bo   | North | 335
+        3 | Cem  | South | 300
+        4 | Dana | South | 310
+        5 | Eli  | North | 360
+        6 | Fay  | null  | 332
+        7 | Gil  | South | 295
+  start: |
+    select a.name as runner
+    from runners a
+  solution: |
+    select a.name as runner, b.name as partner
+    from runners a
+    join runners b on b.district = a.district
+      and b.id > a.id
+      and abs(b.pace - a.pace) <= 10
+  result: |
+    runner | partner
+    Ada    | Bo
+    Cem    | Gil
+    Cem    | Dana
+  checks:
+    - name: "Two runners with the same pace"
+      sql: "insert into runners values (8, 'Hugo', 'North', 360)"
+    - name: "Two runners with the same name"
+      sql: "insert into runners values (9, 'Eli', 'North', 355)"
+    - name: "Two runners without a district"
+      sql: "insert into runners values (10, 'Ines', null, 332)"
+  hints:
+    - "The same table can stand in the query twice, under two names."
+    - "Without a rule, each pair comes back as (Ada, Bo) and as (Bo, Ada), and everybody is paired with themselves. One comparison stops both."
+    - "Compare a column that is different for every runner. Names and paces can be equal."
+  why: |
+    A self join is an ordinary join with two aliases. `b.id > a.id` does two jobs: nobody pairs with themselves, and each pair comes once. Use the key for it. With `b.pace > a.pace` two runners with the same pace lose each other, and `b.name <> a.name` drops two people called Eli.
+
+    Null districts need no extra work here, because `null = null` isn't true. Say that you've thought of it.
+
+    The cost: a district with 1,000 runners has nearly 500,000 pairs to look at. With an index on `(district, pace)` and the condition written as `b.pace between a.pace - 10 and a.pace + 10`, the database can read only the neighbours.
+
+- id: recipes-you-can-cook-now
+  topic: sql-foundations/subqueries-ctes-and-set-operations
+  title: "Recipes you can cook now"
+  part: "Joins"
+  level: medium
+  minutes: 12
+  ask: |
+    A cooking app knows what's in your kitchen. You can cook a recipe if the kitchen has **every** ingredient, and at least as many grams as the recipe needs. Look at each recipe on its own.
+
+    An item stands at most once in the kitchen and at most once in a recipe. An item you don't have isn't in `kitchen`. A recipe without any line in `ingredients` isn't finished, so leave it out.
+
+    Return the `name` of each recipe you can cook, in any order.
+  tables:
+    recipes:
+      columns: "id int primary key, name text not null"
+      rows: |
+        1 | Pancakes
+        2 | Tomato soup
+        3 | Omelette
+        4 | Bread
+    ingredients:
+      columns: "recipe_id int not null, item text not null, grams int not null"
+      rows: |
+        1 | flour    | 250
+        1 | milk     | 300
+        1 | eggs     | 120
+        2 | tomatoes | 600
+        2 | butter   | 20
+        3 | eggs     | 180
+        3 | butter   | 20
+        4 | flour    | 600
+        4 | butter   | 10
+    kitchen:
+      columns: "item text primary key, grams int not null"
+      rows: |
+        flour  | 500
+        milk   | 300
+        eggs   | 240
+        butter | 50
+  start: |
+    select r.name
+    from recipes r
+  solution: |
+    select r.name
+    from recipes r
+    where exists (
+      select 1 from ingredients i where i.recipe_id = r.id
+    )
+    -- no ingredient of which there is too little
+    and not exists (
+      select 1
+      from ingredients i
+      left join kitchen k on k.item = i.item
+      where i.recipe_id = r.id
+        and i.grams > coalesce(k.grams, 0)
+    )
+  result: |
+    name
+    Pancakes
+    Omelette
+  checks:
+    - name: "A recipe without ingredients"
+      sql: "insert into recipes values (5, 'Lasagne')"
+    - name: "The kitchen is empty"
+      sql: "delete from kitchen"
+    - name: "One gram is missing"
+      sql: "update kitchen set grams = 299 where item = 'milk'"
+    - name: "A second recipe called Omelette, without its cheese"
+      sql: "insert into recipes values (5, 'Omelette'); insert into ingredients values (5, 'eggs', 120), (5, 'cheese', 60)"
+  hints:
+    - "\"Every\" is hard to say in SQL. Turn it round: there is no ingredient that ..."
+    - "What makes an ingredient a problem? There are two ways: too little of it, or none at all."
+    - "With an inner join the tomatoes disappear before anybody can miss them."
+  why: |
+    "Every" becomes "there is none that isn't". The turned question is true for an empty list too, so an unfinished recipe passes until you ask for at least one ingredient.
+
+    The missing item is the second trap. After the left join its amount is null, and `600 > null` is unknown, so the soup looks fine. `coalesce(k.grams, 0)` says what a missing row means here.
+
+    Grouping works as well: left join the kitchen on item and enough grams, then `having count(*) = count(k.item)`. It skips unfinished recipes by itself.
+
+    Ask first what an empty list means. It's the case that the person who gives the task has often not thought of.
+
+- id: match-the-money
+  topic: problem-solving/sql-problems-hard
+  problem: "Problem 6: Match the money"
+  title: "Match the money"
+  part: "Joins"
+  level: hard
+  minutes: 15
+  ask: |
+    A rowing club. Members owe fees, and the bank sends a list of transfers. Match them, and show what's left on both sides.
+
+    A fee and a transfer match when the member and the amount are the same. Each fee and each transfer is used **once**. If a member has several equal ones, the oldest fee (`due_on`) takes the oldest transfer (`paid_on`), the second takes the second, and so on. On the same day, the smaller id is the older one.
+
+    Return `due` (the id of the fee), `transfer` (its id), `member` and `state`. The state is `matched`, `not paid` for a fee without a transfer, or `no fee for it` for a transfer without a fee. The id that's missing is null.
+  tables:
+    dues:
+      columns: "id int primary key, member int not null, cents int not null, due_on date not null"
+      rows: |
+        1 | 17 | 2500 | 2026-01-01
+        2 | 17 | 2500 | 2026-02-01
+        3 | 21 | 2500 | 2026-01-01
+        4 | 30 | 4000 | 2026-01-01
+    transfers:
+      columns: "id int primary key, member int not null, cents int not null, paid_on date not null"
+      rows: |
+        101 | 17 | 2500 | 2026-01-03
+        102 | 17 | 2500 | 2026-02-02
+        103 | 21 | 2500 | 2026-01-05
+        104 | 21 | 2500 | 2026-01-06
+        105 | 30 | 3950 | 2026-01-04
+  start: |
+    select id as due, member
+    from dues
+  solution: |
+    with d as (
+      select
+        id, member, cents,
+        row_number() over (
+          partition by member, cents
+          order by due_on, id) as n
+      from dues
+    ),
+    t as (
+      select
+        id, member, cents,
+        row_number() over (
+          partition by member, cents
+          order by paid_on, id) as n
+      from transfers
+    )
+    select
+      d.id as due,
+      t.id as transfer,
+      coalesce(d.member, t.member) as member,
+      case
+        when t.id is null then 'not paid'
+        when d.id is null then 'no fee for it'
+        else 'matched'
+      end as state
+    from d
+    full join t
+      on t.member = d.member
+      and t.cents = d.cents
+      and t.n = d.n
+    order by member, transfer nulls last;
+  result: |
+    due  | transfer | member | state
+    1    | 101      | 17     | matched
+    2    | 102      | 17     | matched
+    3    | 103      | 21     | matched
+    null | 104      | 21     | no fee for it
+    null | 105      | 30     | no fee for it
+    4    | null     | 30     | not paid
+  checks:
+    - name: "Two amounts, paid in the other order"
+      sql: "insert into dues values (5, 40, 1000, '2026-01-01'), (6, 40, 2500, '2026-02-01'); insert into transfers values (106, 40, 2500, '2026-01-10'), (107, 40, 1000, '2026-02-10')"
+    - name: "The transfer with the smallest id was paid last"
+      sql: "insert into transfers values (100, 17, 2500, '2026-03-01')"
+    - name: "Two equal fees that are due on the same day"
+      sql: "insert into dues values (6, 21, 2500, '2026-01-01'), (5, 21, 2500, '2026-01-01')"
+    - name: "The bank sends an empty list"
+      sql: "delete from transfers"
+  hints:
+    - "Join on member and amount and look at member 17. Two fees and two transfers make how many rows?"
+    - "Give equal fees a number, and equal transfers too. The number can be part of the join."
+    - "Which join keeps the rest of both sides?"
+  why: |
+    When a value isn't unique on both sides, the join multiplies: two equal fees and two equal transfers make four pairs. Number both sides, and "each one once" becomes a join on the number.
+
+    **The trap:** an inner join shows only success. The list of what doesn't match is the reason for the task, and `full join` keeps it.
+
+    **Ask first:** must the amounts be equal? Here yes. The 3950 for a fee of 4000 goes to a second pass that suggests, and a person confirms.
+
+    **Cost:** a sort of each side, then a hash or merge join. MySQL 8.4 has no `full join`: write a `left join`, then `union all` with the transfers that found no fee.
+
+- id: people-you-may-know
+  topic: problem-solving/sql-problems-hard
+  problem: "Problem 9: People you may know"
+  title: "People you may know"
+  part: "Joins"
+  level: hard
+  minutes: 15
+  ask: |
+    A hiking app stores a friendship as one row with two names. It works in both directions, and either name can stand first. Now and then a pair is stored twice, once in each direction. Suggest new friends for Ana: friends of her friends.
+
+    Return:
+
+    - `suggestion`, the name. Not Ana, and nobody who's her friend already
+    - `in_common`, the number of friends they share with Ana
+    - `via`, the names of these friends, by the alphabet, joined with a comma and a space
+
+    The most friends in common come first, then the names by the alphabet.
+  tables:
+    friends:
+      columns: "a text not null, b text not null"
+      rows: |
+        Ana | Ben
+        Ana | Cem
+        Dia | Ben
+        Cem | Dia
+        Cem | Eli
+        Ben | Cem
+  start: |
+    select b as friend
+    from friends
+    where a = 'Ana'
+  solution: |
+    with links as (
+      select a as me, b as friend from friends
+      union
+      select b, a from friends
+    )
+    select
+      f2.friend as suggestion,
+      count(*) as in_common,
+      string_agg(f1.friend, ', ' order by f1.friend) as via
+    from links f1
+    join links f2 on f2.me = f1.friend
+    where f1.me = 'Ana'
+      and f2.friend <> 'Ana'
+      and not exists (
+        select 1
+        from links own
+        where own.me = 'Ana'
+          and own.friend = f2.friend
+      )
+    group by f2.friend
+    order by in_common desc, suggestion;
+  result: |
+    suggestion | in_common | via
+    Dia        | 2         | Ben, Cem
+    Eli        | 1         | Cem
+  ordered: true
+  checks:
+    - name: "Pairs that are stored in both directions"
+      sql: "insert into friends values ('Ben', 'Ana'), ('Dia', 'Cem'), ('Eli', 'Cem')"
+    - name: "Ana stands second in a new friendship"
+      sql: "insert into friends values ('Eli', 'Ana'), ('Fay', 'Eli')"
+    - name: "Equal numbers, and somebody who's three steps away"
+      sql: "insert into friends values ('Cem', 'Bea'), ('Dia', 'Gus')"
+    - name: "Ana has no friends yet"
+      sql: "delete from friends where a = 'Ana'"
+  hints:
+    - "The row says Dia, Ben. Ask it for the friends of Ben. Make a first step in which every friendship stands in both directions."
+    - "Use this list twice, one step after the other: from Ana to a friend, and from this friend to the next person."
+    - "Then take out Ana herself and the friends she has. Group by the person who's left."
+  why: |
+    One row per friendship saves space, but each question needs both directions. So build them in a first step. `union` also protects the count when a pair was stored twice.
+
+    **The traps:** without the second direction, Dia is found only through Cem. Without `not exists`, the app suggests Ben, whom Ana already has.
+
+    **Ask first:** which suggestion comes first? Here, the number of friends in common.
+
+    **Cost:** friends times their friends. With 200 each, that's 40,000 rows for one person, which is fine. One guide with 50,000 friends changes that, so leave very large accounts out as a bridge. For a real table, I'd store both directions with a primary key on `(me, friend)`.
+
+- id: from-the-seat-map-to-the-ticket
+  topic: problem-solving/sql-problems-hard
+  problem: "Problem 5: From the seat map to the ticket"
+  title: "From the seat map to the ticket"
+  part: "Joins"
+  level: hard
+  minutes: 20
+  ask: |
+    A theatre sells tickets. How many visitors who open a show go on to pick a seat, and how many of those pay?
+
+    - Start from the visitor's **first** `show`.
+    - Their seat is the first `seat` after that show. It counts only if it comes at most 24 hours after the show.
+    - Their payment is the first `pay` after that seat. It counts only if it comes at most 24 hours after the seat.
+
+    "After" means at a later time. Earlier steps and steps in between don't matter.
+
+    Return one row with three numbers of visitors: `shows`, `seats` and `pays`. Without any rows, all three are 0.
+  tables:
+    steps:
+      columns: "visitor text not null, step text not null, at timestamp not null"
+      rows: |
+        v1 | show | 2026-12-01 10:00:00
+        v1 | seat | 2026-12-01 10:02:00
+        v1 | pay  | 2026-12-01 10:06:00
+        v3 | show | 2026-12-01 12:00:00
+        v3 | seat | 2026-12-01 12:04:00
+        v4 | seat | 2026-12-01 13:00:00
+        v4 | show | 2026-12-01 13:05:00
+        v4 | seat | 2026-12-01 13:06:00
+        v4 | pay  | 2026-12-01 13:10:00
+        v5 | show | 2026-12-01 14:00:00
+        v5 | seat | 2026-12-01 14:03:00
+        v5 | pay  | 2026-12-05 09:00:00
+  start: |
+    select visitor, min(at) as at
+    from steps
+    where step = 'show'
+    group by visitor
+  solution: |
+    with opened as (
+      select visitor, min(at) as at
+      from steps
+      where step = 'show'
+      group by visitor
+    )
+    select
+      count(o.at) as shows,
+      count(s.at) as seats,
+      count(p.at) as pays
+    from opened o
+    left join lateral (
+      select min(at) as at
+      from steps
+      where visitor = o.visitor
+        and step = 'seat'
+        and at > o.at
+        and at <= o.at + interval '1 day'
+    ) s on true
+    left join lateral (
+      select min(at) as at
+      from steps
+      where visitor = o.visitor
+        and step = 'pay'
+        and at > s.at
+        and at <= s.at + interval '1 day'
+    ) p on true;
+  result: |
+    shows | seats | pays
+    4     | 4     | 2
+  checks:
+    - name: "One only pays, one picks a seat four days after the first look"
+      sql: "insert into steps values ('v2', 'pay', '2026-12-01 11:00'), ('v6', 'show', '2026-12-01 10:00'), ('v6', 'show', '2026-12-05 10:00'), ('v6', 'seat', '2026-12-05 10:05')"
+    - name: "Pages opened twice, midnight in between, and exactly 24 hours"
+      sql: "insert into steps values ('v6', 'show', '2026-12-01 23:50'), ('v6', 'show', '2026-12-01 23:55'), ('v6', 'seat', '2026-12-02 00:10'), ('v6', 'seat', '2026-12-02 00:12'), ('v6', 'pay', '2026-12-02 23:59'), ('v7', 'show', '2026-12-01 22:00'), ('v7', 'seat', '2026-12-01 23:50'), ('v7', 'pay', '2026-12-02 00:05'), ('v8', 'show', '2026-12-01 10:00'), ('v8', 'seat', '2026-12-02 10:00'), ('v8', 'pay', '2026-12-03 10:00')"
+    - name: "A payment before the seat, and one too late for the first seat"
+      sql: "insert into steps values ('v6', 'show', '2026-12-01 10:00'), ('v6', 'pay', '2026-12-01 10:01'), ('v6', 'seat', '2026-12-01 10:05'), ('v7', 'show', '2026-12-01 10:00'), ('v7', 'seat', '2026-12-01 10:05'), ('v7', 'seat', '2026-12-02 09:00'), ('v7', 'pay', '2026-12-02 12:00')"
+    - name: "No steps at all"
+      sql: "delete from steps"
+  hints:
+    - "Begin with one row for each visitor: the time of their first show. Everybody who's missing there isn't in the funnel."
+    - "For each of these rows, look for the next step after the one before. Which join lets a subquery use the row on its left?"
+    - "`count(column)` skips nulls. So keep the visitors who stopped, with a null for the step they didn't take."
+  why: |
+    A funnel is "the next step **after** the one before", for each visitor. That's a `lateral` join, twice.
+
+    **The trap:** taking the first `show`, `seat` and `pay` of each visitor and comparing the three times. Visitor v4 picked a seat from an old bookmark, then went the normal way and paid. They'd fall out. Counting visitors per step is worse, because it ignores the order.
+
+    **Ask first:** must the steps come in this order, and within what time? Does each visit count, or only the first?
+
+    **Cost:** two small lookups per visitor with an index on `(visitor, step, at)`. In a warehouse without indexes, window functions over one sort are usually better.
+
+- id: members-in-the-table-twice
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 4: Members who are in the table twice"
+  title: "Members who are in the table twice"
+  part: "Groups and totals"
+  level: easy
+  minutes: 7
+  ask: |
+    Some members of a club registered more than once. Find them by their e-mail address. Capitals and spaces around the address don't matter. Members without an address (null) can't be compared, so leave them out.
+
+    Return one row per address that occurs more than once, in any order:
+
+    - `address`: in small letters, without spaces around it
+    - `times`: how often it occurs
+    - `ids`: an array of the member ids, the smallest first
+  tables:
+    members:
+      columns: "id int primary key, name text not null, email text"
+      rows: |
+        1 | Ana    | ana@example.com
+        2 | Ana S. | Ana@Example.com
+        3 | Ben    | ben@example.com
+        4 | Cleo   | null
+        5 | Dan    | null
+        6 | Ben    | ben.k@example.com
+  start: |
+    select email
+    from members
+  solution: |
+    select
+      lower(trim(email)) as address,
+      count(*) as times,
+      array_agg(id order by id) as ids
+    from members
+    where email is not null
+    group by lower(trim(email))
+    having count(*) > 1;
+  result: |
+    address         | times | ids
+    ana@example.com | 2     | {1,2}
+  checks:
+    - name: "An address with spaces around it"
+      sql: "insert into members values (7, 'Benny', '  Ben@example.com ')"
+    - name: "Three times the same address, the oldest member added last"
+      sql: "insert into members values (0, 'Ana Silva', 'ANA@EXAMPLE.COM')"
+    - name: "Nobody is there twice"
+      sql: "delete from members where id = 2"
+  hints:
+    - "Two rows belong together when their cleaned address is equal. You can group by an expression."
+    - "A condition on a whole group doesn't go into `where`."
+    - "`array_agg` can take an `order by` inside its brackets."
+  why: |
+    Clean the value, group by it, and keep the groups with more than one row. The trap is the nulls. Two nulls aren't equal in a comparison, yet `group by` puts them into one group. Cleo and Dan would come out as one person.
+
+    Ask first: what makes two rows the same person? A name isn't enough, since there are two Bens.
+
+    Cost: one pass and a hash table. A plain index on `email` doesn't help, because the query groups by an expression.
+
+    To stop it from happening again, merge the rows, then add `create unique index on members (lower(trim(email)))`. It also holds when two requests arrive at the same moment.
+
+- id: bad-reviews-per-version
+  topic: sql-foundations/grouping-and-aggregates
+  title: "Bad reviews per version"
+  part: "Groups and totals"
+  level: easy
+  minutes: 7
+  ask: |
+    An app gets reviews with 1 to 5 stars. Some people only write a text, and then `stars` is null.
+
+    Return one row per version, in any order:
+
+    - `version`
+    - `reviews`: all its reviews, with or without stars
+    - `bad`: how many gave 1 or 2 stars
+    - `avg_stars`: the average of the stars that were given, rounded to two digits after the point. Null if no review of the version has stars.
+  tables:
+    reviews:
+      columns: "id int primary key, version text not null, stars int"
+      rows: |
+        1 | 5.0 | 5
+        2 | 5.0 | 4
+        3 | 5.0 | null
+        4 | 5.1 | 1
+        5 | 5.1 | 2
+        6 | 5.1 | 5
+        7 | 5.1 | null
+  start: |
+    select version
+    from reviews
+    group by version
+  solution: |
+    select version,
+      count(*) as reviews,
+      count(*) filter (where stars <= 2) as bad,
+      round(avg(stars), 2) as avg_stars
+    from reviews
+    group by version
+  result: |
+    version | reviews | bad | avg_stars
+    5.0     | 3       | 0   | 4.50
+    5.1     | 4       | 2   | 2.67
+  checks:
+    - name: "A version where nobody gave stars"
+      sql: "insert into reviews values (8, '5.2', null), (9, '5.2', null)"
+    - name: "A review with three stars"
+      sql: "insert into reviews values (8, '5.0', 3)"
+  hints:
+    - "Which form of `count` counts rows, and which one skips nulls?"
+    - "A `where` for the bad reviews would also change the other two numbers. You need a condition for one aggregate only."
+    - "If `bad` is the number of all reviews with stars: `count` counts every value that isn't null, and false isn't null."
+  why: |
+    `where` filters for the whole query, `filter` for one aggregate. So one pass over the table gives several numbers, and a version without bad reviews still shows 0.
+
+    The trap is `count(stars <= 2)`. The condition gives true or false, neither is null, so both are counted. Where `filter` doesn't exist, as in SQL Server, write `sum(case when stars <= 2 then 1 else 0 end)`.
+
+    `avg` skips nulls by itself. `coalesce(stars, 0)` would turn "said nothing" into "zero stars". Ask what the share of bad reviews should be divided by: all reviews, or only those with stars. Both are used, and the column name should say which.
+
+- id: parking-meters-to-replace
+  topic: sql-foundations/grouping-and-aggregates
+  title: "Parking meters to replace"
+  part: "Groups and totals"
+  level: easy
+  minutes: 7
+  ask: |
+    A town replaces a parking meter if it had faults on three or more different days in May 2026. When a meter is broken, several people often report it on the same day. That counts as one day.
+
+    Return `meter` and `days`, the number of different days in May 2026 with a fault. Only the meters to replace, in any order.
+  tables:
+    faults:
+      columns: "id int primary key, meter text not null, reported_on date not null"
+      rows: |
+        1  | A1 | 2026-05-02
+        2  | A1 | 2026-05-02
+        3  | A1 | 2026-05-09
+        4  | B4 | 2026-05-04
+        5  | B4 | 2026-05-11
+        6  | B4 | 2026-05-20
+        7  | C2 | 2026-04-28
+        8  | C2 | 2026-05-03
+        9  | C2 | 2026-05-30
+        10 | D7 | 2026-05-05
+        11 | D7 | 2026-05-06
+        12 | D7 | 2026-05-07
+  start: |
+    select meter
+    from faults
+    group by meter
+  solution: |
+    select meter, count(distinct reported_on) as days
+    from faults
+    where reported_on >= date '2026-05-01'
+      and reported_on < date '2026-06-01'
+    group by meter
+    having count(distinct reported_on) >= 3
+  result: |
+    meter | days
+    B4    | 3
+    D7    | 3
+  checks:
+    - name: "A fault on the last day of May"
+      sql: "insert into faults values (13, 'C2', '2026-05-31')"
+    - name: "A fault on 1 June"
+      sql: "insert into faults values (13, 'A1', '2026-06-01'), (14, 'B4', '2026-06-01')"
+    - name: "A fault that is reported twice on the third day"
+      sql: "insert into faults values (13, 'B4', '2026-05-20')"
+    - name: "A fault in May of the year before"
+      sql: "insert into faults values (13, 'C2', '2025-05-12')"
+  hints:
+    - "One condition is about single reports, the other about a whole meter. They stand in two different clauses."
+    - "Meter A1 has three reports in May and still stays. What do you have to count?"
+  why: |
+    `where` works on rows before grouping, `having` on groups after it. The month is a fact about one report, so it goes in `where`. "Three or more days" exists only once the group is complete.
+
+    `count(*)` counts reports and would replace A1. `count(distinct reported_on)` counts days. Say the unit aloud before you count: reports, days or meters.
+
+    Standard SQL has no alias in `having`, and Postgres doesn't allow it either, so the count stands there twice. It's still calculated once.
+
+    Ask first: "Is `reported_on` a date or a moment?" With a timestamp you'd have to turn it into a local day before you count.
+
+- id: how-full-are-the-buses
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 5: How full are the buses"
+  title: "How full are the buses"
+  part: "Groups and totals"
+  level: easy
+  minutes: 8
+  ask: |
+    A bus company wants to know how full its buses are, in percent. `riders` is null when the counter was broken. Leave these trips out completely. An empty bus has 0 riders, and it counts.
+
+    Return one row per line, sorted by `line`, with both numbers rounded to one decimal:
+
+    - `line`
+    - `per_trip`: the average of the percentages of the single trips
+    - `per_seat`: all riders of the line in percent of all its seats
+
+    A line without any counted trip doesn't appear.
+  tables:
+    trips:
+      columns: "id int primary key, line int not null, seats int not null, riders int"
+      rows: |
+        1 | 4 | 20 | 18
+        2 | 4 | 80 | 20
+        3 | 7 | 50 | 25
+        4 | 7 | 50 | 30
+        5 | 7 | 50 | null
+  start: |
+    select line
+    from trips
+  solution: |
+    select
+      line,
+      round(avg(100.0 * riders / seats), 1) as per_trip,
+      round(100.0 * sum(riders) / sum(seats), 1) as per_seat
+    from trips
+    where riders is not null
+    group by line
+    order by line;
+  result: |
+    line | per_trip | per_seat
+    4    | 57.5     | 38.0
+    7    | 55.0     | 55.0
+  ordered: true
+  checks:
+    - name: "An empty bus on line 4"
+      sql: "insert into trips values (6, 4, 50, 0)"
+    - name: "A line whose counters were all broken"
+      sql: "insert into trips values (6, 9, 40, null), (7, 9, 60, null)"
+    - name: "Three trips that need rounding"
+      sql: "insert into trips values (6, 11, 30, 11), (7, 11, 45, 7), (8, 11, 70, 33)"
+  hints:
+    - "In Postgres, 18 / 20 is 0, because both are whole numbers."
+    - "One number is an average of percentages. The other divides two sums."
+    - "`sum` skips a null by itself. Does it also skip the seats of that trip?"
+  why: |
+    A small full bus and a big empty one give two right answers. Line 4 is 57.5 % full per trip, but only 38 of its 100 seats were used. Ask which one they need: an operator who pays for seats wants the second.
+
+    Two traps: whole numbers divide to whole numbers, so multiply by `100.0` first. And `sum(riders)` skips the null while `sum(seats)` still counts that trip, so filter the row out.
+
+    Cost: one pass. If it runs often, store riders and seats per line and day. Never store only the percentages, because you can't combine them later.
+
+- id: patients-who-dont-come
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 6: Patients who don't come"
+  title: "Patients who don't come"
+  part: "Groups and totals"
+  level: medium
+  minutes: 8
+  ask: |
+    A clinic. What is the no-show rate of each doctor?
+
+    The status of a visit is `done`, `no_show`, `cancelled` or `booked`. The rate is the number of `no_show` visits in percent of all visits that are `done` or `no_show`. The other two don't count.
+
+    Return `doctor` and `no_show_pct`, rounded to one decimal, sorted by `doctor`. Every doctor in the table appears. If a doctor has no visit that counts, `no_show_pct` is null.
+  tables:
+    visits:
+      columns: "id int primary key, doctor text not null, status text not null"
+      rows: |
+        1 | Adler | done
+        2 | Adler | no_show
+        3 | Adler | done
+        4 | Adler | cancelled
+        5 | Bose  | no_show
+        6 | Bose  | done
+        7 | Costa | booked
+        8 | Costa | cancelled
+  start: |
+    select doctor
+    from visits
+  solution: |
+    select
+      doctor,
+      round(100.0
+        * count(*) filter (where status = 'no_show')
+        / nullif(count(*) filter (
+            where status in ('done', 'no_show')), 0)
+      , 1) as no_show_pct
+    from visits
+    group by doctor
+    order by doctor;
+  result: |
+    doctor | no_show_pct
+    Adler  | 33.3
+    Bose   | 50.0
+    Costa  | null
+  ordered: true
+  checks:
+    - name: "A doctor whose patients all came"
+      sql: "insert into visits values (9, 'Dahl', 'done'), (10, 'Dahl', 'done')"
+    - name: "A doctor whose patients all stayed away"
+      sql: "insert into visits values (9, 'Costa', 'no_show')"
+    - name: "All visits are still to come"
+      sql: "update visits set status = 'booked'"
+  hints:
+    - "You need two counts from the same rows. `count(*) filter (where ...)` gives each one its own condition."
+    - "A `where` on the status would remove Costa. Keep all the rows and put the conditions into the counts."
+    - "`nullif(x, 0)` turns a 0 into null, and dividing by null gives null, not an error."
+  why: |
+    The question to ask first is "out of what?". A visit that was cancelled in time, or that is still to come, can't be a no-show.
+
+    `filter` gives each count its own condition in one pass over the table. In MySQL 8.4 or SQL Server, write `sum(case when ... then 1 else 0 end)`.
+
+    The trap is Costa. Without `nullif(..., 0)`, the query stops with `division by zero` for all doctors. Null says "not known yet", which is honest. A 0 would look like a perfect record.
+
+    Say in the interview that small numbers mislead: one of two patients is 50 %. A minimum in `having`, such as ten visits that count, makes the list fair.
+
+- id: the-typical-wait
+  topic: problem-solving/sql-problems-hard
+  problem: "Problem 3: The typical wait"
+  title: "The typical wait"
+  part: "Groups and totals"
+  level: medium
+  minutes: 10
+  ask: |
+    A clinic with two houses. What's a typical waiting time, and where do the worst ten percent begin? `minutes` is null when the patient left before being seen.
+
+    Return one row for each house:
+
+    - `house`
+    - `mean`, the average wait
+    - `p50` and `p90`, the 50th and the 90th percentile. Between two waits, calculate the value as Postgres's `percentile_cont` does
+    - `gave_up`, the number of patients who left
+
+    Round `mean`, `p50` and `p90` to one decimal place. Patients who left don't count in these three. If everybody in a house left, the three are null.
+  tables:
+    waits:
+      columns: "house text not null, minutes int"
+      rows: |
+        North | 5
+        North | 6
+        North | 7
+        North | 8
+        North | 94
+        North | null
+        South | 10
+        South | 12
+        South | 14
+        South | 20
+  start: |
+    select house
+    from waits
+    group by house
+  solution: |
+    select
+      house,
+      round(avg(minutes), 1) as mean,
+      round(percentile_cont(0.5) within group (
+        order by minutes)::numeric, 1) as p50,
+      round(percentile_cont(0.9) within group (
+        order by minutes)::numeric, 1) as p90,
+      count(*) - count(minutes) as gave_up
+    from waits
+    group by house
+    order by house;
+  result: |
+    house | mean | p50  | p90  | gave_up
+    North | 24.0 | 7.0  | 59.6 | 1
+    South | 14.0 | 13.0 | 18.2 | 0
+  checks:
+    - name: "A house where everybody left"
+      sql: "insert into waits values ('West', null), ('West', null)"
+    - name: "A wait of 0 minutes is a wait"
+      sql: "insert into waits values ('South', 0), ('South', null)"
+    - name: "A house with a single patient"
+      sql: "insert into waits values ('East', 33)"
+  hints:
+    - "Which aggregates skip nulls by themselves, and which one counts every row?"
+    - "A percentile needs the values in order. The order goes into `within group (...)`."
+    - "The percentile comes back as a floating point number. `round` with a number of digits wants a `numeric`."
+  why: |
+    One patient waited 94 minutes, so the mean of North says 24, which happened to nobody. The median says 7. For waits and response times, show percentiles.
+
+    `percentile_cont` calculates between two values, and `percentile_disc` returns a value that exists: here 12 for South, not 13.
+
+    **The trap:** a `where minutes is not null` also removes the people who gave up, and they're the worst news in the table.
+
+    **Ask first:** what does null mean?
+
+    **Cost:** all values of a group have to be sorted. And percentiles can't be averaged: the median of the clinic comes from the single waits, not from 7 and 13.
+
+- id: price-of-a-kilo-of-coffee
+  topic: sql-foundations/grouping-and-aggregates
+  title: "What a kilo of coffee costs"
+  part: "Groups and totals"
+  level: medium
+  minutes: 10
+  ask: |
+    A coffee roaster buys beans. Each delivery has a weight in `kg` and a price per kilo. `eur_per_kg` is null until the invoice arrives.
+
+    Return one row per country, in any order:
+
+    - `country`
+    - `kg`: the weight of all its deliveries
+    - `avg_eur`: what a kilo costs on average, so money divided by weight, rounded to two digits after the point. Deliveries without a price don't count here, neither their money nor their weight. Null if the country has no price at all yet.
+  tables:
+    deliveries:
+      columns: "id int primary key, country text not null, kg int not null check (kg > 0), eur_per_kg numeric(6,2)"
+      rows: |
+        1 | Kenya  | 100 | 8.00
+        2 | Kenya  | 20  | 11.00
+        3 | Brazil | 300 | 5.00
+        4 | Brazil | 100 | 6.00
+        5 | Brazil | 200 | null
+        6 | Peru   | 50  | 7.00
+  start: |
+    select country, sum(kg) as kg
+    from deliveries
+    group by country
+  solution: |
+    select country,
+      sum(kg) as kg,
+      round(sum(kg * eur_per_kg)
+        / sum(kg) filter (where eur_per_kg is not null),
+        2) as avg_eur
+    from deliveries
+    group by country
+  result: |
+    country | kg  | avg_eur
+    Kenya   | 120 | 8.50
+    Peru    | 50  | 7.00
+    Brazil  | 600 | 5.25
+  checks:
+    - name: "A country without any price yet"
+      sql: "insert into deliveries values (7, 'India', 80, null)"
+    - name: "A small and expensive delivery"
+      sql: "insert into deliveries values (7, 'Peru', 1, 60.00)"
+    - name: "Two deliveries of the same weight"
+      sql: "insert into deliveries values (7, 'Kenya', 100, 9.00)"
+  hints:
+    - "100 kilos at 8 euros and 20 kilos at 11 euros: how much money is that, for how many kilos?"
+    - "`kg * eur_per_kg` is null without a price, and `sum` skips it. Does the weight below the line skip it too?"
+    - "Two sums over the same table, and one of them needs a condition of its own."
+  why: |
+    `avg(eur_per_kg)` counts 20 expensive kilos as much as 100 cheap ones. A price per kilo is a ratio, so sum the money, sum the weight, and divide once at the end.
+
+    Then the null. `sum(kg * eur_per_kg)` leaves out the delivery without a price, but `sum(kg)` still counts its 200 kilos. Brazil falls from 5.25 to 3.50, and nothing warns you. Both sides of a division have to cover the same rows.
+
+    The same goes for average order value, conversion and speed. In the interview, name the unit above and below the line first, and ask how much weight is still without a price: with a large share, the average says little.
+
+- id: the-league-table
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 14: The league table"
+  title: "The league table"
+  part: "Groups and totals"
+  level: medium
+  minutes: 12
+  ask: |
+    A table football league. Build its table: 3 points for a win, 1 for a draw, 0 for a defeat.
+
+    `h` holds the goals of the home team and `a` those of the away team. Both are null until the match has been played. A match that hasn't been played doesn't count, and a team without a played match doesn't appear.
+
+    Return `team`, `played` (matches), `points` and `diff` (goals scored minus goals conceded). Sort by points, then by `diff`, both from high to low, then by `team`.
+  tables:
+    matches:
+      columns: "id int primary key, home text not null, away text not null, h int, a int"
+      rows: |
+        1 | Owls | Bees | 2    | 1
+        2 | Owls | Cats | 2    | 1
+        3 | Bees | Cats | 0    | 0
+        4 | Bees | Owls | 3    | 1
+        5 | Cats | Owls | null | null
+  start: |
+    select home as team
+    from matches
+  solution: |
+    -- two rows per match, one from each side
+    with sides as (
+      select home as team, h as scored, a as conceded
+      from matches
+      union all
+      select away, a, h
+      from matches
+    )
+    select
+      team,
+      count(*) as played,
+      sum(case
+        when scored > conceded then 3
+        when scored = conceded then 1
+        else 0
+      end) as points,
+      sum(scored - conceded) as diff
+    from sides
+    where scored is not null
+      and conceded is not null
+    group by team
+    order by points desc, diff desc, team;
+  result: |
+    team | played | points | diff
+    Owls | 3      | 6      | 0
+    Bees | 3      | 4      | 1
+    Cats | 2      | 1      | -1
+  ordered: true
+  checks:
+    - name: "The away team wins, and two teams have equal points"
+      sql: "insert into matches values (6, 'Bees', 'Cats', 1, 4)"
+    - name: "Two teams with equal points and equal goal difference"
+      sql: "insert into matches values (6, 'Foxes', 'Ants', 2, 2)"
+    - name: "A team that only has a match to come"
+      sql: "insert into matches values (6, 'Foxes', 'Owls', null, null)"
+  hints:
+    - "One match is one row, but the answer needs one row per team and match."
+    - "Write the matches down twice, once from the side of each team, and put both lists together."
+    - "The Owls won 2:1 twice. Do both wins survive in your list?"
+  why: |
+    A match has two sides, and the answer has one row per team. So turn each match into two rows. After that, it's plain grouping.
+
+    The trap is `union` in place of `union all`. It removes equal rows, and one of the two 2:1 wins of the Owls disappears. And without the `where`, the match that's still to come counts as played, because its nulls fall into `else`.
+
+    Ask first what decides when points are equal, and whether a team without a match should appear. If so, start from a table of teams and `left join`.
+
+    Cost: two reads of `matches`. `cross join lateral (values (home, h, a), (away, a, h))` needs only one.
+
+- id: gym-visits-per-day
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 7: Visits per day"
+  title: "Visits per day"
+  part: "Dates, text and JSON"
+  level: medium
+  minutes: 8
+  ask: |
+    A gym in Athens closes at one in the morning. How many visits did it have on each day?
+
+    A day is a calendar day in Athens (time zone `Europe/Athens`). Someone who comes in at ten past midnight counts for the new day. The database session runs in UTC.
+
+    Return `day` (a date) and `visits`, sorted by `day`. A day without visits doesn't appear.
+  tables:
+    entries:
+      columns: "id int primary key, entered_at timestamptz not null"
+      rows: |
+        1 | 2026-12-04 21:30+00
+        2 | 2026-12-04 22:10+00
+        3 | 2026-12-05 09:00+00
+        4 | 2026-12-05 22:40+00
+        5 | 2026-12-06 16:00+00
+  start: |
+    select entered_at
+    from entries
+  solution: |
+    select
+      (entered_at at time zone 'Europe/Athens')::date as day,
+      count(*) as visits
+    from entries
+    group by day
+    order by day;
+  result: |
+    day        | visits
+    2026-12-04 | 1
+    2026-12-05 | 2
+    2026-12-06 | 2
+  ordered: true
+  checks:
+    - name: "A visit late in the evening in July"
+      sql: "insert into entries values (6, '2026-07-10 21:30+00')"
+    - name: "A visit at midnight in Athens, to the second"
+      sql: "insert into entries values (6, '2026-12-06 22:00+00')"
+    - name: "No visits at all"
+      sql: "delete from entries"
+  hints:
+    - "`timestamptz` stores a moment. It only gets a day once you name a time zone."
+    - "Convert first, cut to the day afterwards. `at time zone` does the first step."
+    - "Don't add two hours by hand. Athens is three hours ahead of UTC in summer."
+  why: |
+    A moment has no day until you choose a time zone. So convert with `at time zone`, and cut to the date afterwards.
+
+    The trap is `entered_at::date`. It uses the time zone of the session. On a laptop set to Athens the numbers are right, on a server in UTC they're wrong, so local tests don't find it. Adding two hours by hand breaks in summer.
+
+    Ask first: whose day is it, and does ten past midnight belong to the evening before?
+
+    Cost: one pass. To filter for one day, leave the column alone and compare it with two converted borders. Then an index on `entered_at` can be used.
+
+- id: fridges-that-got-too-warm
+  topic: sql-foundations/dates-text-and-json
+  title: "Fridges that got too warm"
+  part: "Dates, text and JSON"
+  level: medium
+  minutes: 8
+  ask: |
+    The fridges of a bakery send messages as JSON. Some messages have no `temp`, or a `temp` that is null. They don't count here.
+
+    Which messages of 3 May 2026, in UTC, report more than 8 degrees? The day starts at 00:00 and ends just before 00:00 of the next day. The database session runs in UTC.
+
+    Return `id`, `fridge` as text and `temp` as a number (`numeric`), in any order.
+  tables:
+    messages:
+      columns: "id int primary key, sent_at timestamptz not null, body jsonb not null"
+      rows: |
+        1 | 2026-05-02 23:50:00+00 | {"fridge": "Fish", "temp": 9.5}
+        2 | 2026-05-03 09:10:00+00 | {"fridge": "Cake", "temp": 10.5}
+        3 | 2026-05-03 14:00:00+00 | {"fridge": "Fish", "temp": 8}
+        4 | 2026-05-03 18:20:00+00 | {"fridge": "Milk", "door": "open"}
+        5 | 2026-05-03 21:15:00+00 | {"fridge": "Milk", "temp": 8.4}
+        6 | 2026-05-04 00:00:00+00 | {"fridge": "Fish", "temp": 9.1}
+  start: |
+    select id, body
+    from messages
+  solution: |
+    select id,
+      body ->> 'fridge' as fridge,
+      (body ->> 'temp')::numeric as temp
+    from messages
+    where sent_at >= timestamptz '2026-05-03 00:00+00'
+      and sent_at < timestamptz '2026-05-04 00:00+00'
+      and (body ->> 'temp')::numeric > 8
+  result: |
+    id | fridge | temp
+    2  | Cake   | 10.5
+    5  | Milk   | 8.4
+  checks:
+    - name: "Messages in the first and the last second of the day"
+      sql: |
+        insert into messages values
+          (7, '2026-05-03 00:00:00+00', '{"fridge": "Fish", "temp": 12}'),
+          (8, '2026-05-03 23:59:59.5+00', '{"fridge": "Fish", "temp": 11}')
+    - name: "A temp that is null, and one below zero"
+      sql: |
+        insert into messages values
+          (7, '2026-05-03 10:00:00+00', '{"fridge": "Fish", "temp": null}'),
+          (8, '2026-05-03 11:00:00+00', '{"fridge": "Ice", "temp": -18}')
+  hints:
+    - "`->` gives JSON and `->>` gives text. Which one do you need for the name?"
+    - "Compared as text, '10.5' is smaller than '8'. What has to happen before the comparison?"
+    - "For the day, use the start of the day and the start of the next one. Only one of the two belongs to it."
+  why: |
+    `->>` always gives text, and text compares character by character: `'10.5' > '8'` is false, so the warmest fridge is the one you miss. Cast first, then compare. A missing key gives null, and `where` drops it.
+
+    For the day, start included and end excluded has no last second to get wrong. `between '2026-05-03' and '2026-05-04'` would also take the message at midnight. `sent_at::date = ...` is right only while the session runs in UTC, and it can't use an ordinary index on `sent_at`.
+
+    Ask first: "Whose day, UTC or the bakery's?" And if this query runs often, make `temp` a real column.
+
+- id: stamps-for-the-coffee-cards
+  topic: sql-foundations/changing-data
+  title: "Stamps for the coffee cards"
+  part: "Changing data"
+  level: medium
+  minutes: 10
+  ask: |
+    A café gives stamps for each drink. `cards` holds the number of stamps on each card, `visits` holds today's visits with the stamps each one earned. A guest can come several times a day.
+
+    Add today's stamps to the cards. A card without a visit today keeps its number.
+
+    The page looks at `cards` afterwards.
+  tables:
+    cards:
+      columns: "id int primary key, guest text not null, stamps int not null"
+      rows: |
+        1 | Lea  | 3
+        2 | Omar | 7
+        3 | Pia  | 0
+        4 | Sam  | 5
+    visits:
+      columns: "id int primary key, card_id int not null, stamps int not null"
+      rows: |
+        1 | 1 | 1
+        2 | 1 | 2
+        3 | 3 | 1
+        4 | 4 | 2
+  start: |
+    update cards
+    set stamps = stamps
+  solution: |
+    update cards c
+    set stamps = c.stamps + v.stamps
+    from (
+      select card_id, sum(stamps) as stamps
+      from visits
+      group by card_id
+    ) v
+    where v.card_id = c.id
+  look: |
+    select id, guest, stamps
+    from cards
+    order by id
+  result: |
+    id | guest | stamps
+    1  | Lea   | 6
+    2  | Omar  | 7
+    3  | Pia   | 1
+    4  | Sam   | 7
+  checks:
+    - name: "Two visits with the same number of stamps"
+      sql: "insert into visits values (5, 4, 2)"
+    - name: "Nobody came today"
+      sql: "delete from visits"
+  hints:
+    - "In Postgres an `update` can read a second table with `from`. It works like a join."
+    - "Lea came twice. How often does an update change one row, even if two rows match it?"
+    - "Bring the visits to one row per card first."
+  why: |
+    `update ... from` is a join, but each target row is changed **once**. If two visits match Lea's card, one of them is used and the other is ignored, without an error. Which one isn't defined. So make the source unique per key first.
+
+    The other common answer, `set stamps = stamps + (select sum(...) ...)`, touches every card. For Omar the sum is null, 7 + null is null, and `not null` stops the update. It needs a `coalesce`, and it still writes every row.
+
+    Adding isn't safe to repeat. If the job runs twice, everybody gets the stamps twice. Say how you'd stop that: mark the visits as counted in the same transaction, or don't store the number and calculate it from all visits.
+
+- id: best-scores-of-the-arcade
+  topic: sql-foundations/changing-data
+  title: "Bring in tonight's scores"
+  part: "Changing data"
+  level: medium
+  minutes: 12
+  ask: |
+    An arcade keeps the best score of each player in `best`. The games of 8 May 2026 are in `tonight`, and a player can be there several times.
+
+    Bring them into `best`:
+
+    - A new player gets a row with their highest score of tonight and 2026-05-08 as `reached_on`.
+    - A known player gets the new score and the new date only if tonight's highest score is **higher** than the old one. With the same or a lower score the row stays as it is.
+    - Nobody else changes.
+
+    The page looks at `best` afterwards.
+  tables:
+    best:
+      columns: "player text primary key, points int not null, reached_on date not null"
+      rows: |
+        ann | 500 | 2026-04-02
+        ben | 820 | 2026-03-15
+        cat | 300 | 2026-04-20
+    tonight:
+      columns: "id int primary key, player text not null, points int not null"
+      rows: |
+        1 | ann | 640
+        2 | ann | 580
+        3 | ben | 790
+        4 | dan | 410
+        5 | dan | 350
+  start: |
+    select player, points
+    from tonight
+  solution: |
+    insert into best as b (player, points, reached_on)
+    select player, max(points), date '2026-05-08'
+    from tonight
+    group by player
+    on conflict (player) do update
+    set points = excluded.points,
+      reached_on = excluded.reached_on
+    where excluded.points > b.points
+  look: |
+    select player, points, reached_on
+    from best
+    order by player
+  result: |
+    player | points | reached_on
+    ann    | 640    | 2026-05-08
+    ben    | 820    | 2026-03-15
+    cat    | 300    | 2026-04-20
+    dan    | 410    | 2026-05-08
+  checks:
+    - name: "The same score as before"
+      sql: "insert into tonight values (6, 'cat', 300)"
+    - name: "The best game comes last"
+      sql: "insert into tonight values (6, 'dan', 900), (7, 'cat', 301)"
+    - name: "Nobody played tonight"
+      sql: "delete from tonight"
+  hints:
+    - "First write a select that gives one row per player, with the highest score. Then think about where it goes."
+    - "`insert` has a clause for the case that the key is already there. The row that couldn't be inserted is called `excluded`."
+    - "The update part can have a `where` of its own, which compares the old score with the new one."
+  why: |
+    An upsert is one statement, and the primary key decides between insert and update. "Select first, then insert or update" lets two sessions both see "not there", and one of them then fails.
+
+    Two details matter. The source needs one row per key: with ann in it twice, Postgres stops with "cannot affect row a second time". And the `where` after `do update` keeps ben's better score and cat's old date.
+
+    It's also safe to run twice, since the second run changes nothing. A sum such as `points + excluded.points` wouldn't be. Say that aloud, because the next question is often "what if the job runs again?" `merge` does the same for a batch job that is the only writer.
+
+- id: one-card-for-each-animal
+  topic: advanced-sql/top-n-duplicates-and-latest-row
+  title: "One card for each animal"
+  part: "Changing data"
+  level: medium
+  minutes: 12
+  ask: |
+    An animal shelter has a card for each animal. Some animals were entered more than once. Two cards with the same chip number are the same animal.
+
+    Delete the extra cards, so that one is left for each chip number. Keep a card with a photo if there is one. If several cards have a photo, or none has, keep the lowest `id` among them.
+
+    An animal without a chip has null there. Nobody knows if two of those are the same, so keep all of them.
+  tables:
+    animals:
+      columns: "id int primary key, chip text, name text not null, has_photo boolean not null"
+      rows: |
+        1 | 985112 | Bella        | false
+        2 | 985112 | Bella        | true
+        3 | 977200 | Max          | false
+        4 | 977200 | Maxi         | false
+        5 | null   | Grey kitten  | false
+        6 | null   | Black kitten | false
+        7 | 941000 | Rio          | true
+  start: |
+    delete from animals
+    where false
+  solution: |
+    with ranked as (
+      select
+        id,
+        row_number() over (
+          partition by chip
+          order by has_photo desc, id
+        ) as rn
+      from animals
+      where chip is not null  -- or all of them are one group
+    )
+    delete from animals a
+    using ranked r
+    where r.id = a.id
+      and r.rn > 1;
+  look: |
+    select id, chip, name
+    from animals
+    order by id
+  result: |
+    id | chip   | name
+    2  | 985112 | Bella
+    3  | 977200 | Max
+    5  | null   | Grey kitten
+    6  | null   | Black kitten
+    7  | 941000 | Rio
+  checks:
+    - name: "Two of three cards have a photo"
+      sql: "insert into animals values (8, '985112', 'Bella', true)"
+    - name: "Three cards, and only the last has a photo"
+      sql: "insert into animals values (9, '977200', 'Max', true)"
+    - name: "No animal has a chip"
+      sql: "update animals set chip = null"
+    - name: "No duplicates"
+      sql: "delete from animals where id in (1, 4)"
+  hints:
+    - "Write it as a select first: number the cards of each chip, the one to keep first. Which rows do you delete then?"
+    - "The rule for the card to keep is a sort: a photo first, then the id. How does Postgres sort true and false?"
+    - "`partition by` puts all nulls into one group. What happens to the two kittens?"
+  why: |
+    The survivor's rule goes into the `order by` of `row_number`, and everything above 1 goes. `false` sorts before `true`, so `has_photo desc` puts the photo first. The short way, `a.id > b.id` on the same chip, can't express this rule.
+
+    `partition by` puts nulls in one group. Without the filter, all animals without a chip but one are lost.
+
+    In an interview, say the steps: run it as a select, delete in a transaction, compare the count, then add a unique index on `chip` so that they don't come back. It still allows many nulls. And ask: "Which tables point to these rows?" Their references must move first.
+
+- id: weight-on-the-ferry
+  topic: advanced-sql/window-functions
+  title: "Weight on the ferry"
+  part: "Window functions"
+  level: easy
+  minutes: 7
+  ask: |
+    A small ferry has a weight limit. The table has one row for each vehicle: its sailing, the minute it drove on board and its weight in kilograms.
+
+    For every vehicle, show the weight on the ferry just after it drove on. Vehicles go on in the order of `boarded_at`. In the same minute, the lower `id` goes first. Each sailing starts with an empty ferry.
+
+    Return `sailing`, `id`, `kg` and `kg_on_board`.
+  tables:
+    vehicles:
+      columns: "id int primary key, sailing int not null, boarded_at time not null, kg int not null"
+      rows: |
+        1 | 1 | 08:01 | 1500
+        2 | 1 | 08:03 | 1200
+        3 | 1 | 08:03 | 9000
+        4 | 1 | 08:02 | 1800
+        5 | 2 | 10:15 | 2000
+        6 | 2 | 10:16 | 1400
+  start: |
+    select sailing, id, kg
+    from vehicles
+  solution: |
+    select
+      sailing,
+      id,
+      kg,
+      sum(kg) over (
+        partition by sailing
+        order by boarded_at, id  -- id: no ties left
+      ) as kg_on_board
+    from vehicles
+    order by sailing, boarded_at, id;
+  result: |
+    sailing | id | kg   | kg_on_board
+    1       | 1  | 1500 | 1500
+    1       | 4  | 1800 | 3300
+    1       | 2  | 1200 | 4500
+    1       | 3  | 9000 | 13500
+    2       | 5  | 2000 | 2000
+    2       | 6  | 1400 | 3400
+  checks:
+    - name: "Three vehicles in the same minute"
+      sql: "insert into vehicles values (8, 2, '10:16', 3000), (7, 2, '10:16', 900)"
+    - name: "A later row that boarded first"
+      sql: "insert into vehicles values (9, 1, '07:58', 2500)"
+    - name: "Two sailings that board at the same time"
+      sql: "update vehicles set boarded_at = '08:03' where sailing = 2"
+  hints:
+    - "You need every row and a sum that grows. Which kind of function keeps all rows?"
+    - "Where does the sum start again at zero? That column belongs in the partition."
+    - "Look at the two vehicles of 08:03. With only the time in the order, both show the same sum. What makes the order unique?"
+  why: |
+    A sum with an `order by` in its window becomes a running total. The default frame is `range`: it ends at the current row **and all its ties**. With `boarded_at` alone, both vehicles of 08:03 show 13500, and the first one looks too heavy.
+
+    A unique last column solves it. `rows unbounded preceding` alone doesn't: each row then adds only itself, but which of the two comes first is left to chance.
+
+    Ask first: "Can two rows have the same time, and which one counts first?" An index on `(sailing, boarded_at, id)` can save the sort.
+
+- id: hives-that-lost-weight
+  topic: advanced-sql/window-functions
+  title: "Hives that lost weight"
+  part: "Window functions"
+  level: easy
+  minutes: 7
+  ask: |
+    A beekeeper puts her hives on a scale every week or so. A hive that loses weight quickly may need food.
+
+    Find each weighing where a hive had lost more than 2 kg since its own weighing before. A loss of exactly 2 kg is fine. A hive's first weighing has nothing to compare with, so it's never in the list.
+
+    Return `hive`, `day` and `lost_kg`. There's at most one weighing for each hive and day. The rows were typed in later, so `id` says nothing about the order.
+  tables:
+    weighings:
+      columns: "id int primary key, hive text not null, day date not null, kg numeric(4,1) not null"
+      rows: |
+        1 | Lime | 2026-05-01 | 30.0
+        2 | Lime | 2026-05-15 | 30.0
+        3 | Lime | 2026-05-08 | 33.5
+        4 | Oak  | 2026-05-01 | 41.0
+        5 | Oak  | 2026-05-10 | 39.0
+        6 | Oak  | 2026-05-17 | 36.5
+  start: |
+    select hive, day, kg
+    from weighings
+  solution: |
+    with compared as (
+      select
+        hive,
+        day,
+        lag(kg) over (partition by hive order by day) - kg as lost_kg
+      from weighings
+    )
+    select hive, day, lost_kg
+    from compared
+    where lost_kg > 2
+    order by hive, day;
+  result: |
+    hive | day        | lost_kg
+    Lime | 2026-05-15 | 3.5
+    Oak  | 2026-05-17 | 2.5
+  checks:
+    - name: "A light hive with a single weighing"
+      sql: "insert into weighings values (7, 'Moss', '2026-05-20', 12.0)"
+    - name: "An old weighing that was typed in last"
+      sql: "insert into weighings values (8, 'Oak', '2026-04-20', 45.5)"
+    - name: "A small loss twice in a row"
+      sql: "insert into weighings values (9, 'Lime', '2026-05-22', 28.5), (10, 'Lime', '2026-05-29', 27.0)"
+  hints:
+    - "For each row, you need the weight from one row earlier, of the same hive and in the order of days."
+    - "`where` runs before the window is calculated. Do it in two steps: first calculate, then filter."
+  why: |
+    `lag` reads the row before in the same partition. Two mistakes are common: no `partition by`, so one hive is compared with another, and a window function in `where`, which Postgres refuses. Calculate in a CTE and filter outside.
+
+    The first weighing gives null, and `null > 2` isn't true, so it drops out by itself. Don't write `lag(kg, 1, 0)`: it invents a weight of zero.
+
+    Ask first: "The row before, or the week before?" `lag` knows only rows. If a week is missing, the loss covers two weeks, and a fair rule would use kilograms per day.
+
+- id: the-latest-reading
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 8: The latest reading"
+  title: "The latest reading"
+  part: "Window functions"
+  level: medium
+  minutes: 8
+  ask: |
+    A clinic measures blood pressure. Give the latest reading of each patient.
+
+    - Latest means the latest `taken_on`.
+    - If a patient has two readings on that day, take the one entered last, which has the higher `id`.
+    - A reading without a date counts as older than any reading with a date. It's still the answer if the patient has no other. Among several without a date, the higher `id` wins.
+
+    Return `patient`, `taken_on` and `systolic`, one row per patient, sorted by `patient`.
+  tables:
+    readings:
+      columns: "id int primary key, patient text not null, taken_on date, systolic int not null"
+      rows: |
+        1 | Ana | 2026-11-02 | 128
+        2 | Ana | 2026-12-01 | 141
+        3 | Ben | null       | 150
+        4 | Ben | 2026-11-20 | 133
+        5 | Cem | 2026-12-03 | 160
+        6 | Cem | 2026-12-03 | 122
+  start: |
+    select patient, taken_on, systolic
+    from readings
+  solution: |
+    select patient, taken_on, systolic
+    from (
+      select
+        r.*,
+        row_number() over (
+          partition by patient
+          order by taken_on desc nulls last, id desc
+        ) as rn
+      from readings r
+    ) ranked
+    where rn = 1
+    order by patient;
+  result: |
+    patient | taken_on   | systolic
+    Ana     | 2026-12-01 | 141
+    Ben     | 2026-11-20 | 133
+    Cem     | 2026-12-03 | 122
+  ordered: true
+  checks:
+    - name: "An old reading that was entered late"
+      sql: "insert into readings values (7, 'Ana', '2026-10-01', 119)"
+    - name: "A patient whose only readings have no date"
+      sql: "insert into readings values (7, 'Dora', null, 125), (8, 'Dora', null, 118)"
+    - name: "The higher id stands first in the table"
+      sql: "insert into readings values (9, 'Eli', '2026-12-04', 131), (8, 'Eli', '2026-12-04', 144)"
+  hints:
+    - "`max(taken_on)` gives you the day, but not the value that belongs to it. You need the whole row."
+    - "Number the readings of each patient, the best one first, and keep number 1."
+    - "Where does Postgres put a null when it sorts with `desc`? You can change that."
+  why: |
+    Say "the first row of each group" and the tool follows: `row_number()` with a partition, then keep number 1. Postgres also has the shorter `distinct on (patient)`.
+
+    Two traps: with `desc`, Postgres puts nulls first, so Ben's reading without a date would win. `nulls last` repairs it. And without `id desc`, two readings on one day give one of them, and nobody promises which.
+
+    Ask first what happens with two readings on the same day.
+
+    Cost: a sort. An index on `(patient, taken_on desc nulls last, id desc)` can avoid it. With few patients and many readings each, a `lateral` join that takes one row per patient is faster.
+
+- id: top-two-of-each-level
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 9: The top two of each level"
+  title: "The top two of each level"
+  part: "Window functions"
+  level: medium
+  minutes: 10
+  ask: |
+    An arcade game. Who are the top two players of each level? The table has one row per attempt, and only a player's best attempt on a level counts.
+
+    Players with equal points share a place, and the places after them are skipped: 980, 940, 940, 870 are places 1, 2, 2 and 4. Show everybody on place 1 or 2. So with two players on place 1, nobody has place 2.
+
+    Return `level`, `place`, `player` and `points`, sorted by `level`, `place`, `player`.
+  tables:
+    scores:
+      columns: "player text not null, level int not null, points int not null"
+      rows: |
+        Ivy | 1 | 980
+        Ivy | 1 | 950
+        Jon | 1 | 940
+        Kai | 1 | 940
+        Lou | 1 | 870
+        Kai | 2 | 700
+        Ivy | 2 | 650
+  start: |
+    select level, player, points
+    from scores
+  solution: |
+    with best_of as (
+      select level, player, max(points) as points
+      from scores
+      group by level, player
+    ),
+    ranked as (
+      select
+        b.*,
+        rank() over (
+          partition by level
+          order by points desc
+        ) as place
+      from best_of b
+    )
+    select level, place, player, points
+    from ranked
+    where place <= 2
+    order by level, place, player;
+  result: |
+    level | place | player | points
+    1     | 1     | Ivy    | 980
+    1     | 2     | Jon    | 940
+    1     | 2     | Kai    | 940
+    2     | 1     | Kai    | 700
+    2     | 2     | Ivy    | 650
+  ordered: true
+  checks:
+    - name: "Two players share place 1"
+      sql: "insert into scores values ('Lou', 1, 980)"
+    - name: "The same player reaches the best score twice"
+      sql: "insert into scores values ('Kai', 2, 700)"
+    - name: "A level with only one player"
+      sql: "insert into scores values ('Lou', 3, 120), ('Lou', 3, 90)"
+  hints:
+    - "The table has one row per attempt. What is one row of the answer? Get there first, then rank."
+    - "Postgres has three functions for places. They differ only when points are equal."
+    - "You can't filter by a window function in the same `where`. Put it into a subquery or a `with`."
+  why: |
+    Reduce to one row per player and level first, then rank. `row_number()` straight on the attempts gives Ivy both places of level 1.
+
+    Know the three functions. For 980, 940, 940, 870:
+
+    - `row_number`: 1, 2, 3, 4
+    - `rank`: 1, 2, 2, 4
+    - `dense_rank`: 1, 2, 2, 3
+
+    Ask first what happens with a tie, because the answer decides the function. "The second-best score" is `dense_rank() = 2`.
+
+    Cost: one grouping and one sort. With millions of attempts, keep a table with the best score per player and level. Snowflake, BigQuery and DuckDB filter with `qualify`. Postgres needs the outer query.
+
+- id: below-zero
+  topic: problem-solving/sql-problems-hard
+  problem: "Problem 7: Below zero"
+  title: "Below zero"
+  part: "Window functions"
+  level: medium
+  minutes: 10
+  ask: |
+    Prepaid cards for a canteen. A positive amount is money put on the card, a negative one is a meal. Every card starts at 0. Which cards were ever below zero, and when for the first time?
+
+    Moves of a card count one after the other, by `at`. If two have the same time, the smaller `id` came first.
+
+    Return `card`, `at` and `balance` (in cents, right after that move) for the first move that took the card below zero. Cards that never were below zero don't appear.
+  tables:
+    moves:
+      columns: "id int primary key, card text not null, at timestamp not null, cents int not null"
+      rows: |
+        1 | A | 2026-12-01 09:00:00 | 1000
+        2 | A | 2026-12-01 12:00:00 | -700
+        3 | A | 2026-12-02 12:00:00 | -400
+        4 | A | 2026-12-02 12:00:00 | 500
+        5 | B | 2026-12-01 08:00:00 | 600
+        6 | B | 2026-12-01 12:10:00 | -550
+  start: |
+    select card, at, cents
+    from moves
+  solution: |
+    with balances as (
+      select
+        id, card, at,
+        -- "rows" takes one move at a time, also at equal times
+        sum(cents) over (
+          partition by card
+          order by at, id
+          rows unbounded preceding
+        ) as balance
+      from moves
+    )
+    select distinct on (card)
+      card, at, balance
+    from balances
+    where balance < 0
+    order by card, at, id;
+  result: |
+    card | at                  | balance
+    A    | 2026-12-02 12:00:00 | -100
+  checks:
+    - name: "Exactly zero isn't below zero"
+      sql: "insert into moves values (7, 'B', '2026-12-02 12:00', -50)"
+    - name: "It gets worse later, but the first time counts"
+      sql: "insert into moves values (7, 'C', '2026-12-01 12:00', -200), (8, 'C', '2026-12-02 12:00', -500)"
+    - name: "A move that was entered late, for an earlier time"
+      sql: "insert into moves values (7, 'B', '2026-12-01 07:00', -80), (8, 'B', '2026-12-01 07:30', 90)"
+    - name: "Two moves at the same time, both below zero"
+      sql: "insert into moves values (8, 'C', '2026-12-01 12:00', 100), (7, 'C', '2026-12-01 12:00', -300)"
+  hints:
+    - "You need the balance after each move first. Then ask which rows are below zero."
+    - "A running sum with `order by at` alone adds both moves of 12:00 at once. What makes the order complete?"
+    - "`where` runs before window functions, so the filter belongs in a step after the sum. Then keep one row for each card."
+  why: |
+    A running balance needs a **complete order**. With `order by at` alone, the default frame adds all rows with the same time at once: the balance goes from 300 to 400, and the dip to -100 is invisible. The test data has to hold two equal times, or nobody notices.
+
+    **Ask first:** two moves have the same time. Which came first?
+
+    **Cost:** one sort, or an index on `(card, at, id)`. The sum starts at the first move ever, so after some years keep a closing balance per month.
+
+    To stop it from happening, keep the balance in a row of the card with `check (balance >= 0)`, and change it in the same transaction as the move.
+
+- id: playground-inspections
+  topic: advanced-sql/top-n-duplicates-and-latest-row
+  title: "Which playgrounds passed?"
+  part: "Window functions"
+  level: medium
+  minutes: 10
+  ask: |
+    A town inspects its playgrounds. The latest finished inspection decides if a playground is safe.
+
+    An inspection that's only planned has no `done_on` and no `result`. It doesn't count yet. If a playground had several inspections on its latest day, a `fail` wins over a `pass`, whichever was typed in first.
+
+    Return one row for each playground with a finished inspection: `playground`, `done_on` and `result`.
+  tables:
+    inspections:
+      columns: "id int primary key, playground text not null, done_on date, result text"
+      rows: |
+        1 | Elm Park | 2026-03-02 | pass
+        2 | Elm Park | 2026-09-10 | fail
+        3 | Elm Park | 2026-09-10 | pass
+        4 | Elm Park | null       | null
+        5 | Harbour  | 2026-04-01 | fail
+        6 | Harbour  | 2026-08-20 | pass
+        7 | Old Mill | null       | null
+  start: |
+    select playground, done_on, result
+    from inspections
+  solution: |
+    with ranked as (
+      select
+        playground,
+        done_on,
+        result,
+        row_number() over (
+          partition by playground
+          order by done_on desc, (result = 'fail') desc, id
+        ) as rn
+      from inspections
+      where done_on is not null  -- planned ones don't count
+    )
+    select playground, done_on, result
+    from ranked
+    where rn = 1
+    order by playground;
+  result: |
+    playground | done_on    | result
+    Elm Park   | 2026-09-10 | fail
+    Harbour    | 2026-08-20 | pass
+  checks:
+    - name: "Pass and fail on one day, the fail typed in last"
+      sql: "insert into inspections values (8, 'Harbour', '2026-08-20', 'fail')"
+    - name: "Two fails on the latest day"
+      sql: "insert into inspections values (9, 'Elm Park', '2026-09-10', 'fail')"
+    - name: "An old inspection that was typed in last"
+      sql: "insert into inspections values (10, 'Harbour', '2025-01-15', 'fail')"
+    - name: "Nothing is finished yet"
+      sql: "delete from inspections where done_on is not null"
+  hints:
+    - "Number the inspections inside each playground, the one that decides first, and keep number 1."
+    - "Put the tie rule into the sort: after the day, what should come first?"
+    - "In Postgres, nulls come first in descending order. What does that do to a planned inspection?"
+  why: |
+    `max(done_on)` with `max(result)` mixes two rows, and a join back on the latest day returns two rows when there are two inspections. Pick one whole row: `row_number`, or `distinct on (playground)` with the same sort.
+
+    The rule for ties belongs in the `order by`, as an expression if needed. `true` sorts after `false`, so `(result = 'fail') desc` puts the fails first. End with a unique column.
+
+    Nulls come first with `desc`, so a planned inspection would win. Filter it out inside, before the numbering.
+
+    Ask first: "What if there are two on one day? And should a playground without any inspection be in the list?"
+
+- id: did-the-new-version-get-worse
+  topic: problem-solving/sql-problems-hard
+  problem: "Problem 10: Did the new version get worse"
+  title: "Did the new version get worse"
+  part: "Window functions"
+  level: medium
+  minutes: 12
+  ask: |
+    An app team counts sessions and crashes for each day. Show the crash rate of each version, and the change against the version before.
+
+    Return one row for each version, the lowest version first:
+
+    - `version`
+    - `sessions`, all its sessions
+    - `pct`, its crashes per 100 sessions over all its days, rounded to two decimal places
+    - `change`, its `pct` minus the `pct` of the version before, both already rounded. Null for the first one
+
+    "Before" means the next lower version number, not the earlier date: 2.9.0 comes before 2.10.0. A version always has three whole numbers, and every row has at least one session.
+  tables:
+    app_days:
+      columns: "version text not null, day date not null, sessions int not null, crashes int not null"
+      rows: |
+        2.8.0  | 2026-11-02 | 5000 | 10
+        2.8.0  | 2026-11-03 | 5000 | 15
+        2.9.0  | 2026-11-16 | 8000 | 40
+        2.10.0 | 2026-12-01 | 7000 | 14
+        2.10.0 | 2026-12-02 | 9000 | 18
+        2.11.0 | 2026-12-14 | 50   | 1
+  start: |
+    select version, sum(sessions) as sessions
+    from app_days
+    group by version
+  solution: |
+    with per_version as (
+      select
+        version,
+        -- as numbers, so that 9 comes before 10
+        string_to_array(version, '.')::int[] as v,
+        sum(sessions) as sessions,
+        round(100.0 * sum(crashes) / sum(sessions), 2) as pct
+      from app_days
+      group by version
+    )
+    select
+      version,
+      sessions,
+      pct,
+      pct - lag(pct) over (order by v) as change
+    from per_version
+    order by v;
+  result: |
+    version | sessions | pct  | change
+    2.8.0   | 10000    | 0.25 | null
+    2.9.0   | 8000     | 0.50 | 0.25
+    2.10.0  | 16000    | 0.20 | -0.30
+    2.11.0  | 50       | 2.00 | 1.80
+  ordered: true
+  checks:
+    - name: "A small day and a large day of one version"
+      sql: "insert into app_days values ('2.11.0', '2026-12-15', 10000, 10)"
+    - name: "A repair of an old version comes out last"
+      sql: "insert into app_days values ('2.8.1', '2026-12-20', 4000, 6)"
+    - name: "The third number has two digits, and there's a version 10"
+      sql: "insert into app_days values ('2.9.2', '2026-11-20', 900, 3), ('2.9.10', '2026-11-28', 1800, 5), ('10.0.0', '2026-12-28', 1000, 0)"
+  hints:
+    - "First one row for each version, with its totals. Divide the totals, not the days."
+    - "As text, 2.10.0 comes before 2.8.0, since 1 is smaller than 8. What could you sort by in its place?"
+    - "Split the version at the dots and turn the parts into whole numbers. Postgres compares arrays part by part, and `lag` can use that order."
+  why: |
+    Two steps: one row per version, then `lag` in the right order. As text, 2.8.0 would be compared with 2.11.0.
+
+    **The traps:** don't average the daily rates, or a day with 50 sessions weighs as much as one with 9,000. And a version such as `2.12.0-beta` makes the cast fail, so split it off first.
+
+    **Look at the last row.** 2 % is ten times the rate before, from **one** crash in 50 sessions. Show the sessions next to the rate, and mark small numbers as "too early".
+
+    **Ask first:** is "before" the lower number or the earlier date? A repair of an old version makes them differ.
+
+    **Cost:** one pass over the days, then a sort of a few versions.
+
+- id: museum-seven-day-average
+  topic: advanced-sql/window-functions
+  title: "A 7-day average with closed days"
+  part: "Window functions"
+  level: medium
+  minutes: 12
+  ask: |
+    A small museum writes down its visitors. A day when it's closed has no row.
+
+    For each open day from 1 March 2026 on, show the average number of visitors for the 7 calendar days that end on that day, the day itself included. Closed days don't count in the average: if 3 of the 7 days were open, divide by 3. Days in February aren't in the result, but they count in the averages of early March.
+
+    Return `day`, `visitors` and `avg_7`, rounded to 1 decimal place.
+  tables:
+    museum_days:
+      columns: "day date primary key, visitors int not null"
+      rows: |
+        2026-02-24 | 100
+        2026-02-27 | 200
+        2026-03-01 | 120
+        2026-03-03 | 80
+        2026-03-06 | 100
+        2026-03-14 | 150
+        2026-03-20 | 90
+  start: |
+    select day, visitors
+    from museum_days
+    where day >= date '2026-03-01'
+  solution: |
+    with averages as (
+      select
+        day,
+        visitors,
+        round(avg(visitors) over (
+          order by day
+          range between interval '6 days' preceding
+            and current row
+        ), 1) as avg_7
+      from museum_days
+    )
+    select day, visitors, avg_7
+    from averages
+    where day >= date '2026-03-01'
+    order by day;
+  result: |
+    day        | visitors | avg_7
+    2026-03-01 | 120      | 140.0
+    2026-03-03 | 80       | 133.3
+    2026-03-06 | 100      | 100.0
+    2026-03-14 | 150      | 150.0
+    2026-03-20 | 90       | 120.0
+  checks:
+    - name: "Ten open days in a row"
+      sql: "insert into museum_days select date '2026-04-01' + n, 10 * n * n from generate_series(0, 9) as n"
+    - name: "An open day with no visitors"
+      sql: "insert into museum_days values ('2026-03-17', 0)"
+    - name: "Closed for the whole of February"
+      sql: "delete from museum_days where day < '2026-03-01'"
+  hints:
+    - "`rows between 6 preceding` counts rows. Here you want to count days, and some days have no row."
+    - "Another kind of frame compares the values of the sort column, and with a date it accepts an interval."
+    - "The filter on March must not run before the averages are ready."
+  why: |
+    `rows` counts rows, `range` compares values. With missing days, `rows between 6 preceding` reaches back for weeks. And seven days are 6 before plus today, not 7 before.
+
+    The second trap is `where day >= ...` next to the window: it removes February before the average sees it. Calculate first, filter outside.
+
+    The question to ask: "Is a closed day a zero, or no day at all?" Here it's no day, so `range` is enough. For an average over **all** 7 days, build a calendar with `generate_series`, left join with `coalesce(visitors, 0)`, and use `rows`. If two analysts get different lines, look here first.
+
+- id: the-longest-wait
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 10: The longest wait"
+  title: "The longest wait"
+  part: "Gaps, days and sessions"
+  level: medium
+  minutes: 10
+  ask: |
+    One bus stop, one day. For each line, what was the longest wait between one bus and the next bus of that line? The time before the first bus doesn't count.
+
+    Return one row per line, sorted by `line`:
+
+    - `line`
+    - `from_bus` and `to_bus`: the times of the two buses
+    - `gap`: `to_bus` minus `from_bus`
+
+    If two waits are equally long, show the earlier one. A line with a single bus appears too: its time stands in `to_bus`, and `from_bus` and `gap` are null.
+  tables:
+    passages:
+      columns: "line int not null, passed_at time not null"
+      rows: |
+        4 | 08:00
+        4 | 08:12
+        4 | 08:47
+        4 | 08:55
+        7 | 08:05
+        7 | 08:35
+        9 | 08:20
+  start: |
+    select line, passed_at
+    from passages
+  solution: |
+    with gaps as (
+      select
+        line,
+        lag(passed_at) over w as from_bus,
+        passed_at as to_bus,
+        passed_at - lag(passed_at) over w as gap
+      from passages
+      window w as (partition by line order by passed_at)
+    )
+    select distinct on (line)
+      line, from_bus, to_bus, gap
+    from gaps
+    order by line, gap desc nulls last, to_bus;
+  result: |
+    line | from_bus | to_bus   | gap
+    4    | 08:12:00 | 08:47:00 | 00:35:00
+    7    | 08:05:00 | 08:35:00 | 00:30:00
+    9    | null     | 08:20:00 | null
+  ordered: true
+  checks:
+    - name: "A bus that was entered late"
+      sql: "insert into passages values (4, '08:30')"
+    - name: "Two waits of the same length"
+      sql: "insert into passages values (7, '09:35'), (7, '09:05')"
+    - name: "A single bus on each line"
+      sql: "delete from passages where line in (4, 7); insert into passages values (4, '09:00'), (7, '07:15')"
+  hints:
+    - "`lag` reads a value from the row before. Tell it which rows belong together and in what order."
+    - "The first bus of each line has no bus before it, so its gap is null. Where does that null go in a sort with `desc`?"
+    - "Once each row has its gap, the task is \"the best row of each group\"."
+  why: |
+    `lag` puts the value of the row before next to the current one, and then a gap is a plain subtraction.
+
+    The trap is a forgotten `partition by line`. The buses of different lines get mixed, and the numbers still look plausible. The second one is `nulls last`: without it, the first bus of each line wins, because its gap is null.
+
+    Ask first: does the time before the first bus count, and what about a line with a single bus?
+
+    Cost: a sort by line and time. An index on `(line, passed_at)` can save it. With a whole month in the table, partition by line and day, or the pause at night is the longest wait every time.
+
+- id: gym-members-per-month
+  topic: problem-solving/sql-problems-warm-up
+  problem: "Problem 13: Members per month"
+  title: "Members per month"
+  part: "Gaps, days and sessions"
+  level: medium
+  minutes: 12
+  ask: |
+    How many members did a gym have in each month from September to December 2026?
+
+    `ends_on` is the last day of a contract and still counts. It's null for a contract without an end. Someone with two contracts is one member.
+
+    Return four rows, sorted by `month`. Where there's nobody, show 0.
+
+    - `month`: a text such as `2026-09`
+    - `on_the_first`: the members on the first day of the month
+    - `any_time`: the members on at least one day of the month
+  tables:
+    contracts:
+      columns: "member text not null, starts_on date not null, ends_on date"
+      rows: |
+        Ana  | 2026-08-15 | null
+        Ben  | 2026-09-10 | 2026-10-31
+        Cleo | 2026-10-01 | 2026-11-01
+        Dan  | 2026-11-20 | 2026-11-28
+        Ana  | 2026-11-01 | null
+  start: |
+    select to_char(starts_on, 'YYYY-MM') as month
+    from contracts
+  solution: |
+    with months as (
+      select m::date as first_day
+      from generate_series(
+        timestamp '2026-09-01', '2026-12-01', '1 month'
+      ) as m
+    )
+    select
+      to_char(m.first_day, 'YYYY-MM') as month,
+      count(distinct c.member) filter (
+        where c.starts_on <= m.first_day
+      ) as on_the_first,
+      count(distinct c.member) as any_time
+    from months m
+    -- starts before the month is over, ends after it begins
+    left join contracts c
+      on c.starts_on < m.first_day + interval '1 month'
+      and (c.ends_on >= m.first_day or c.ends_on is null)
+    group by m.first_day
+    order by m.first_day;
+  result: |
+    month   | on_the_first | any_time
+    2026-09 | 1            | 2
+    2026-10 | 3            | 3
+    2026-11 | 2            | 3
+    2026-12 | 1            | 1
+  ordered: true
+  checks:
+    - name: "All contracts have an end, so December is empty"
+      sql: "delete from contracts where ends_on is null"
+    - name: "Contracts that start or end on the last day of a month"
+      sql: "insert into contracts values ('Eli', '2026-09-30', '2026-10-15'), ('Fay', '2026-07-01', '2026-08-31'), ('Gus', '2026-12-31', null)"
+    - name: "A contract that ended before September and one from 2027"
+      sql: "insert into contracts values ('Hana', '2026-01-10', '2026-05-31'), ('Ian', '2027-01-01', null)"
+    - name: "The gym has no contracts"
+      sql: "delete from contracts"
+  hints:
+    - "The months aren't in any table. `generate_series` can make them."
+    - "A contract touches a month if it starts before the month is over and doesn't end before the month begins."
+    - "Start from the months and keep all of them. Then count people, not contracts."
+  why: |
+    Make the months first, then join the contracts to them. The rule for an overlap is worth saying aloud: it starts before the month is over, and it doesn't end before the month begins.
+
+    The traps: `ends_on >= first_day` alone loses Ana, whose contract has no end. `count(*)` counts her twice. And Dan came and left between two firsts, so only `any_time` sees him.
+
+    Ask first what the number is for. A comparison of months needs one fixed day. Staff planning needs everybody.
+
+    Cost: months times contracts, which is fine for 12 months and 50,000 contracts. For days over ten years, count starts and ends per day and build a running total.
+
+- id: raffle-tickets-as-ranges
+  topic: advanced-sql/gaps-islands-and-sessions
+  title: "Raffle tickets as ranges"
+  part: "Gaps, days and sessions"
+  level: medium
+  minutes: 12
+  ask: |
+    A school sells raffle tickets with numbers. Each seller scans the tickets they sold. The office wants short lines such as "Ana, 1 to 3" in place of every number.
+
+    Put the ticket numbers of each seller together where they follow each other without a hole. A single ticket is a range too, from its number to the same number.
+
+    Return `seller`, `from_no`, `to_no` and `tickets`, the number of tickets in the range. Some tickets were scanned twice, always by the same seller. Count them once.
+  tables:
+    scans:
+      columns: "id int primary key, seller text not null, ticket_no int not null"
+      rows: |
+        1 | Ana | 1
+        2 | Ana | 2
+        3 | Ana | 3
+        4 | Ben | 4
+        5 | Ben | 5
+        6 | Ana | 6
+        7 | Ana | 9
+        8 | Ana | 8
+        9 | Ana | 8
+  start: |
+    select seller, ticket_no
+    from scans
+  solution: |
+    with sold as (
+      select distinct seller, ticket_no
+      from scans
+    ),
+    marked as (
+      select
+        seller,
+        ticket_no,
+        -- stays the same while the numbers go up by one
+        ticket_no - row_number() over (
+          partition by seller order by ticket_no
+        ) as island
+      from sold
+    )
+    select
+      seller,
+      min(ticket_no) as from_no,
+      max(ticket_no) as to_no,
+      count(*) as tickets
+    from marked
+    group by seller, island
+    order by seller, from_no;
+  result: |
+    seller | from_no | to_no | tickets
+    Ana    | 1       | 3     | 3
+    Ana    | 6       | 6     | 1
+    Ana    | 8       | 9     | 2
+    Ben    | 4       | 5     | 2
+  checks:
+    - name: "A ticket in the middle of a range, scanned twice"
+      sql: "insert into scans values (10, 'Ana', 2)"
+    - name: "The missing ticket joins two ranges"
+      sql: "insert into scans values (11, 'Ana', 7)"
+    - name: "Two sellers take turns, ticket by ticket"
+      sql: "update scans set seller = 'Ben' where ticket_no in (2, 8); update scans set seller = 'Ana' where ticket_no = 4"
+    - name: "Only one ticket was scanned"
+      sql: "delete from scans where id > 1"
+  hints:
+    - "Remove the double scans before you compare any numbers."
+    - "Write the ticket numbers of one seller next to 1, 2, 3 and so on. What happens to the difference at a hole?"
+    - "That difference is a label. Group by the seller and the label."
+  why: |
+    This is an islands question. Two ways solve it. For steps of exactly one, the number minus `row_number()` stays the same inside a range and jumps at a hole. For any other rule, mark each start with `lag` and count the marks.
+
+    The subtraction needs one row for each number, so `distinct` comes first. With a double scan, the row number moves on, the ticket doesn't, and the range breaks. Without `partition by seller`, Ana's ticket 6 can land in the same group as her first three.
+
+    The label has no meaning of its own: group by it, don't show it. Ask first: "Can a number appear twice, and with two sellers?"
+
+- id: visits-from-taps
+  topic: problem-solving/sql-problems-hard
+  problem: "Problem 2: Visits from taps"
+  title: "Visits from taps"
+  part: "Gaps, days and sessions"
+  level: hard
+  minutes: 15
+  ask: |
+    A museum has an audio guide. Each tap is one row, and all times are in whole minutes. Split the taps of each user into visits.
+
+    A visit ends after **more than** 30 minutes without a tap. A pause of exactly 30 minutes still belongs to the visit. A visit can go on after midnight.
+
+    Return `user_id`, `visit` (1, 2, 3 and so on for each user, the oldest first), `started` (the time of the first tap), `minutes` (from the first tap to the last, as a number) and `taps`.
+
+    Two rows with the same time are two taps.
+  tables:
+    taps:
+      columns: "user_id int not null, at timestamp not null"
+      rows: |
+        1 | 2026-12-05 23:40:00
+        1 | 2026-12-05 23:55:00
+        1 | 2026-12-05 23:55:00
+        1 | 2026-12-06 00:10:00
+        1 | 2026-12-06 00:40:00
+        1 | 2026-12-06 01:20:00
+        2 | 2026-12-06 10:00:00
+  start: |
+    select user_id, at
+    from taps
+  solution: |
+    with marked as (
+      select
+        user_id,
+        at,
+        -- the first tap has no row before it, so it needs "else"
+        case
+          when at - lag(at) over w <= interval '30 minutes'
+          then 0
+          else 1
+        end as is_start
+      from taps
+      window w as (partition by user_id order by at)
+    ),
+    numbered as (
+      select
+        user_id,
+        at,
+        sum(is_start) over (
+          partition by user_id order by at
+        ) as visit
+      from marked
+    )
+    select
+      user_id,
+      visit,
+      min(at) as started,
+      (extract(epoch from max(at) - min(at)) / 60)::int
+        as minutes,
+      count(*) as taps
+    from numbered
+    group by user_id, visit
+    order by user_id, visit;
+  result: |
+    user_id | visit | started             | minutes | taps
+    1       | 1     | 2026-12-05 23:40:00 | 60      | 5
+    1       | 2     | 2026-12-06 01:20:00 | 0       | 1
+    2       | 1     | 2026-12-06 10:00:00 | 0       | 1
+  checks:
+    - name: "A pause of 31 minutes"
+      sql: "insert into taps values (2, '2026-12-06 10:31')"
+    - name: "A pause of an hour and ten minutes"
+      sql: "insert into taps values (2, '2026-12-06 11:10'), (2, '2026-12-06 11:15')"
+    - name: "Two users tap at nearly the same time"
+      sql: "insert into taps values (3, '2026-12-06 01:25'), (3, '2026-12-06 01:30')"
+    - name: "A visit that starts with a double tap"
+      sql: "insert into taps values (2, '2026-12-06 10:00'), (2, '2026-12-06 10:20')"
+  hints:
+    - "Look at one tap and the tap before it of the same user. What tells you that a new visit starts here?"
+    - "Mark each start with 1 and every other tap with 0. Which running number do these marks give?"
+    - "Three steps: `lag` for the mark, a running `sum` for the number of the visit, then a group for each user and visit."
+  why: |
+    A mark for each start, a running sum, then group. This works for sessions, for trips and for machine downtime.
+
+    **The trap** is the first tap: `lag` is null there, so the comparison is null too. Test for "still the same visit" and let `else` make the start. Grouping by day would cut the first visit at midnight.
+
+    **Say it in the interview:** a visit with one tap has length 0, because nobody knows when the person left. An average over the lengths needs that remark.
+
+    **Ask first:** after how long a pause does a visit end, and does the border belong to it?
+
+    **Cost:** one sort by user and time. An index on `(user_id, at)` can deliver that order.
+
+- id: days-in-a-row
+  topic: problem-solving/sql-problems-hard
+  problem: "Problem 8: Days in a row"
+  title: "Days in a row"
+  part: "Gaps, days and sessions"
+  level: hard
+  minutes: 15
+  ask: |
+    A swimming club writes down each swim. What's the longest streak of each member? A streak is a number of days in a row with at least one swim on each. A single day is a streak of 1.
+
+    Return one row for each member: `member`, `first_day`, `last_day` and `days`.
+
+    If a member has two longest streaks of the same length, show the newer one. Somebody can swim twice on one day, and that's still one day.
+  tables:
+    swims:
+      columns: "member text not null, swum_on date not null"
+      rows: |
+        Ida | 2026-12-01
+        Ida | 2026-12-02
+        Ida | 2026-12-02
+        Ida | 2026-12-03
+        Ida | 2026-12-05
+        Ida | 2026-12-06
+        Jon | 2026-11-29
+        Jon | 2026-11-30
+        Jon | 2026-12-01
+        Jon | 2026-12-02
+        Kim | 2026-12-04
+  start: |
+    select distinct member, swum_on
+    from swims
+  solution: |
+    with islands as (
+      select
+        member,
+        swum_on,
+        -- the same label for all days of one streak
+        swum_on - row_number() over (
+          partition by member
+          order by swum_on)::int as island
+      from (
+        select distinct member, swum_on
+        from swims
+      ) days
+    )
+    select distinct on (member)
+      member,
+      min(swum_on) as first_day,
+      max(swum_on) as last_day,
+      count(*) as days
+    from islands
+    group by member, island
+    order by member, days desc, last_day desc;
+  result: |
+    member | first_day  | last_day   | days
+    Ida    | 2026-12-01 | 2026-12-03 | 3
+    Jon    | 2026-11-29 | 2026-12-02 | 4
+    Kim    | 2026-12-04 | 2026-12-04 | 1
+  checks:
+    - name: "Two streaks of the same length: the newer one"
+      sql: "insert into swims values ('Ida', '2026-12-07'), ('Kim', '2026-12-08')"
+    - name: "Two swims on each day of a short streak"
+      sql: "insert into swims values ('Lea', '2026-12-01'), ('Lea', '2026-12-01'), ('Lea', '2026-12-02'), ('Lea', '2026-12-02'), ('Lea', '2026-12-04'), ('Lea', '2026-12-05'), ('Lea', '2026-12-06')"
+    - name: "A streak over New Year"
+      sql: "insert into swims values ('Kim', '2026-12-30'), ('Kim', '2026-12-31'), ('Kim', '2027-01-01'), ('Kim', '2027-01-02')"
+  hints:
+    - "Make the days unique first. Then number the days of each member, the oldest first."
+    - "Inside a streak, the date and the number both grow by one. What stays the same?"
+    - "Date minus number gives each streak a label. Group by it, then keep the best row for each member."
+  why: |
+    This shape is called **gaps and islands**. The date and its number grow together, so their difference is the same for a whole streak and changes after a gap. It's only a label, not a meaningful date.
+
+    **The trap:** without `distinct`, a double day moves the number but not the date. Two streaks can then get the same label by accident, and Ida has 4 days in a row over a gap.
+
+    **Ask first:** with two equal streaks, which one? For a "current streak", yesterday must count too, or everybody loses theirs at midnight.
+
+    **Cost:** remove the duplicates, then one sort. A table with one row per member and day saves the first part.
+
+- id: nobody-at-the-pool
+  topic: advanced-sql/gaps-islands-and-sessions
+  title: "When nobody watched the pool"
+  part: "Gaps, days and sessions"
+  level: hard
+  minutes: 18
+  ask: |
+    A town has several swimming pools. The table holds the lifeguards' shifts of one Saturday. Shifts at one pool can overlap, and a short one can lie completely inside a long one.
+
+    Find every period when a pool had no lifeguard, between its first shift and its last. If one shift ends at 12:00 and the next starts at 12:00, there's no gap.
+
+    Return `pool`, `empty_from` and `empty_until`. A pool without a gap isn't in the result. Every shift ends after it starts, on the same day.
+  tables:
+    shifts:
+      columns: "id int primary key, pool text not null, starts time not null, ends time not null"
+      rows: |
+        1 | North | 08:00 | 12:00
+        2 | North | 09:00 | 10:00
+        3 | North | 10:30 | 13:00
+        4 | North | 14:00 | 18:00
+        5 | North | 18:00 | 20:00
+        6 | South | 09:00 | 11:00
+        7 | South | 11:30 | 15:00
+  start: |
+    select pool, starts, ends
+    from shifts
+    order by pool, starts
+  solution: |
+    with seen as (
+      select
+        pool,
+        starts,
+        max(ends) over (
+          partition by pool
+          order by starts, id
+          rows between unbounded preceding and 1 preceding
+        ) as covered_until  -- the latest end of all shifts before
+      from shifts
+    )
+    select
+      pool,
+      covered_until as empty_from,
+      starts as empty_until
+    from seen
+    where starts > covered_until
+    order by pool, empty_from;
+  result: |
+    pool  | empty_from | empty_until
+    North | 13:00:00   | 14:00:00
+    South | 11:00:00   | 11:30:00
+  checks:
+    - name: "One shift covers the whole day"
+      sql: "insert into shifts values (8, 'North', '07:00', '21:00')"
+    - name: "Several short shifts inside a long one"
+      sql: "insert into shifts values (9, 'South', '16:00', '20:00'), (10, 'South', '16:30', '17:00'), (11, 'South', '17:15', '17:30'), (12, 'South', '19:00', '19:30')"
+    - name: "Two shifts with the same start, and a third pool"
+      sql: "insert into shifts values (13, 'West', '10:00', '15:00'), (14, 'West', '10:00', '11:00'), (15, 'West', '16:00', '17:00')"
+    - name: "Only one shift in the table"
+      sql: "delete from shifts where id > 1"
+  hints:
+    - "Sort the shifts of a pool by their start. When a shift starts, which earlier shift decides if somebody is still there?"
+    - "It isn't always the shift just before. Look at North at 10:30: shift 2 is over, but shift 1 isn't."
+    - "Take the largest end of all rows before the current one. You need a frame that stops one row early."
+  why: |
+    `lag(ends)` is the first idea, and it's wrong when a short shift lies inside a long one: it reports 10:00 to 10:30 at North. Compare each start with the **largest end so far**, in a frame that ends at `1 preceding`. The first row has an empty frame and gives null, so it drops out.
+
+    The same column finds the covered periods: each gap starts a new island. Count the starts and group.
+
+    `>` or `>=` is the rule for shifts that touch, so ask about it. Ask also if the pool has opening hours, because a late first shift is a gap too. With ranges, `range_agg` merges the shifts for you. The window needs one sort, while a self join compares each shift with all others.
+
+- id: who-came-back
+  topic: problem-solving/sql-problems-hard
+  problem: "Problem 1: Who came back"
+  title: "Who came back"
+  part: "Gaps, days and sessions"
+  level: hard
+  minutes: 20
+  ask: |
+    An app for learning the guitar. Today is 28 December 2026. How many people come back in the week after they sign up?
+
+    The day of the sign-up is day 0. Somebody came back if they played on **any of days 7 to 13**, both included.
+
+    Return one row for each week of sign-up: `week` (its Monday), `users`, `back` and `pct`, the share that came back in percent, rounded to a whole number.
+
+    Show only finished weeks: day 13 has passed for everybody who signed up from Monday to Sunday. A week in which nobody came back shows 0. A week without sign-ups doesn't appear.
+  tables:
+    signups:
+      columns: "user_id int primary key, signed_on date not null"
+      rows: |
+        1  | 2026-11-30
+        2  | 2026-12-01
+        3  | 2026-12-03
+        4  | 2026-12-06
+        5  | 2026-12-08
+        6  | 2026-12-11
+        7  | 2026-12-14
+        8  | 2026-12-16
+        9  | 2026-12-18
+        10 | 2026-12-20
+    practice:
+      columns: "user_id int not null, played_on date not null"
+      rows: |
+        1 | 2026-11-30
+        1 | 2026-12-08
+        1 | 2026-12-09
+        2 | 2026-12-02
+        4 | 2026-12-19
+        5 | 2026-12-08
+        5 | 2026-12-16
+        6 | 2026-12-12
+        7 | 2026-12-22
+        9 | 2026-12-19
+  start: |
+    select user_id, signed_on
+    from signups
+  solution: |
+    with per_user as (
+      select
+        date_trunc('week', s.signed_on)::date as week,
+        exists (
+          select 1
+          from practice p
+          where p.user_id = s.user_id
+            and p.played_on between s.signed_on + 7
+                                and s.signed_on + 13
+        ) as came_back
+      from signups s
+    )
+    select
+      week,
+      count(*) as users,
+      count(*) filter (where came_back) as back,
+      round(100.0 * count(*) filter (where came_back)
+        / count(*)) as pct
+    from per_user
+    -- a Sunday sign-up needs 13 more days
+    where week + 6 + 13 < date '2026-12-28'
+    group by week
+    order by week;
+  result: |
+    week       | users | back | pct
+    2026-11-30 | 4     | 2    | 50
+    2026-12-07 | 2     | 1    | 50
+  checks:
+    - name: "Somebody played on day 6 and day 14 only"
+      sql: "insert into practice values (3, '2026-12-09'), (3, '2026-12-17')"
+    - name: "Day 7 counts, and two of three isn't 66 percent"
+      sql: "insert into signups values (11, '2026-12-13'); insert into practice values (11, '2026-12-20')"
+    - name: "A week in which nobody came back"
+      sql: "delete from practice where user_id = 5"
+  hints:
+    - "Make one row for each person first, with a yes or no. Count in a second step."
+    - "Somebody who plays on two days of that week still counts once. Which test asks only whether there's such a day?"
+    - "The last sign-up of a week can be on its Sunday, 6 days after the Monday. When is day 13 over for that person?"
+  why: |
+    Give each step its grain: one yes or no per person, then one row per week. `exists` can't count a person twice, and it keeps the people who never came back. An inner join loses them, and retention looks far too good.
+
+    **The trap** is the unfinished week. It looks bad on every Monday, with any version of the app. So leave it out, or mark it.
+
+    **Ask first:** back on day 7 exactly, or on any of days 7 to 13? And in whose time zone does a day end?
+
+    **Cost:** an index on `practice (user_id, played_on)`. With billions of events, keep a table with one row per person and day.
+
+- id: visits-for-each-vet
+  topic: advanced-sql/recursive-queries-and-pivots
+  title: "Dogs, cats and others for each vet"
+  part: "Trees and pivots"
+  level: medium
+  minutes: 10
+  ask: |
+    An animal clinic wants one line for each vet, with the number of visits by kind of animal side by side.
+
+    Return `vet`, `dogs`, `cats`, `others` and `total`. `others` counts every visit that's neither a dog nor a cat. That includes visits where nobody wrote down the animal, so it's null.
+
+    A vet without any visit is in the result too, with 0 in all four columns. The names of the vets are unique.
+  tables:
+    vets:
+      columns: "id int primary key, name text not null unique"
+      rows: |
+        1 | Ada
+        2 | Bruno
+        3 | Chloe
+    visits:
+      columns: "id int primary key, vet_id int not null references vets, animal text"
+      rows: |
+        1 | 1 | dog
+        2 | 1 | dog
+        3 | 1 | cat
+        4 | 1 | null
+        5 | 2 | rabbit
+        6 | 2 | cat
+  start: |
+    select t.name as vet
+    from vets t
+  solution: |
+    select
+      t.name as vet,
+      count(*) filter (where v.animal = 'dog') as dogs,
+      count(*) filter (where v.animal = 'cat') as cats,
+      count(v.id) filter (  -- v.id: not the vet without visits
+        where v.animal is null
+          or v.animal not in ('dog', 'cat')
+      ) as others,
+      count(v.id) as total
+    from vets t
+    left join visits v on v.vet_id = t.id
+    group by t.id
+    order by vet;
+  result: |
+    vet   | dogs | cats | others | total
+    Ada   | 2    | 1    | 1      | 4
+    Bruno | 0    | 1    | 1      | 2
+    Chloe | 0    | 0    | 0      | 0
+  checks:
+    - name: "Animals that nobody expected"
+      sql: "insert into visits values (7, 3, 'parrot'), (8, 3, 'snake'), (9, 2, 'dog')"
+    - name: "Nobody wrote down any animal"
+      sql: "update visits set animal = null"
+    - name: "No visits at all"
+      sql: "delete from visits"
+  hints:
+    - "One group for each vet, and one count for each column. Each count needs its own condition."
+    - "What does `not in ('dog', 'cat')` say about null?"
+    - "The left join makes one row for Chloe, and its animal is null too. How do you tell that row from a real visit without an animal?"
+  why: |
+    A pivot is a `group by` where each column counts only its own rows. The table is read once, however many columns you add.
+
+    Two nulls meet here. A visit without an animal has to land in `others`, but `null not in (...)` isn't true, so it needs its own condition. The left join makes a row for a vet without visits, also with a null animal, and `count(*)` would count it. `count(v.id)` counts only real visits.
+
+    Keep `total`: if the columns don't add up to it, a kind is missing. The columns must be known when you write the query. If the kinds can grow, return one row for each vet and kind, and let the client build the table.
+
+- id: heaviest-lorry-for-each-village
+  topic: advanced-sql/recursive-queries-and-pivots
+  title: "The heaviest lorry for each village"
+  part: "Trees and pivots"
+  level: hard
+  minutes: 18
+  ask: |
+    Lorries leave from Harbour. Every other place has at most one road that leads to it, from the place in `from_id`. `max_tonnes` is the weight limit of that road. Null means that the road has no limit.
+
+    For each place that can be reached from Harbour, find the number of roads on the way and the heaviest lorry that can drive the whole way. If no road on the way has a limit, return null for the weight.
+
+    Return `place`, `roads` and `max_tonnes`, without Harbour itself. A place without a way from Harbour isn't in the result, like the Airport and Runway Inn in these rows. The data has no circles, but you don't know how long a way can be.
+  tables:
+    places:
+      columns: "id int primary key, name text not null, from_id int, max_tonnes int"
+      rows: |
+        1 | Harbour    | null | null
+        2 | Elmford    | 1    | 40
+        3 | Dunby      | 2    | null
+        4 | Hillock    | 3    | 18
+        5 | Upper Hill | 4    | 26
+        6 | Ferry Lane | 1    | null
+        7 | West End   | 6    | 12
+        8 | Airport    | null | null
+        9 | Runway Inn | 8    | 40
+  start: |
+    select name as place, max_tonnes
+    from places
+  solution: |
+    with recursive way as (
+      select id, name, 0 as roads, null::int as max_tonnes
+      from places
+      where name = 'Harbour'
+
+      union all
+
+      select
+        p.id,
+        p.name,
+        w.roads + 1,
+        least(w.max_tonnes, p.max_tonnes)  -- ignores nulls
+      from way w
+      join places p on p.from_id = w.id
+    )
+    select name as place, roads, max_tonnes
+    from way
+    where roads > 0
+    order by roads, place;
+  result: |
+    place      | roads | max_tonnes
+    Elmford    | 1     | 40
+    Ferry Lane | 1     | null
+    Dunby      | 2     | 40
+    West End   | 2     | 12
+    Hillock    | 3     | 18
+    Upper Hill | 4     | 18
+  checks:
+    - name: "A weak bridge right after Harbour"
+      sql: "update places set max_tonnes = 7 where name = 'Elmford'"
+    - name: "A road from Dunby to the Airport"
+      sql: "update places set from_id = 3, max_tonnes = 30 where name = 'Airport'"
+    - name: "A way of ten roads"
+      sql: "insert into places select 20 + n, 'Stop ' || n, case when n = 1 then 5 else 19 + n end, 30 - 3 * n from generate_series(1, 6) as n"
+    - name: "Nothing is connected to Harbour"
+      sql: "update places set from_id = 8 where from_id = 1"
+  hints:
+    - "You don't know the depth, so a fixed number of joins isn't enough. Start at one place and ask each round: which places come next?"
+    - "Carry two values along: the number of roads, and the smallest limit until here."
+    - "What should happen when one of two limits is null? Look up what `least` does in Postgres."
+  why: |
+    Each round of a recursive CTE sees only the rows of the round before. So everything about the way has to travel along: add one for the length, take the smaller limit for the weight. Reading only the last road gives 26 for Upper Hill, but the lorry got stuck before.
+
+    In Postgres, `least` ignores nulls and returns null only if all are null. MySQL returns null as soon as one is null, so there you'd need `coalesce`. Say which engine you mean.
+
+    Then talk about circles: this walk never ends if Harbour itself is reached from a place behind it. Use the `cycle` clause and a `statement_timeout`. For speed, index `from_id`, because each round joins on it.

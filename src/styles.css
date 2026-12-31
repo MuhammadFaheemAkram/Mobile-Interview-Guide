@@ -1169,6 +1169,218 @@ pre {
 }
 
 /* ---------------------------------------------------------------------------------------------
+ * Exercises: the task, an editor and what came out
+ * ------------------------------------------------------------------------------------------- */
+
+.exercise {
+  display: grid;
+  gap: 2.5rem;
+}
+.exercise > * {
+  min-width: 0;
+}
+.exercise .article {
+  --reading-size: 1.0625rem;
+  max-width: var(--measure);
+}
+.exercise__heading {
+  @apply font-sans text-base font-semibold text-slate-900 dark:text-slate-100;
+}
+@media (min-width: 1024px) {
+  .exercise {
+    grid-template: 'task work' auto 'help work' 1fr / minmax(0, 5fr) minmax(0, 6fr);
+    gap: 2rem 4rem;
+  }
+  .exercise__task {
+    grid-area: task;
+  }
+  .exercise__work {
+    grid-area: work;
+  }
+  .exercise__help {
+    grid-area: help;
+  }
+}
+
+.editor {
+  @apply overflow-hidden rounded-2xl border;
+  border-color: var(--line-strong);
+  background: #F4F5F4;
+}
+.dark .editor {
+  background: #1A1F25;
+}
+.editor:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+/* The coloured lines and the text field lie on top of each other, so every measure is set once for both. */
+.editor__code {
+  display: grid;
+  min-height: 15rem;
+}
+.editor__lines,
+.editor__field {
+  @apply m-0 w-full py-4 pr-4 font-mono;
+  grid-area: 1 / 1;
+  padding-left: 3.25rem;
+  /* iPhones zoom in on a field with smaller text. */
+  font-size: 1rem;
+  line-height: 1.65;
+  letter-spacing: 0;
+  font-variant-ligatures: none;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.editor__lines {
+  color: var(--ink-body);
+  counter-reset: line;
+  pointer-events: none;
+}
+.editor__lines .token {
+  font-style: normal;
+  font-weight: 400;
+}
+.editor__line {
+  position: relative;
+}
+.editor__line::before {
+  @apply absolute text-right text-[0.8125rem] tabular-nums text-slate-500 dark:text-slate-400;
+  counter-increment: line;
+  content: counter(line);
+  left: -3rem;
+  width: 2rem;
+}
+.editor__line.is-error {
+  @apply bg-rose-100 dark:bg-rose-950;
+  box-shadow: -3.25rem 0 0 theme('colors.rose.100'), 1rem 0 0 theme('colors.rose.100');
+}
+.dark .editor__line.is-error {
+  box-shadow: -3.25rem 0 0 theme('colors.rose.950'), 1rem 0 0 theme('colors.rose.950');
+}
+.editor__field {
+  @apply block resize-none overflow-hidden border-0 bg-transparent;
+  z-index: 1;
+  height: 100%;
+  color: transparent;
+  caret-color: var(--ink);
+  outline: none !important;
+  box-shadow: none !important;
+}
+.editor__field::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  color: transparent;
+}
+@media (min-width: 1024px) and (pointer: fine) {
+  .editor__lines,
+  .editor__field {
+    font-size: 0.9375rem;
+  }
+}
+/* Signs that a phone's keyboard hides. A mouse means there is a real keyboard. */
+.editor__keys {
+  @apply flex gap-1 overflow-x-auto border-t p-1.5;
+  border-color: var(--line);
+  scrollbar-width: none;
+}
+.editor__keys button {
+  @apply h-11 min-w-11 shrink-0 rounded-lg px-3 font-mono text-base font-semibold text-slate-700 hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-slate-800;
+}
+@media (pointer: fine) {
+  .editor__keys {
+    display: none;
+  }
+}
+
+.verdict {
+  @apply rounded-2xl border px-5 py-4 leading-relaxed text-slate-700 dark:text-slate-300;
+  border-color: var(--line-strong);
+  background: var(--panel);
+}
+.verdict__title {
+  @apply flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-slate-100;
+}
+.verdict--right {
+  @apply border-emerald-500 bg-emerald-50 dark:border-emerald-600 dark:bg-emerald-950/50;
+}
+.verdict--right .verdict__title {
+  @apply text-emerald-800 dark:text-emerald-300;
+}
+.verdict--error {
+  @apply border-rose-400 bg-rose-50 dark:border-rose-700 dark:bg-rose-950/40;
+}
+
+.rows-table {
+  @apply mt-2 overflow-x-auto rounded-xl border;
+  border-color: var(--line);
+  background: var(--panel);
+  scrollbar-width: thin;
+}
+.rows-table table {
+  @apply w-full border-collapse text-left text-[0.875rem] leading-snug;
+}
+.rows-table th {
+  @apply whitespace-nowrap border-b px-3.5 py-2 align-bottom font-semibold;
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+.rows-table th span {
+  @apply block text-xs font-normal;
+  color: var(--ink-soft);
+}
+.rows-table td {
+  @apply whitespace-nowrap px-3.5 py-1.5 font-mono text-[0.8125rem];
+  color: var(--ink-body);
+}
+.rows-table td i {
+  color: var(--ink-faint);
+}
+.rows-table tbody tr + tr td {
+  border-top: 1px solid var(--line);
+}
+
+.printed {
+  @apply mt-2 overflow-x-auto whitespace-pre-wrap break-words rounded-xl border px-4 py-3 font-mono text-[0.8125rem] leading-relaxed;
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--ink-body);
+}
+.printed b {
+  @apply font-semibold;
+  color: var(--ink);
+}
+.call {
+  @apply grid gap-x-4 gap-y-1.5 text-[0.875rem];
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.call dt {
+  color: var(--ink-soft);
+}
+.call dd {
+  @apply break-words font-mono text-[0.8125rem] leading-relaxed;
+  color: var(--ink);
+}
+.check summary {
+  list-style: none;
+}
+.check summary::-webkit-details-marker {
+  display: none;
+}
+
+.help {
+  @apply mt-4 border-y;
+  border-color: var(--line);
+}
+.help > summary {
+  @apply flex min-h-12 cursor-pointer items-center py-3 font-semibold text-slate-800 dark:text-slate-100;
+}
+.help .code-block {
+  margin-block: 0.5rem 1.5rem;
+}
+
+/* ---------------------------------------------------------------------------------------------
  * Misc
  * ------------------------------------------------------------------------------------------- */
 

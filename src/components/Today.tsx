@@ -3,7 +3,8 @@ import { findTopic, platforms } from '../content';
 import { plural, today } from '../lib/day';
 import { Link } from '../lib/router';
 import { dueCards, useDrill, useLastRead, useQuick } from '../lib/storage';
-import { MIX, useFollowedTracks, useOpenSteps } from '../lib/today';
+import { MIX, useFollowedTracks, useOpenExercise, useOpenSteps } from '../lib/today';
+import { exercisePath } from './ExerciseLinks';
 import { ChevronRight } from './Icons';
 import { useMyView } from './MyPath';
 import { TrackBadge } from './TrackBadge';
@@ -72,6 +73,7 @@ function NextRows() {
   const drill = useDrill();
   const lastRead = useLastRead();
   const steps = useOpenSteps();
+  const code = useOpenExercise();
   const { view } = useMyView();
   const spoken = platforms.map((platform) => ({ platform, count: dueCards(drill, platform.id).length })).filter(({ count }) => count > 0);
   const most = spoken.sort((a, b) => b.count - a.count)[0];
@@ -81,6 +83,7 @@ function NextRows() {
     if (ref && rows.length < ROWS && !rows.some((row) => row.key === id)) rows.push({ key, to: `/${id}`, badge: <TrackBadge platform={ref.platform} size="sm" />, title: ref.topic.title, note });
   };
   if (steps) add(steps.ref.topic.id, steps.ref.topic.id, steps.step === steps.of ? 'Only the last part is left' : `Step ${steps.step + 1} of ${steps.of}`);
+  if (code) rows.push({ key: 'exercise', to: exercisePath(code.platform.id, code.exercise.id), badge: <TrackBadge platform={code.platform} size="sm" />, title: code.exercise.title, note: 'Exercise, your code is kept' });
   if (view?.next) add(view.next.topic.id, view.next.topic.id, `Next on your career path, stage ${view.current?.number} of ${view.stages.length}`);
   if (most) rows.push({ key: 'spoken', to: `/${most.platform.id}/drill?set=due`, badge: <TrackBadge platform={most.platform} size="sm" />, title: `Say ${plural(most.count, 'answer')} out loud again`, note: `${most.platform.name}, back from an earlier round` });
   for (const id of Object.values(lastRead).reverse()) {

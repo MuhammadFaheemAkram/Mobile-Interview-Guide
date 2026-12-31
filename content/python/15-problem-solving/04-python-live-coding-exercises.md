@@ -56,7 +56,7 @@ Build a cache with a maximum size. When it is full, remove the entry that nobody
 
 #### Hint
 
-A dict finds an entry in O(1), but it can't move one cheaply to "most recent". A doubly linked list can move a node in O(1), but it can't find one. Use both: the dict maps a key to its node.
+A dict finds an entry in O(1). A doubly linked list moves a node to the end in O(1), but it can't find one. Use both: the dict maps a key to its node.
 
 #### Solution
 

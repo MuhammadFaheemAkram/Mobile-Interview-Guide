@@ -1,3 +1,5 @@
+import type { ExerciseSummary } from './exercises';
+
 export type Level = 'core' | 'advanced' | 'senior' | string;
 
 export interface Topic {
@@ -50,6 +52,8 @@ export interface Platform {
   critical: [id: string, topic: string, quiz?: 1][];
   /** Code questions: the id and its topic's id without the track. */
   code: [id: string, topic: string][];
+  /** Exercises that run on the page, in the order of the list. */
+  exercises: ExerciseSummary[];
   /** Pages with a job of their own in a plan. */
   pages: { cases: string[]; mobile?: string[]; rapid?: string; puzzles?: string; stories?: string };
 }

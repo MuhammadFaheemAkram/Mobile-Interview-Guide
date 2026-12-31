@@ -315,6 +315,37 @@ export function dueCards(state: DrillState, track: string): [id: string, card: D
     .sort((a, b) => a[1].due - b[1].due || a[1].at - b[1].at);
 }
 
+// ---- Exercises ------------------------------------------------------------------------------
+
+/** What the reader wrote in an exercise, by `track/id`. */
+export interface Attempt {
+  code: string;
+  /** Last change, in ms. */
+  at: number;
+  /** When it first passed every check. */
+  solved?: number;
+}
+
+/** Longer than any answer. It keeps one pasted file from filling the storage. */
+const LONGEST_CODE = 20000;
+const attempts = createStore<Record<string, Attempt>>('mig.code', {});
+
+export function useAttempts() {
+  return attempts.use();
+}
+
+export function getAttempt(id: string): Attempt | undefined {
+  return attempts.get()[id];
+}
+
+export function saveAttempt(id: string, code: string, solved = false) {
+  attempts.set((previous) => {
+    const old = previous[id];
+    const now = Date.now();
+    return { ...previous, [id]: { code: code.slice(0, LONGEST_CODE), at: now, ...(old?.solved || solved ? { solved: old?.solved ?? now } : {}) } };
+  });
+}
+
 // ---- Plan -----------------------------------------------------------------------------------
 
 const plan = createStore<Plan | null>('mig.plan', null);
@@ -499,6 +530,8 @@ export interface Backup {
   builds?: Record<string, number>;
   /** Missing in files saved before short steps existed. */
   steps?: Record<string, StepProgress>;
+  /** Missing in files saved before the exercises existed. */
+  code?: Record<string, Attempt>;
   settings: { fontSize?: string; theme?: string; view?: string; practice?: boolean; stepsFirst?: boolean };
 }
 
@@ -516,6 +549,7 @@ export function createBackup(): Backup {
     path: myPath.get(),
     builds: builds.get(),
     steps: stepProgress.get(),
+    code: attempts.get(),
     settings: { fontSize: fontSize.get(), theme: theme.get() ?? undefined, view: view.get(), practice: practice.get(), stepsFirst: stepsFirst.get() },
   };
 }
@@ -554,6 +588,8 @@ const isRound = (value: unknown): value is RoundResult =>
 
 const isStepProgress = (value: unknown): value is StepProgress =>
   isRecord(value) && Number.isInteger(value.step) && (value.step as number) >= 0 && isNumber(value.at) && isRecord(value.answers) && Object.values(value.answers).every((right) => typeof right === 'boolean');
+
+const isAttempt = (value: unknown): value is Attempt => isRecord(value) && typeof value.code === 'string' && isNumber(value.at) && (value.solved === undefined || isNumber(value.solved));
 
 const isMyPath = (value: unknown): value is MyPath =>
   isRecord(value) &&
@@ -625,6 +661,7 @@ export function readBackup(text: string): Backup | null {
     path: isMyPath(data.path) ? data.path : null,
     builds: pick(data.builds, isNumber),
     steps: pick(data.steps, isStepProgress),
+    code: pick(data.code, isAttempt),
     settings: {
       fontSize: ['sm', 'md', 'lg', 'xl'].includes(String(settings.fontSize)) ? String(settings.fontSize) : undefined,
       theme: ['light', 'dark'].includes(String(settings.theme)) ? String(settings.theme) : undefined,
@@ -670,6 +707,16 @@ export function restoreBackup(backup: Backup) {
   stepProgress.set((here) => {
     const next = { ...here };
     for (const [id, saved] of Object.entries(backup.steps ?? {})) if (!next[id] || saved.at > next[id].at) next[id] = saved;
+    return next;
+  });
+  attempts.set((here) => {
+    const next = { ...here };
+    for (const [id, saved] of Object.entries(backup.code ?? {})) {
+      const own = next[id];
+      // The newer code stays, and an exercise solved on either device is solved.
+      const solved = Math.min(own?.solved ?? Infinity, saved.solved ?? Infinity);
+      next[id] = { ...(own && own.at >= saved.at ? own : saved), ...(solved < Infinity ? { solved } : {}) };
+    }
     return next;
   });
   const walked = myPath.get();

@@ -1,10 +1,11 @@
 /** What a returning reader sees first: what is due, where they stopped, and the days they practised. */
 import { findPath, findTopic, platforms } from '../content';
+import type { ExerciseSummary } from '../content/exercises';
 import type { Platform, TopicRef } from '../content/types';
 import type { QuickQuestion } from '../content/quiz';
 import { dayOf, today } from './day';
 import { pickQuick } from './quick';
-import { dueCards, getQuick, useDone, useDrill, useLastRead, useMyPath, usePlan, useQuick, useStepProgress, type DrillState, type MyPath, type StepProgress } from './storage';
+import { dueCards, getQuick, useAttempts, useDone, useDrill, useLastRead, useMyPath, usePlan, useQuick, useStepProgress, type DrillState, type MyPath, type StepProgress } from './storage';
 import type { Plan } from './plan';
 
 /** About five minutes of quick questions. */
@@ -52,7 +53,10 @@ export function practisedWeek(done: Record<string, number>, ...logs: Record<stri
 }
 
 export function useWeek() {
-  return practisedWeek(useDone(), useDrill().log, useQuick().log);
+  const done = useDone();
+  const attempts = useAttempts();
+  const solved = Object.fromEntries(Object.entries(attempts).flatMap(([id, { solved }]) => (solved ? [[`code:${id}`, solved]] : [])));
+  return practisedWeek({ ...done, ...solved }, useDrill().log, useQuick().log);
 }
 
 /** The topic whose steps were touched last and aren't finished. */
@@ -70,6 +74,20 @@ export function useOpenSteps() {
   return openSteps(useStepProgress(), useDone());
 }
 
+/** The exercise that the reader changed last and hasn't solved. */
+export function useOpenExercise(): { platform: Platform; exercise: ExerciseSummary } | undefined {
+  const attempts = useAttempts();
+  return Object.entries(attempts)
+    .filter(([, { solved }]) => !solved)
+    .sort((a, b) => b[1].at - a[1].at)
+    .flatMap(([id]) => {
+      const [track, name] = id.split('/');
+      const platform = platforms.find((item) => item.id === track);
+      const exercise = platform?.exercises.find((item) => item.id === name);
+      return platform && exercise ? [{ platform, exercise }] : [];
+    })[0];
+}
+
 /** False on a first visit: then the page has to say what the site is. */
 export function useReturning(): boolean {
   const done = useDone();
@@ -77,5 +95,6 @@ export function useReturning(): boolean {
   const quick = useQuick();
   const lastRead = useLastRead();
   const path = useMyPath();
-  return path !== null || [done, drill.cards, quick.cards, lastRead].some((record) => Object.keys(record).length > 0);
+  const attempts = useAttempts();
+  return path !== null || [attempts, done, drill.cards, quick.cards, lastRead].some((record) => Object.keys(record).length > 0);
 }

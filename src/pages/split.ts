@@ -10,6 +10,8 @@ export const ComparePage = splitPage(() => import('./ComparePage').then((module)
 export const CompareIndexPage = splitPage(() => import('./ComparePage').then((module) => module.CompareIndexPage));
 export const RoundPage = splitPage(() => import('./RoundPage').then((module) => module.RoundPage));
 export const MixPage = splitPage(() => import('./MixPage').then((module) => module.MixPage));
+export const ExercisesPage = splitPage(() => import('./ExercisesPage').then((module) => module.ExercisesPage));
+export const ExercisePage = splitPage(() => import('./ExercisePage').then((module) => module.ExercisePage));
 export const ProgressPage = splitPage(() => import('./ProgressPage').then((module) => module.ProgressPage));
 
 /** Fetches the file of the page at this address, if it has one of its own. */
@@ -22,6 +24,7 @@ export function preloadPage(segments: string[]): Promise<unknown> {
   if (first === 'compare') return segments.length === 2 ? ComparePage.preload() : CompareIndexPage.preload();
   if (segments.length === 2 && (second === 'drill' || second === 'shared')) return DrillPage.preload();
   if (segments.length === 2 && second === 'round') return RoundPage.preload();
+  if (second === 'exercises') return segments.length === 3 ? ExercisePage.preload() : ExercisesPage.preload();
   if (segments.length === 2 && second === 'must-know') return MustKnowPage.preload();
   return Promise.resolve();
 }

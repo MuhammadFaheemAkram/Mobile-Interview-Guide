@@ -75,6 +75,11 @@ export function Sidebar({ platform, activeSection, activeTopic, onNavigate }: Si
         <Link to={`/${platform.id}/drill`} onClick={onNavigate} className={shortcut}>
           Quick drill
         </Link>
+        {platform.exercises.length > 0 && (
+          <Link to={`/${platform.id}/exercises`} onClick={onNavigate} aria-current={activeSection === 'exercises' ? 'page' : undefined} className={shortcut}>
+            Exercises
+          </Link>
+        )}
         {roundTracks.includes(platform) && (
           <Link to={`/${platform.id}/round`} onClick={onNavigate} className={`${shortcut}`}>
             Timed design round
