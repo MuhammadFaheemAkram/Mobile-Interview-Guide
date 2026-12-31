@@ -19,14 +19,18 @@ const one = (name: string, day: string): AboutPage => ({ name, checked: checkedR
 export function aboutPage(segments: string[]): AboutPage {
   const [first, second, third] = segments;
   if (!first) return { name: 'Home page', checked: checkedRange(platforms.flatMap(daysOf)) };
+  // An address that leads nowhere was never checked.
+  const nowhere: AboutPage = { name: `/${segments.join('/')}` };
   const topic = findTopic(segments.join('/'));
   if (topic) return one(topic.topic.title, topic.topic.checked);
   if (first === 'compare') {
     const page = findComparison(second);
+    if (second && !page) return nowhere;
     return page ? one(page.title, page.checked) : { name: 'Compare platforms', checked: checkedRange(comparisons.map(({ checked }) => checked)) };
   }
   if (first === 'cases') {
     const item = findCase(second);
+    if (second && !item) return nowhere;
     return item ? one(item.title, item.checked) : { name: 'Cases', checked: checkedRange(cases.map(({ checked }) => checked)) };
   }
   if (first === 'paths') {
@@ -34,12 +38,14 @@ export function aboutPage(segments: string[]): AboutPage {
     return path ? { name: path.title, checked: path.checked } : { name: 'Career paths' };
   }
   const platform = findPlatform(first);
-  if (!platform) return { name: `/${segments.join('/')}` };
+  if (!platform) return nowhere;
   if (second === 'exercises') {
     const exercise = platform.exercises.find(({ id }) => id === third);
+    if (third && !exercise) return nowhere;
     return exercise ? one(exercise.title, exercise.checked) : { name: `${platform.name} exercises`, checked: checkedRange(platform.exercises.map(({ checked }) => checked)) };
   }
   const section = findSection(platform, second);
+  if (section && third) return nowhere;
   if (section) return { name: `${section.title}, ${platform.name}`, checked: checkedRange(section.topics.map(({ checked }) => checked)) };
   // The drill, the mock interview and the timed round ask what other pages teach, so they have no day of their own.
   return { name: second ? `${platform.name}, ${second.replace('-', ' ')}` : platform.name, checked: !second || second === 'must-know' ? checkedRange(daysOf(platform)) : undefined };
