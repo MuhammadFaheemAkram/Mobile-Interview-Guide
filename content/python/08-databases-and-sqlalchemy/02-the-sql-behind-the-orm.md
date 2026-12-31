@@ -85,7 +85,7 @@ You have three ways to look:
 - `create_engine(url, echo=True)` logs every statement that is sent.
 - `stmt.compile(...)` with `literal_binds` puts the values in, for pasting into a SQL console.
 
-In real requests the values are always sent **separately** from the text. That is why `select()` is safe from SQL injection.
+In real requests the driver sends the values **separately** from the text, as asyncpg and psycopg 3 do, or quotes them safely itself, as psycopg2 does. Either way a value is never read as SQL. That is why `select()` is safe from SQL injection.
 
 ## Code examples
 

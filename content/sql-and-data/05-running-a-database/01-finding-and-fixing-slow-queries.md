@@ -320,7 +320,7 @@ Read it from the top: the oldest open transaction is first. `Lock` in `waits_on`
 > **Two changes at once.** A new index, a rewritten query and a bigger server on the same evening: it's faster, and nobody knows why. Then the useless index stays for years.
 
 > [!TRAP]
-> **Tuning on the small copy.** With 5,000 rows in staging, a full scan is the right plan. A plan is an answer to the data, so use production's size and production's statistics.
+> **Tuning on the small copy.** With 100 rows in staging, a full scan is the right plan. A plan is an answer to the data, so use production's size and production's statistics.
 
 > [!TRAP]
 > **"The statistics say it takes 0.03 ms, so it isn't the database."** Each call is cheap, and the screen makes 36 of them. Count the trips too.

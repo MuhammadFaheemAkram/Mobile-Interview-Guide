@@ -99,7 +99,7 @@ A deadlock is a cycle of waiting. With GCD the usual shapes are:
 People often want "run inline if I am already on my queue, otherwise `sync`". The old way was `dispatch_get_current_queue()`, deprecated since iOS 6 because the question has no single answer:
 
 - With target queues, a block is executing on its own queue **and** on every queue up its target chain at the same time.
-- With nested `sync`, a thread can be inside queue A's block while executing queue B's block. The "current" queue is B, yet A is also held by this thread. Code that checks "current == A? no, so `A.sync`" deadlocks.
+- With nested `sync`, a thread can be inside queue A's block while executing queue B's block. The "current" queue is B, yet A is also held by this thread. Code that checks "current == A? no, so `A.sync`" waits for itself, and libdispatch crashes the app.
 
 The supported tool is a queue-specific key:
 
@@ -441,7 +441,7 @@ s.async { DispatchQueue.main.sync { print("main") } }   // main thread is free
 
 ### Q8. How do you know which queue you are on? Why was `dispatch_get_current_queue` deprecated?
 
-You usually should not need to, and when you do, use queue-specific data or a precondition. `dispatch_get_current_queue` was deprecated because "the current queue" is ambiguous: with target queues a block runs on its queue and all its ancestors simultaneously, and with nested `sync` calls a thread can hold several unrelated queues at once. Code that says "if current queue is X, run inline, else `X.sync`" deadlocks when X is held further up the stack. The supported approach is `queue.setSpecific(key:value:)` and `DispatchQueue.getSpecific(key:)`, which checks the current queue and walks its target chain, so it works with hierarchies. For assertions, use `dispatchPrecondition(condition: .onQueue(queue))`, which also accounts for callers waiting in `sync`. The best answer adds design advice: keep public APIs always "outside the queue" and private helpers "inside", rather than building reentrant `sync` APIs. Core Data's `performAndWait` is the well-known example of a reentrant API done deliberately.
+You usually should not need to, and when you do, use queue-specific data or a precondition. `dispatch_get_current_queue` was deprecated because "the current queue" is ambiguous: with target queues a block runs on its queue and all its ancestors simultaneously, and with nested `sync` calls a thread can hold several unrelated queues at once. Code that says "if current queue is X, run inline, else `X.sync`" crashes when X is held further up the stack, because the thread would wait for itself. The supported approach is `queue.setSpecific(key:value:)` and `DispatchQueue.getSpecific(key:)`, which checks the current queue and walks its target chain, so it works with hierarchies. For assertions, use `dispatchPrecondition(condition: .onQueue(queue))`, which also accounts for callers waiting in `sync`. The best answer adds design advice: keep public APIs always "outside the queue" and private helpers "inside", rather than building reentrant `sync` APIs. Core Data's `performAndWait` is the well-known example of a reentrant API done deliberately.
 
 ### Q9. What are the QoS classes and what does QoS actually change?
 

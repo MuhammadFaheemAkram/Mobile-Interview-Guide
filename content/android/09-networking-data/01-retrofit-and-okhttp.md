@@ -661,7 +661,7 @@ MockWebServer runs a real HTTP server on localhost, so the whole stack (Retrofit
 > **"Converter order does not matter."** Factories are asked in order and JSON converters accept every type, so a scalars converter added after the JSON converter is never used. Add specific converters first.
 
 > [!WARNING]
-> Forgetting to `close()` a `Response` (in an interceptor that inspects and then retries, or when reading a `ResponseBody` manually) leaks the connection; OkHttp logs "A connection to ... was leaked" and the pool slowly runs out. Use `use { }` on bodies and close responses you discard.
+> Forgetting to `close()` a `Response` when reading a `ResponseBody` manually, or when an interceptor replaces it with another one, leaks the connection; OkHttp logs "A connection to ... was leaked" and the pool slowly runs out. An interceptor that calls `proceed` again while the first body is still open gets an `IllegalStateException`. Use `use { }` on bodies and close responses you discard.
 
 > [!TRAP]
 > **"Certificate pinning is a free security win."** A pin on a leaf certificate breaks every installed app version when the certificate rotates. A pin on a CA's intermediate breaks when the CA changes it. By default don't pin. If a rule demands it, pin keys you control (with a backup pin), plan rotation and an escape hatch, and remember that on Android 17 Certificate Transparency is already on by default for apps targeting 37.
@@ -770,7 +770,7 @@ Above that, repositories and ViewModels are tested with fake API implementations
 
 ### Q17. A screen shows "Unexpected end of stream" and "connection leaked" warnings in production logs. How do you investigate?
 
-"Connection leaked" means a `Response` or `ResponseBody` was not closed: look for interceptors that call `proceed` twice without closing the first response, manual `ResponseBody` reads without `use`, and early returns in error paths. "Unexpected end of stream" usually means a pooled connection was closed by the server or a middlebox while idle and was reused; OkHttp resends most of these automatically, whatever the method, so it surfaces when there is no retry left: `retryOnConnectionFailure` was disabled, the body is one-shot, the fresh connection failed too, or the server cut the response in the middle of the body.
+"Connection leaked" means a `Response` or `ResponseBody` was not closed: look for interceptors that replace a response without closing it, manual `ResponseBody` reads without `use`, and early returns in error paths. "Unexpected end of stream" usually means a pooled connection was closed by the server or a middlebox while idle and was reused; OkHttp resends most of these automatically, whatever the method, so it surfaces when there is no retry left: `retryOnConnectionFailure` was disabled, the body is one-shot, the fresh connection failed too, or the server cut the response in the middle of the body.
 
 Steps: enable an `EventListener` in a debug build or a sampled production cohort to see `connectionAcquired` for reused connections and `callFailed` reasons; check the server's keep-alive timeout against the client pool's 5 minutes (a server that closes idle connections after, say, 60 seconds can be matched with a shorter pool keep-alive); fix unclosed responses; and give `POST`s an idempotency key so a resend is safe.
 

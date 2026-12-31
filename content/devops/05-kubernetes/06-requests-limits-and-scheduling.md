@@ -256,7 +256,7 @@ One line fixes it: `nodeTaintsPolicy: Honor` leaves out nodes that the pod can't
 > **A quota without defaults.** With a ResourceQuota on CPU, pods without a request are refused. The Deployment shows `0/3`, `kubectl get pods` is empty, and the reason is only in the ReplicaSet's events: "failed quota: team: must specify requests.cpu". Add a LimitRange.
 
 > [!TRAP]
-> **A quota that is exactly full.** A rolling update needs room for one extra pod. If the quota has none, the rollout stops in the middle, and that is when you wanted to ship a fix.
+> **A quota that is exactly full.** With up to three replicas, or with `maxUnavailable: 0`, a rolling update needs room for one extra pod. If the quota has none, the rollout can't start, and that is when you wanted to ship a fix.
 
 > [!TRAP]
 > **"A toleration sends my pod to the GPU nodes."** It only allows them. Add a node selector or affinity as well.

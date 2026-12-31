@@ -232,7 +232,7 @@ When the app is wrapped in `<StrictMode>`, React in development:
 - Calls `useState`, `useMemo` and `useReducer` initialisers and updater functions twice.
 - Runs every effect's setup, cleanup and setup again on mount (covered in the useEffect topic).
 
-In React 19, during the second render `useMemo` and `useCallback` reuse the result of the first, so expensive memoised work is not repeated. None of this happens in production builds. If a counter jumps by two in development, the code is impure: typically a mutation inside an updater (`setList((l) => { l.push(x); return l; })`) that runs twice on the same array.
+In React 19, during the second render `useMemo` and `useCallback` reuse the result of the first, so expensive memoised work is not repeated. None of this happens in production builds. If a counter jumps by two in development, the code is impure: typically a mutation inside an updater (`setCart((c) => { c.items.push(x); return { ...c }; })`) that runs twice on the same array.
 
 ## Code examples
 
