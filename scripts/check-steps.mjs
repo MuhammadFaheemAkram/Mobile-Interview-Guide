@@ -11,7 +11,7 @@ import { checkOptions, checkText, LIMITS } from './check-quiz.mjs';
 
 const NAME = 48;
 /** Parts that a reader opens on the full page. The end of the steps brings the critical questions and the recap by itself. */
-const ELSEWHERE = /^(Interview questions|Problem solving|Recap)$/i;
+const ELSEWHERE = /^(Interview questions|Problem solving|Recap|Read next)$/i;
 /** A step may take one of these when it fits, but doesn't have to. */
 const OPTIONAL = /^(Code examples|In practice)$/i;
 

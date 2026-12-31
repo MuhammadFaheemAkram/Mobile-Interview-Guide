@@ -56,6 +56,7 @@
     - name: "Ways to close a real attack by mistake"
       read: ["Pitfalls and interview traps"]
       quiz: "The search returns nothing. Can you close the alert?"
+
 - topic: foundations/how-attacks-unfold
   steps:
     - name: "An attack is a chain of small steps"
@@ -112,3 +113,1293 @@
         - { text: "One rule for each tactic, so that every phase is covered", why: "One rule sees one way to reach a goal, and each tactic has many. The boxes would be green and almost empty." }
         - { text: "The easiest techniques first, so that the number grows fast", why: "What is easy to detect isn't what attackers need here. The number grows, and the protection hardly does." }
         - { text: "Ready-made rules for all of them, so that no time is lost", why: "They don't know your systems or what is normal there. Without a test, nobody knows whether they fire." }
+
+- topic: incident-response/incident-response-process
+  steps:
+    - name: "One loud step, and the attacker reacts"
+      read: ["Overview"]
+      id: one-door-closed-loudly
+      ask: "A stolen key was used on your build server. You delete the key within minutes and do nothing else. An hour later, a new admin user appears on another server. What was the mistake?"
+      right: { text: "The step closed one way in, and it warned someone who had other ways", why: "The deletion was right, but it was only one door. Look for the others, and close them together." }
+      wrong:
+        - { text: "The step came too late, since a key must be deleted within seconds", why: "Minutes were fine. Being faster with one door changes nothing if there are three." }
+        - { text: "The build server should have been switched off along with the key", why: "That server was one place. The new admin user is on another one, and switching off destroys evidence." }
+        - { text: "The key should have been changed for a new one, and not deleted", why: "A new key closes the same single door. The attacker's other ways in stay open." }
+    - name: "What an opponent changes"
+      read: ["Event, alert, incident", "What an opponent changes"]
+      id: private-channel-in-their-reach
+      ask: "Someone unknown uses a chat administrator's account in your company. The response team opens a private channel in the same chat, for five people only. What do you say?"
+      right: { text: "Move to phones and separate accounts, as an admin may read along", why: "The attacker may see the plan before you act. Set such a place up on a quiet day." }
+      wrong:
+        - { text: "Good, but delete the messages once a day, so that little can leak", why: "The plan would leak within minutes. Deleting also destroys your own timeline." }
+        - { text: "Good, since only the five invited people can open a private channel", why: "That holds for normal users. An administrator can often add themselves or export messages." }
+        - { text: "Move to company mail, since the attacker has only a chat account", why: "You don't know yet what else they have. Mail often hangs on the same login." }
+    - name: "Why scope and containment are a loop"
+      read: ["The process, old words and new words"]
+      quiz: "What are the steps of incident response?"
+    - name: "What must exist before the first call"
+      read: ["Prepare: what must exist before the call"]
+      id: nobody-dares-at-night
+      ask: "Saturday, 2 am. The playbook says: \"Isolate the shop server.\" You have the access, and you know the command. For an hour, nobody dares to do it. What was missing in the preparation?"
+      right: { text: "A name: who may stop the shop at night, and who replaces them", why: "A playbook needs decisions in it, and not only steps. An hour of play shows such a gap." }
+      wrong:
+        - { text: "A response firm under contract, which takes this decision", why: "Such a firm advises and investigates. Stopping the shop stays a decision of your company." }
+        - { text: "An alert with a higher level, so that no decision is needed", why: "A level says how urgent it is. Somebody still has to accept what the stop costs." }
+        - { text: "A longer playbook, with all the commands and their output", why: "They knew the command. More detail makes a page longer and doesn't give anybody the right." }
+    - name: "How bad is it when every graph is green?"
+      read: ["Roles and levels"]
+      id: all-green-and-highest
+      ask: "A directory administrator is on a plane, and somebody is using her account right now. All services are healthy, and no customer has noticed anything. Which level is this incident?"
+      right: { text: "The highest: someone is active now, with a powerful account", why: "This one clear yes is enough. The number of affected users is a measure for outages." }
+      wrong:
+        - { text: "Medium, and higher as soon as a service or a customer is hit", why: "By then the attacker has had hours with the directory. A theft often harms nobody visibly." }
+        - { text: "No level yet, since it's only an alert until harm is proven", why: "She can't be the one who is logged in. An incident also exists when someone is about to do harm." }
+        - { text: "High, and the highest only once data has clearly left", why: "Lost data is another reason for a high level. You don't need it when the first two answers are this bad." }
+    - name: "Cut now, or look first?"
+      read: ["Contain now, or look first?"]
+      quiz: "When would you not contain immediately?"
+    - name: "Throw them out in one move"
+      read: ["Evict in one move, then watch"]
+      quiz: "How do you know that the attacker is really gone?"
+    - name: "Who decides, and other traps"
+      read: ["Pitfalls and interview traps"]
+      id: two-options-and-a-deadline
+      ask: "An intruder has been inside for weeks, and nothing is being encrypted. Cutting the warehouse network now stops shipping for a day. Waiting until tonight may cost data. You lead the technical work. What do you do?"
+      right: { text: "Give the business owner both options, their costs, your advice and a deadline", why: "They accept the cost, so they decide, and the scribe notes it. The deadline stops the question from drifting." }
+      wrong:
+        - { text: "Cut the network, since security decides alone as long as an intruder is inside", why: "A stop of the business isn't an engineer's private decision. That right must be given beforehand, by name." }
+        - { text: "Wait until the scope is complete, so that the owner can decide on certain facts", why: "Scope is hardly ever complete, and the intruder goes on meanwhile. Decide at a fixed time, with what you know." }
+        - { text: "Describe the situation to the owner, and leave your own opinion out of it", why: "The owner can't judge the technical risk alone. A recommendation is part of your job." }
+
+- topic: incident-response/ransomware
+  steps:
+    - name: "A backup can copy the damage perfectly"
+      read: ["Overview"]
+      id: which-line-in-the-report
+      ask: "Ransomware hits a few dozen of your 9,000 files on its first night. On normal days, staff change about a hundred. The backup job reports \"success\". Which extra line in the nightly report would show the damage?"
+      right: { text: "How many files turned from readable to random-looking", why: "Encrypted content looks like random data. A few dozen such files in one night have no harmless reason." }
+      wrong:
+        - { text: "Whether the checksum of each copy matches its source", why: "It matches. The job copies the encrypted file correctly, so this check stays green." }
+        - { text: "How many files changed in comparison with the last night", why: "A few dozen changed files look like a busy day. The number alone doesn't say what happened to them." }
+        - { text: "Whether the number of files is the same as last night", why: "Encryption usually replaces files one by one, so the count can stay the same." }
+    - name: "The note is the last step"
+      read: ["The note is the last step"]
+      id: snapshots-gone-at-night
+      ask: "23:40. An alert says that all snapshots on the file server were deleted. Nobody planned it, and all files still open. What do you do?"
+      right: { text: "Wake somebody now, since the encryption may be an hour away", why: "Deleting snapshots belongs to the last steps. This is one of the last chances to stop it." }
+      wrong:
+        - { text: "Write a ticket for the storage team, since no file is damaged", why: "The damage comes next. In the morning there may be nothing left to protect." }
+        - { text: "Make a new snapshot, and look for the cause in the morning", why: "Whoever deleted the old ones can delete this one too. The intruder is the problem." }
+        - { text: "Scan the server, and wake somebody if the scan finds malware", why: "Attackers with admin rights often use normal commands. A clean scan would calm you for no reason." }
+    - name: "The first hour"
+      read: ["The first hour"]
+      quiz: "Files on a shared drive are being encrypted right now. What do you do in the first fifteen minutes?"
+    - name: "What to keep, and which copy is clean"
+      read: ["What to keep, even when it seems useless", "Which copy is clean?"]
+      quiz: "What makes a backup survive ransomware?"
+    - name: "What comes back first"
+      read: ["What comes back first"]
+      id: shop-or-directory-first
+      ask: "The attackers were domain admins. A clean network is ready. The web shop earns most of the money, and its servers and staff log in through the domain. What do you build next?"
+      right: { text: "A clean directory, since the shop can't run safely without it", why: "The technical order lies beneath the business order. After it, the shop is first on the business list." }
+      wrong:
+        - { text: "The shop with the old directory, which you clean at the weekend", why: "The attackers can still log in there with any account. They'd be back in the shop on the first day." }
+        - { text: "The shop servers alone, since the business order decides here", why: "The business order counts among systems that can run. Nobody could log in to these servers." }
+        - { text: "The staff laptops, so that people can take orders by phone", why: "Laptops need the login too, and they come last, in groups." }
+    - name: "Pay or not?"
+      read: ["Pay or not?"]
+      quiz: "Your CEO asks: \"Should we pay?\" What do you answer?"
+    - name: "The stolen copy is a second problem"
+      read: ["The other half: the stolen copy"]
+      id: restored-but-copied
+      ask: "After two days, all systems run again from clean backups. Then the group shows you ten of your personnel files and asks for money. What do you do now?"
+      right: { text: "Find out whose data was taken, and prepare to tell those people", why: "Plan as if it will be published. The lawyer checks the duties to report, which may have a clock." }
+      wrong:
+        - { text: "Pay only if the group gives you proof that the copy is deleted", why: "There is no such proof. A film of a deletion says nothing about a second copy." }
+        - { text: "Wait and see if they publish it, since a threat isn't a leak yet", why: "The data has already left the company. Legal clocks can start before anything is published." }
+        - { text: "Compare the ten files with your backup, and close the case if they match", why: "A match proves that the files are real. It makes the case bigger and doesn't end it." }
+    - name: "Power off, and other traps"
+      read: ["Pitfalls and interview traps"]
+      id: note-on-three-laptops
+      ask: "Three laptops show the ransom note. They're still running. In your console, you can cut them off from the network. A colleague wants to pull the plugs. What do you do?"
+      right: { text: "Cut the network and leave them on, to save the memory", why: "It may hold the program, addresses, sometimes a key. Without power, all of that is gone." }
+      wrong:
+        - { text: "Pull the plugs, since all the evidence is on the disk", why: "Some of the best evidence is only in memory. Power off is for machines that you can't disconnect." }
+        - { text: "Shut them down normally, so that no more files break", why: "That loses the memory as well. It also gives programs time to clean up behind them." }
+        - { text: "Save the memory first, and cut the network after that", why: "Meanwhile, they can reach other machines. Cutting comes first and doesn't harm the memory." }
+
+- topic: identity-and-access/attacks-on-identity
+  steps:
+    - name: "A real page, a real key, a stolen login"
+      read: ["Overview"]
+      id: her-key-but-whose-login
+      ask: "Omar typed a code from a chat message into Microsoft's real login page and touched his security key. Now a stranger reads his mail. How did they get in?"
+      right: { text: "Omar approved a login that the stranger had started", why: "The code belonged to the stranger's computer. So the tokens went there, with MFA already done." }
+      wrong:
+        - { text: "The stranger copied his security key while he used it", why: "The private key doesn't leave the security key. It did its job, but for the wrong login." }
+        - { text: "The page was a perfect copy that passed on his key", why: "A security key doesn't answer for a false address. The page was real, and so was the login." }
+        - { text: "The code in the message was Omar's own second factor", why: "His second factor was the key. The code only told the server which waiting device to let in." }
+    - name: "Guessing with one try per account"
+      read: ["What is being stolen?", "Guessing: many accounts, few tries"]
+      quiz: "What is the difference between password spraying and credential stuffing, and how do you tell them apart in a log?"
+    - name: "Getting a person to approve"
+      read: ["Approvals: the tired and the hurried"]
+      quiz: "The log shows 40 failed logins from one address, then for one user the result \"second factor required\". What do you do?"
+    - name: "When the help desk opens the door"
+      read: ["The help desk as a way in"]
+      id: the-friendly-caller
+      ask: "A caller says she is Ilse from finance and needs a new login method today. She knows her employee number, her birthday and her manager's name. What does the help desk do?"
+      right: { text: "Hang up, and call Ilse on the number in the staff directory", why: "A caller can know facts about Ilse, but doesn't have her phone. Record the call too, whatever the result." }
+      wrong:
+        - { text: "Ask two harder questions, such as her start date and her last team", why: "Such facts are in old leaks and on professional networks. More of them don't make a proof." }
+        - { text: "Compare the number on the display with her entry, then reset", why: "A displayed number can be forged. The call must go out from you." }
+        - { text: "Send a code to the mobile number that she gives, then reset", why: "This proves that the caller has a phone. It has to be a number that you knew before." }
+    - name: "Tokens make the password unnecessary"
+      read: ["Tokens: the password is no longer needed"]
+      quiz: "An attacker has a user's session token. Why doesn't MFA help, and what does?"
+    - name: "Why a passkey doesn't stop the code trick"
+      read: ["The code from the meeting invitation"]
+      id: stop-the-code-trick
+      ask: "All your staff log in with passkeys. Your Entra tenant is from 2021. Which measure stops invitations that ask people to type in a stranger's device code?"
+      right: { text: "A rule that blocks device code logins, except for named room devices", why: "Hardly anybody in an office needs this flow. Only tenants created since July 2026 block it by default." }
+      wrong:
+        - { text: "A rule that accepts only passkeys, and no weaker method any more", why: "Passkeys stop false pages. Here the page is real, so the passkey works, for the stranger's login." }
+        - { text: "A training in which staff learn to check the address before they type", why: "The address is the right one. This advice makes people feel safe at the wrong moment." }
+        - { text: "A filter that blocks links to look-alikes of the Microsoft login page", why: "The link goes to the real login page, which you can't block." }
+    - name: "Apps with rights of their own"
+      read: ["Applications as a back door"]
+      id: the-app-kept-reading
+      ask: "Jonas clicked \"Accept\" for an app that wants to read his Microsoft 365 mail. You reset his password the same day. A week later, the app still reads his new mail. What did you miss?"
+      right: { text: "Taking back the rights that he gave to the app", why: "The app has a token of its own. Remove the consent, and let only administrators approve such apps." }
+      wrong:
+        - { text: "Removing the app from his phone and his laptop", why: "It isn't installed there. It runs on a stranger's server and asks the mail service directly." }
+        - { text: "Demanding a second factor at his next login", why: "The app doesn't log in as Jonas any more, so nobody asks it for a second factor." }
+        - { text: "Waiting until his old access token has ended", why: "That takes about an hour, not a week. The app can fetch new tokens as long as the consent stands." }
+    - name: "What a silent alert means, and other traps"
+      read: ["Pitfalls and interview traps"]
+      id: silent-spray-detection
+      ask: "Microsoft's password spray detection was silent all month. A manager writes: \"No sprays against us.\" What can you really say?"
+      right: { text: "It saw no spray that found a valid password", why: "It fires on success and not on the attempt. Count failed logins across many accounts yourself." }
+      wrong:
+        - { text: "Nobody tried one password on many accounts", why: "There may have been sprays every night. The detection doesn't report the ones that failed." }
+        - { text: "The lockout stopped each spray at its start", why: "Lockout counts per account. A sprayer makes one or two tries on each, so no counter fills." }
+        - { text: "All sprays came from addresses already blocked", why: "Nothing in this silence says so. Careful sprayers change their address for each try." }
+
+- topic: vulnerability-management/vulnerability-management
+  steps:
+    - name: "Installed isn't the same as running"
+      read: ["Overview"]
+      id: forty-servers-last-night
+      ask: "Last night, a script installed the new OpenSSL package on 40 Linux servers. Nothing was restarted. How do you find out where the old, weak code still runs?"
+      right: { text: "Search each server for processes that still use the deleted old file", why: "A running process keeps the old library in memory. Restart what you find, then look again." }
+      wrong:
+        - { text: "Compare the installed package version with the one in the advisory", why: "It's right on all 40. It says what is on the disk, not what answers the customers." }
+        - { text: "Run the scanner again, this time with a login on each of the servers", why: "With a login, most scanners read the list of packages. That's the same answer in green." }
+        - { text: "Reload the settings of each web server, then check its error log", why: "A reload of nginx keeps the main process with its old library. Only a restart loads the new one." }
+    - name: "Those who find can't fix"
+      read: ["A loop with five stations", "Who does what"]
+      id: six-weeks-and-no-patch
+      ask: "Your team of two reported 40 urgent holes on servers of other teams. Six weeks later, everybody has read the report and nothing is patched. What do you change?"
+      right: { text: "Agree with each service owner on a date and on when it may be down", why: "Owners decide about downtime and carry the risk. A deadline that they agreed to is one that can hold." }
+      wrong:
+        - { text: "Get admin rights on the servers, so that your team patches them itself", why: "Two people can't run everybody's servers. And they still couldn't decide when a system may stop." }
+        - { text: "Set all 40 to the highest level, so that nobody can overlook them", why: "If everything is urgent, nothing is. The teams knew about the holes, so attention wasn't the problem." }
+        - { text: "Send the report every day, with the head of each team in copy", why: "More mail doesn't make time for a restart. Finding was done, and the station after it was stuck." }
+    - name: "Four signals, four questions"
+      read: ["Four signals, four different questions"]
+      quiz: "Explain CVE, CVSS, EPSS and KEV in one minute."
+    - name: "An order you can defend"
+      read: ["An order made of questions"]
+      quiz: "A scanner gives you 12,000 findings and you have two people. What do you do in the first month?"
+    - name: "A patch doesn't throw anybody out"
+      read: ["Patching doesn't throw anybody out"]
+      quiz: "A critical hole in your VPN gateway is published at 5 pm, and it's already being attacked. Walk me through the next 24 hours."
+    - name: "Exceptions that end"
+      read: ["Exceptions that end"]
+      quiz: "When is it acceptable not to patch, and how do you document it?"
+    - name: "Which clock are you measuring?"
+      read: ["Which clock are you measuring?"]
+      code: born-again-every-night
+    - name: "Numbers that look too good"
+      read: ["Pitfalls and interview traps"]
+      id: findings-fell-by-a-third
+      ask: "In one week, the number of open findings fell from 5,000 to 3,200. No team patched anything, and no machine was switched off. What is the likely reason?"
+      right: { text: "Part of the machines dropped out of the scan", why: "Then their holes are open and invisible. Always show how many of the known machines were looked at." }
+      wrong:
+        - { text: "The scanner was updated and looks deeper now", why: "A better scanner finds more, so the number would rise." }
+        - { text: "The holes weren't attacked, so they've expired", why: "A finding doesn't expire. It ends when the weak software is gone or no longer seen." }
+        - { text: "Most of the holes were taken out of KEV again", why: "KEV changes the order of your work. The number of findings stays the same." }
+
+- topic: identity-and-access/company-identity
+  steps:
+    - name: "A good rule that locks out its author"
+      read: ["Overview"]
+      id: whose-laptops-first
+      ask: "Tonight a new rule goes live: every login to every app needs a managed device. You have time to check a few laptops before. Whose do you check?"
+      right: { text: "Those of the administrators who can switch the rule off again", why: "If they're locked out, nobody can repair the mistake. All other problems can be solved tomorrow." }
+      wrong:
+        - { text: "Those of the finance team, who open the most valuable data", why: "If the rule stops them, it's a bad morning. An admin changes one line, and they work again." }
+        - { text: "Those of the sales staff, who log in from many countries", why: "This rule asks for the device and not for the place. They may call, but they can be helped." }
+        - { text: "Those of the help desk, who will get all the calls tomorrow", why: "They need to work, but they can't change the rule. First comes whoever can." }
+    - name: "Rights come through groups"
+      read: ["From the staff list to the application"]
+      id: thirty-accountants-a-new-tool
+      ask: "Thirty accountants need a new tool. People join and leave the team every month. How do you give them the right to use it?"
+      right: { text: "To the accounting group, whose members follow the staff list", why: "When somebody changes team, one line changes, and the right goes with it." }
+      wrong:
+        - { text: "To each person, after a ticket that the manager approves", why: "The start is well checked, the end isn't. Nobody writes a ticket to lose a right." }
+        - { text: "To each person, with a review of the whole list once a year", why: "Between two reviews, people who left the team keep the tool for up to a year." }
+        - { text: "To all staff, since the tool has roles of its own anyway", why: "Then the tool's own list decides, and no change in the directory reaches it." }
+    - name: "A login that a fake page can't use"
+      read: ["A login that can't be passed on"]
+      quiz: "How would you bring phishing-resistant login to 500 employees?"
+    - name: "Rules at the door"
+      read: ["Rules at the door"]
+      quiz: "What is conditional access? Name the first rules you would write."
+    - name: "What \"managed device\" proves"
+      read: ["What \"managed device\" proves", "Zero trust, in one paragraph"]
+      code: the-fifth-platform
+    - name: "The emergency key"
+      read: ["The emergency key"]
+      quiz: "What is a break-glass account, and how do you set one up?"
+    - name: "Logins that belong to a program"
+      read: ["Accounts that belong to no person"]
+      id: nightly-job-in-the-cloud
+      ask: "A nightly job runs on a server in your cloud and copies invoices to a storage bucket there. Today, it logs in as a colleague who has left. What do you give it?"
+      right: { text: "The platform's own identity for this server, without a secret", why: "The cloud vouches for the job, so there's no password to leak, share or forget." }
+      wrong:
+        - { text: "A user account of its own, with a long password in the vault", why: "Rules for people apply to it, such as MFA, and one day the job stops. There's also a secret to protect." }
+        - { text: "An access key in the vault, with an owner and an end date", why: "That's the way for a product outside your cloud. Here you can do without any secret." }
+        - { text: "The same account, excluded from the rule for a second factor", why: "Then a former colleague's password opens your cloud with no second check." }
+    - name: "The old door beside the new one"
+      read: ["Pitfalls and interview traps"]
+      id: friday-disabled-monday-inside
+      ask: "Since spring, the wiki takes the company login. Karim left on Friday. His directory account is disabled, and all his sessions have ended. On Monday, he logs in to the wiki. How?"
+      right: { text: "With the wiki's own password from the time before spring", why: "The new door was added, and the old one never closed. Switch local passwords off, except for one watched account." }
+      wrong:
+        - { text: "With his company password, since a change needs days to arrive", why: "The wiki asks the identity provider at each login, and that one refuses a disabled account." }
+        - { text: "With the passkey on his phone, which works without the directory", why: "A passkey only proves who he is. The identity provider still checks if the account is active." }
+        - { text: "With the rights of his group, which nobody has removed yet", why: "A group decides what he may do after a login. It doesn't log anybody in." }
+
+- topic: network-defence/firewalls-segmentation-and-remote-access
+  steps:
+    - name: "A block that matches nothing"
+      read: ["Overview"]
+      id: counter-stays-at-zero
+      ask: "On a Linux firewall, you add a drop rule for a hostile address. A recording shows packets from exactly this address passing through, and the counter of your rule stays at 0. Why?"
+      right: { text: "An earlier rule accepts these packets, so yours never sees them", why: "Look at the lines above it. Often it's the one that lets existing connections continue." }
+      wrong:
+        - { text: "The counter shows only finished connections, and this one is open", why: "A counter in a rule counts every packet that reaches it, at once." }
+        - { text: "A new rule starts to work only after a restart of the firewall", why: "It works as soon as it's loaded. But it only sees packets that get as far as its line." }
+        - { text: "The attacker writes another sender address into each of the packets", why: "The recording shows exactly this address. The packets are the right ones, and they pass." }
+    - name: "Reading a rule set"
+      read: ["A rule set is a program"]
+      id: web-server-is-taken
+      ask: "Look at the rules of the small company. An attacker now controls the web server, 10.30.3.10. Which new connections can they start from it through this firewall?"
+      right: { text: "To the database on port 5432, and to nothing else", why: "One line allows this path, and the default drops the rest. That's still bad enough, so watch the database." }
+      wrong:
+        - { text: "To the internet on port 443, as well as to the database", why: "Only the office may go out on 443. The line begins with `iifname \"office0\"`." }
+        - { text: "To the office laptops, since their connections are established", why: "Replies to them pass. A new connection to a laptop isn't established, and no rule allows it." }
+        - { text: "To nothing at all, since the policy of the chain is `drop`", why: "The policy is for what no rule matched. A line above it accepts the way to the database." }
+    - name: "A decision, once made, stays"
+      read: ["Stateful: what the table of connections changes"]
+      id: rule-removed-transfer-runs
+      ask: "A Linux firewall accepts established connections first. You remove the rule that let a supplier's server in. Its transfer has been running for hours, and it goes on. What stops it?"
+      right: { text: "Deleting this server's entries from the table of connections", why: "The rule was needed only for the first packet. End the connection, or put a block above the \"established\" line." }
+      wrong:
+        - { text: "Loading the complete rule set again, with the rule left out", why: "The table of connections isn't part of the rule set. The entry survives, and the next packet passes." }
+        - { text: "Waiting some minutes, until the entry in the table runs out", why: "The time counts for idle connections, and it's five days for TCP. This one isn't idle." }
+        - { text: "Adding a drop rule for this server at the end of the chain", why: "The \"established\" line stands higher and has already accepted the packet." }
+    - name: "Zones, and who may start a conversation"
+      read: ["Zones: who may start a conversation with whom"]
+      quiz: "What is network segmentation, and what does it give you?"
+    - name: "What goes out matters as much"
+      read: ["What goes out matters as much"]
+      quiz: "Why should servers not be allowed to call any address on the internet?"
+    - name: "What a WAF can and can't do"
+      read: ["The web application firewall"]
+      id: around-the-waf
+      ask: "The WAF at your CDN blocks attacks on a new hole in a library. Your web server's log still shows one that worked. It came straight from a stranger's address and not from the CDN. What do you change?"
+      right: { text: "The server takes requests only from the CDN, and refuses all others", why: "The WAF protects only what passes through it. Then update the library, since the WAF just buys time." }
+      wrong:
+        - { text: "The WAF gets a stricter rule for this attack", why: "It never saw this request, so no rule there can help." }
+        - { text: "The WAF puts the stranger's address on its block list", why: "The stranger didn't come through the WAF. They can change the address as well." }
+        - { text: "The network firewall lets only port 443 through to the server", why: "The attack came as a normal web request, and on 443 it looks like any other." }
+    - name: "VPN, and what zero trust access changes"
+      read: ["VPN, and what zero trust access changes"]
+      quiz: "VPN or zero trust access: what do you recommend?"
+    - name: "The door nobody scanned"
+      read: ["Pitfalls and interview traps"]
+      id: only-443-was-open
+      ask: "From outside, you scan the IPv4 address of a server: only port 443 is open. The next day, a stranger from the internet reaches SSH on this server directly. No rule was changed. How?"
+      right: { text: "The server also has an IPv6 address, and no rules cover it", why: "The rule set was good for one family only. Check both, from outside." }
+      wrong:
+        - { text: "The firewall is stateful, so SSH passed as an answer to port 443", why: "An answer belongs to a connection with the same ports. A new one to port 22 needs a rule." }
+        - { text: "The scan showed only web ports, since SSH doesn't answer scanners", why: "An open SSH port answers like any other. The scan was right about the address that it tested." }
+        - { text: "The stranger was in the same VLAN, where the firewall isn't asked", why: "That would explain a machine inside. This one came from the internet." }
+
+- topic: detection-and-monitoring/logs-and-siem
+  steps:
+    - name: "Two correct lines, one wrong story"
+      read: ["Overview"]
+      code: berlin-is-not-utc
+    - name: "From a line to an alert"
+      read: ["From a line to an alert"]
+      id: payroll-or-test-machine
+      ask: "A rule reports each new administrator on any of your 400 servers. For analysts, a payroll server and a test machine look the same in the alert. What do you add to the pipeline?"
+      right: { text: "A step that adds the server's purpose and owner to each event", why: "The log doesn't know what the machine is for. The inventory does, and the rule can then use it." }
+      wrong:
+        - { text: "A step that gives the server's name the same field in all sources", why: "That is needed to join sources. The analyst would still see only a name." }
+        - { text: "A second rule for the payroll servers, with their names in a list", why: "It works until the next server is built. And each other rule would need such a list too." }
+        - { text: "A copy of all events in the data lake, for searches by analysts", why: "That helps with long searches. The alert itself wouldn't say more than before." }
+    - name: "Which logs first"
+      read: ["Which logs first"]
+      quiz: "You start in a company with no central security logs. Which do you collect first?"
+    - name: "One shape for every source"
+      read: ["One shape for every source"]
+      quiz: "What is a SIEM, and how is it different from a normal log system?"
+    - name: "How far back can you look?"
+      read: ["How long to keep them"]
+      id: oldest-record-shows-them
+      ask: "You keep sign-in logs for 30 days. You find an intruder today, and the oldest record that you have already shows them at work. When did they get in?"
+      right: { text: "More than 30 days ago, and other sources must show when", why: "The story begins before your log does. From now on, keep a year of it in cheap storage." }
+      wrong:
+        - { text: "About 30 days ago, since the log has their first login", why: "It has the first login that is still there. The ones before it were deleted on time." }
+        - { text: "Nobody can tell anything, since the log is too short", why: "You do know one thing: it was before your oldest record. That tells you how far back to search elsewhere." }
+        - { text: "Less than 30 days ago, or a rule would have found them", why: "Half of the intruders in Mandiant's cases stayed longer than 14 days. Silence isn't a proof." }
+    - name: "The bill, and why there are two stores"
+      read: ["The bill, and why there are two stores", "SOAR and XDR in two paragraphs"]
+      id: sixty-percent-of-the-bill
+      ask: "Your SIEM bills each GB taken in. Web access logs are 60% of it, and no rule reads them. After a break-in, you'd want them all. What do you do?"
+      right: { text: "Send them only to the data lake, and search there when needed", why: "Object storage costs a small part of the price. The searches are slower, which is fine for a rare case." }
+      wrong:
+        - { text: "Keep them in the SIEM, but delete them there after seven days", why: "You pay when they come in, so the bill hardly changes. And after a week, they're gone." }
+        - { text: "Send one line in ten to the SIEM, which is enough for a trend", why: "A trend doesn't help after a break-in. The one line you need is probably among the other nine." }
+        - { text: "Leave them on the web servers, and copy them after an incident", why: "Whoever takes over a web server can delete them there. And local files are often gone after days." }
+    - name: "When silence is bad news"
+      read: ["Pitfalls and interview traps"]
+      quiz: "How do you notice that a log source has stopped?"
+
+- topic: detection-and-monitoring/writing-detections
+  steps:
+    - name: "An exception for a place, not a name"
+      read: ["Overview"]
+      quiz: "How do you handle a rule that produces 200 false alerts a day?"
+    - name: "Start with what the attacker must do"
+      read: ["Start with what the attacker must do"]
+      id: the-rule-that-cannot-fire
+      ask: "Your rule should report when somebody reads the salary files in a storage bucket. The syntax is right, and no exception is set. You read a file yourself, and nothing happens. What do you check?"
+      right: { text: "Whether reads of this bucket are recorded at all", why: "No rule can see what nobody writes down. This question comes before the first line of the rule." }
+      wrong:
+        - { text: "Whether the rule finds anything in the last 30 days", why: "It would find nothing there either, and you wouldn't know why." }
+        - { text: "Whether the number of reads is too low for the rule", why: "This rule doesn't count. One single read should be enough." }
+        - { text: "Whether the attacker would use another tool for reading", why: "A read is a read, whatever the tool. That's the strength of detecting a behaviour." }
+    - name: "A Sigma rule, line by line"
+      read: ["A Sigma rule, line by line"]
+      code: two-dashes-too-many
+    - name: "Counting, and how to slip past it"
+      read: ["Counting and order"]
+      id: one-try-per-address
+      ask: "Your rule fires when one address fails on eight accounts in ten minutes. Last night, 300 addresses each tried one account once, and it stayed silent. Which rule would have seen it?"
+      right: { text: "The number of accounts with failures in a day, against a normal day", why: "It doesn't group by address, so changing addresses doesn't help. Keep the fast rule beside it." }
+      wrong:
+        - { text: "The same rule with a lower number, such as two accounts per address", why: "Each address tried only one account. No number above one would have matched." }
+        - { text: "The same count, but grouped by account in place of the address", why: "Each account had one failure. That looks like a typing mistake by its owner." }
+        - { text: "The same rule with a window of a day, so that slow tries add up", why: "A longer window helps against one slow address. Here each address has only one try to add up." }
+    - name: "Why good rules still drown people"
+      read: ["Why good rules still drown people"]
+      quiz: "A rule has a 99.99% correct rate on normal events. Is that good?"
+    - name: "Rules are software"
+      read: ["Detection as code"]
+      id: real-alerts-closed-in-a-minute
+      ask: "A rule has tests and an owner, and nine in ten of its alerts are real. Still, analysts close them after a minute without doing anything. What does the rule lack?"
+      right: { text: "A first step: what the analyst should check or do", why: "If nobody can say what to do, people close it. Such a rule isn't finished." }
+      wrong:
+        - { text: "A higher level, so that analysts take it seriously", why: "It gets attention sooner, and the analyst still won't know what to do." }
+        - { text: "A narrower question, so that fewer alerts come in", why: "That's the cure for noise. Here, nine in ten are real." }
+        - { text: "A second exception, for the one in ten that is false", why: "One false alert in ten is very good. It isn't why the nine real ones get closed." }
+    - name: "A green map that may lie"
+      read: ["Coverage without fooling yourself"]
+      quiz: "Our map of ATT&CK techniques is 80% green. Are we safe?"
+    - name: "Prove that it fires"
+      read: ["Pitfalls and interview traps"]
+      quiz: "How do you write a new detection, from idea to production?"
+
+- topic: securing-systems/windows-and-active-directory
+  steps:
+    - name: "Six minutes on the wrong laptop"
+      read: ["Overview"]
+      id: two-minutes-on-a-meeting-pc
+      ask: "An intruder has admin rights on one meeting-room PC. Omar, a domain admin, opens a remote desktop session there for two minutes and logs off. What is in danger now?"
+      right: { text: "All computers of the domain, since his login may be taken there", why: "Those rights open everything. The question is always whose login can be picked up on a machine." }
+      wrong:
+        - { text: "The meeting-room PC only, since the intruder had it already", why: "That was true before Omar came. Now a much stronger login was within reach." }
+        - { text: "The meeting-room PC and all files that Omar opened from it", why: "His account opens far more than what he touched. The login is worth more than the files." }
+        - { text: "Nothing more, since remote desktop sends his password encrypted", why: "That protects the way over the network. The intruder sits at the end of it, on the PC." }
+    - name: "What a domain is"
+      read: ["From zero: what a domain is"]
+      id: one-policy-for-everybody
+      ask: "An intruder has only one right in your domain: they can edit a Group Policy that applies to all computers. How bad is that?"
+      right: { text: "They can make every computer run a script of their own", why: "Policies carry scripts too, and computers fetch them at start and every 90 minutes or so." }
+      wrong:
+        - { text: "They can change settings, but they can't run any program", why: "A policy can do both. \"Run this script\" is as normal in it as \"lock after 10 minutes\"." }
+        - { text: "They can harm the domain controllers, where policies are kept", why: "The controllers only hand them out. Every computer that the policy applies to follows it." }
+        - { text: "They can reach new computers, since old ones have their settings", why: "Every computer asks again at start and then about every 90 minutes, the old ones too." }
+    - name: "Kerberos: three steps with tickets"
+      read: ["Kerberos: three steps with tickets"]
+      quiz: "Explain Kerberos in one minute."
+    - name: "From one laptop to the next"
+      read: ["NTLM: the old way", "From one laptop to the whole domain"]
+      id: same-password-on-800-laptops
+      ask: "On all 800 laptops, the built-in local Administrator is active with the same random password of 20 characters. NTLM and remote logins with it are allowed. An intruder has its hash from one laptop. How many can they open?"
+      right: { text: "All 800, since the hash opens them without guessing the password", why: "This is pass the hash. LAPS ends it, since it gives each machine another password." }
+      wrong:
+        - { text: "One, since nobody can guess 20 random characters from a hash", why: "That's true, but they don't have to guess. NTLM only needs the hash." }
+        - { text: "One, since each computer mixes its own name into the hash", why: "The NTLM hash depends on the password alone. The same password gives the same hash everywhere." }
+        - { text: "Those with NTLM version 1, since version 2 protects the hash", why: "In version 2, the client's answer is still computed from the hash. Who has the hash can log in." }
+    - name: "Service tickets that attackers take home"
+      read: ["Kerberoasting and golden tickets, seen by a defender"]
+      quiz: "What is Kerberoasting, how do you see it, and how do you stop it?"
+    - name: "Never log in downwards"
+      read: ["Levels: never log in downwards"]
+      quiz: "Why should a domain admin never log in to a normal laptop?"
+    - name: "The bridge to the cloud directory"
+      read: ["Entra ID next to it"]
+      id: old-network-new-cloud
+      ask: "Your Microsoft 365 admins use their normal accounts, which are synced from Active Directory. Now an intruder controls the old domain. Which earlier decision would have kept the cloud admins out of reach?"
+      right: { text: "Admin accounts that exist only in Entra ID, with no twin in the domain", why: "The sync can't change them then. Protect the sync server like a domain controller too." }
+      wrong:
+        - { text: "Admin accounts in a protected group of the old domain", why: "Whoever controls the domain also controls its groups, and each account in them." }
+        - { text: "A sync that runs once a day and not twice an hour", why: "It wins some hours. The same accounts still belong to whoever controls the old domain." }
+        - { text: "A Group Policy that keeps these admins off normal laptops", why: "A good rule, but the intruder can now change every policy in this domain." }
+    - name: "Count who can become an admin"
+      read: ["Pitfalls and interview traps"]
+      quiz: "You join a company with 1,500 people and find 23 domain admins. What do you do in the first 90 days?"
+
+- topic: foundations/controls-and-defence-in-depth
+  steps:
+    - name: "Five shields can be one"
+      read: ["Overview"]
+      id: fails-for-another-reason
+      ask: "Your laptops have an antivirus that knows bad files by their fingerprint. New malware gets past it. Which addition is defence in depth against this case?"
+      right: { text: "Network rules that let each laptop reach only a few servers", why: "They don't need to know the malware. They fail for another reason, so they still stand when the first layer falls." }
+      wrong:
+        - { text: "A second antivirus that compares files with a list as well", why: "Nobody has seen this malware yet, so it's on neither list. Both layers fail for the same reason." }
+        - { text: "The same antivirus on the file server and in the mail filter", why: "That is wider coverage. What is unknown on the laptop is unknown there too." }
+        - { text: "Updates of the fingerprint list each hour and not each day", why: "It shortens the gap for known malware. It's still the one layer that failed here." }
+    - name: "What you protect, and three kinds of control"
+      read: ["What you protect: three words and one more", "Three kinds by time, three by form"]
+      quiz: "Explain preventive, detective and corrective controls, using ransomware as the example."
+    - name: "Does this control still work?"
+      read: ["Three questions for every control"]
+      id: installed-in-january
+      ask: "In January, endpoint protection was installed on all 500 laptops. It's July. Which check tells you on how many of them it still works?"
+      right: { text: "The laptops that reported today, compared with the inventory", why: "A dead agent sends nothing, so it only shows up as a gap. Then test one laptop with a harmless sample." }
+      wrong:
+        - { text: "The laptops with an error in the console, taken off the 500", why: "An agent that stopped can't report an error. It simply isn't there." }
+        - { text: "The licences in use, compared with the number that you bought", why: "A licence shows that it was installed once. It says nothing about today." }
+        - { text: "The product's result in the newest independent test of vendors", why: "That answers whether the design is good. It can't know what your laptops do." }
+    - name: "Layers must fail for different reasons"
+      read: ["Layers must fail for different reasons"]
+      id: money-for-one-change
+      ask: "Firewall, endpoint protection and backup are good products. One admin login of the company directory rules all three. You can pay for one change. Which one?"
+      right: { text: "Give the backup a login of its own, kept outside the directory", why: "Then one stolen login no longer takes everything. Even a small shared risk outweighs the quality of the layers." }
+      wrong:
+        - { text: "Add a fourth layer from another vendor, with the same login", why: "It falls with the other three. Separate what you have before you buy more." }
+        - { text: "Replace the weakest of the three with the best on the market", why: "The quality of single layers hardly matters while one login switches off all of them." }
+        - { text: "Give the shared login a longer password, changed each month", why: "It can still be stolen, for example on an infected laptop. Then all three are gone at once." }
+    - name: "Least privilege across a company"
+      read: ["Least privilege across a whole company"]
+      id: help-desk-can-reset-all
+      ask: "Your 15 help desk people can reset the password of every account. An attacker takes over one of their accounts. What do they have?"
+      right: { text: "The rights of anybody in the company, since one reset is enough", why: "So the help desk comes right after the administrators, and it shouldn't be able to reset those." }
+      wrong:
+        - { text: "The rights of the help desk, which holds no important data", why: "Its own data doesn't matter. The right to make a new password opens the accounts that have the data." }
+        - { text: "The chance to lock people out, but not to log in as them", why: "Whoever sets the new password knows it, so they can use it." }
+        - { text: "The accounts of normal staff, but not those of the directors", why: "It says every account. Unless somebody drew a line, the director is a reset like any other." }
+    - name: "Zero trust in plain words"
+      read: ["Zero trust in plain words"]
+      code: no-rules-no-refusal
+    - name: "Plan as if they were inside"
+      read: ["What \"assume breach\" changes"]
+      quiz: "What does \"assume breach\" change in practice for a security team?"
+    - name: "Zero trust that isn't, and other traps"
+      read: ["Pitfalls and interview traps"]
+      quiz: "What does zero trust mean, and what is it not?"
+
+- topic: network-defence/dns-and-email-security
+  steps:
+    - name: "Two checks pass, and the mail is false"
+      read: ["Overview"]
+      id: what-the-pass-proves
+      ask: "A mail shows `From: ceo@ourfirm.example`. Its result line has `spf=pass` and `dkim=pass`, both for `news-tool.example`. What do these two results prove?"
+      right: { text: "That the mail really comes from `news-tool.example`", why: "Neither looks at the `From` that people read. The check that does is DMARC." }
+      wrong:
+        - { text: "That our firm allows `news-tool.example` to send for it", why: "For that, the pass would have to be for our own domain. Anyone can pass for theirs." }
+        - { text: "That nobody changed the mail, so its `From` line is right", why: "It may be unchanged since it was signed. The false `From` was in it from the start." }
+        - { text: "That `news-tool.example` is a known and honest sender", why: "Criminals can set up SPF and DKIM for a domain of their own. A pass says who, not how honest." }
+    - name: "DNS as a filter"
+      read: ["DNS as a filter"]
+      id: past-the-dns-filter
+      ask: "Your resolver refuses bad names, and all laptops ask only this resolver. Which traffic to an attacker's server does this filter never see?"
+      right: { text: "A program that connects to a fixed address", why: "It asks for no name, so there's nothing to refuse. For this case, you need a firewall." }
+      wrong:
+        - { text: "A program on a laptop without your agent", why: "The filter needs no agent. It works for each program that asks the resolver." }
+        - { text: "A page that is opened in a private window", why: "A private window keeps no history on the laptop. It asks for names like any other." }
+        - { text: "A page that is opened over encrypted HTTPS", why: "The browser asks for the name first, and only then connects. So the filter still works." }
+    - name: "What the query log can tell you"
+      read: ["DNS as a signal"]
+      id: bad-address-from-october
+      ask: "Today you learn that 203.0.113.80 was an attacker's server in October. You want to know which laptops were sent there. Your DNS log has the time, the client, the name and the type. What is missing?"
+      right: { text: "The answer to each question, with the address in it", why: "The address stands in the answer. Without it, you can't tell which names led there then." }
+      wrong:
+        - { text: "The program on the laptop that asked each question", why: "That would help later on. First you must find the questions that led to this address." }
+        - { text: "The number of times that each name has been asked", why: "You can count that from the lines that you have. It doesn't lead from an address to a name." }
+        - { text: "The name that belongs to this address in DNS today", why: "Today's entry may be another one. You need what your laptops were told in October." }
+    - name: "Keep the machines on your resolver"
+      read: ["Keep the machines on your resolver"]
+      id: browser-with-its-own-dns
+      ask: "Some browsers in your office ask a public DNS service over HTTPS, so your DNS filter misses them. What brings their questions back to your resolver?"
+      right: { text: "A browser policy for your resolver, with public DoH servers blocked", why: "The policy covers the browsers that you manage. The block also catches programs that bring their own service." }
+      wrong:
+        - { text: "A firewall rule that lets only your resolver use port 53 to the outside", why: "It's useful, but DNS over HTTPS runs on 443, like any web page." }
+        - { text: "DNSSEC on your resolver, so that laptops refuse all other answers", why: "DNSSEC shows if an answer was forged. It doesn't decide whom a browser asks." }
+        - { text: "Plain DNS on your resolver, since browsers avoid the encrypted kind", why: "Encryption isn't the problem. Your own resolver should offer it, so nobody in the office reads along." }
+    - name: "Two senders, three checks"
+      read: ["A mail has two senders", "SPF, DKIM and DMARC, one sentence each"]
+      quiz: "What do SPF, DKIM and DMARC each do?"
+    - name: "What changed in 2026"
+      read: ["What changed in 2026"]
+      id: reject-ten-percent
+      ask: "An old guide tells you to start with `v=DMARC1; p=reject; pct=10`. What does a receiver that follows the standard of 2026 do with mail that fails?"
+      right: { text: "It ignores `pct`, so `reject` counts for all of it", why: "The tag is gone. For a mild start, use `t=y`, which asks receivers to act one level softer." }
+      wrong:
+        - { text: "It applies `reject` to 10% and delivers all the rest", why: "That was the idea of the old tag. The new standard has no share any more." }
+        - { text: "It drops the whole record, since one tag isn't valid", why: "Unknown tags are skipped, and the rest of the record counts. That's why this one is a surprise." }
+        - { text: "It applies `quarantine` to all of it, as for a test", why: "That's what `t=y` asks for beside `p=reject`. The old tag doesn't have this meaning." }
+    - name: "Why the false mail still arrived"
+      read: ["Pitfalls and interview traps"]
+      quiz: "A phishing mail shows spf=pass and dkim=pass, but the sender is forged. How is that possible?"
+
+- topic: cloud-security/cloud-identity-and-privilege-paths
+  steps:
+    - name: "Two harmless steps to administrator"
+      read: ["Overview"]
+      quiz: "What is a privilege path in the cloud?"
+    - name: "What can this role become?"
+      read: ["Three ways to get more than you were given"]
+      id: new-code-in-an-old-function
+      ask: "An AWS role has no rights on IAM. It may replace the code of all existing Lambda functions, and one of them runs with an administrator role. What can someone with this role reach?"
+      right: { text: "Administrator rights, since the new code acts with the function's role", why: "Take over what already runs, and you get its role. So ask what a role can become." }
+      wrong:
+        - { text: "Nothing more, since the code acts with the rights of whoever uploads it", why: "A function always acts with its own role, whoever wrote the code." }
+        - { text: "Nothing more, since using a strong role always needs `iam:PassRole`", why: "That's checked when a role is given to a function. This function already has one." }
+        - { text: "The data of these functions, but no rights beyond that in the account", why: "The administrator function may do everything in the account, and so may the code in it." }
+    - name: "PassRole in plain words"
+      read: ["PassRole in plain words"]
+      quiz: "Why is `iam:PassRole` sensitive?"
+    - name: "The trust policy is the front door"
+      read: ["The trust policy is the front door"]
+      id: who-can-come-in
+      ask: "Who can use the role `billing-export` in your account 123456789012? Its trust policy names one principal: `arn:aws:iam::123456789012:root`. What do you look at next?"
+      right: { text: "All policies in the account that allow `sts:AssumeRole` on it", why: "`root` here hands the decision to the account's own policies. One wide permission there is enough." }
+      wrong:
+        - { text: "The logins of the root user, since only that user can take it", why: "It doesn't mean the root user. It means the whole account, as far as its policies allow." }
+        - { text: "The permissions of the role itself, which also name its users", why: "They say what the role may do. Who comes in stands in the trust and in the callers' policies." }
+        - { text: "The list of all users, since each of them can take it right away", why: "Being in the account isn't enough. The caller's own policy has to allow it as well." }
+    - name: "Keys, or proof from where you run"
+      read: ["Keys, or proof from where you run"]
+      quiz: "Why is federation better than access keys for a pipeline, and what does it not solve?"
+    - name: "The server that gives its role away"
+      read: ["The server that gives its role away"]
+      id: imdsv2-and-a-shell
+      ask: "All your EC2 servers demand IMDSv2. An attacker can now run commands on one of them. What about the credentials of its role?"
+      right: { text: "They can read them, once they have asked for a token", why: "Version 2 stops simple tricks through a web app. Against commands on the server, a small role is the best limit." }
+      wrong:
+        - { text: "They can read them, but use them only on this server", why: "By default, they work from anywhere until they expire. Tying them to your network takes a policy that you must write." }
+        - { text: "They can't read them, since the token is kept by AWS", why: "Any program on the server can ask for the token. That's how your own software gets it too." }
+        - { text: "They can't read them, unless they're root on the server", why: "The address normally answers every program on the machine, whichever user runs it." }
+    - name: "Cut one edge"
+      read: ["A path is a graph", "The same idea elsewhere"]
+      id: nine-roles-one-node
+      ask: "Nine build roles may borrow the role `deploy-all`. Only `deploy-all` may attach policies to roles, and it hasn't needed this for a year. Which single change ends all nine paths?"
+      right: { text: "Take the right to attach policies away from `deploy-all`", why: "All paths go over this edge, so one cut is enough. And no team loses a right that it uses." }
+      wrong:
+        - { text: "Take the rights on IAM away from the nine build roles", why: "They have none. They get them only by borrowing `deploy-all`." }
+        - { text: "Give each of the nine build roles a repository of its own", why: "That says more clearly who can start. Each of them could still walk the same path." }
+        - { text: "Shorten the sessions of `deploy-all` to fifteen minutes", why: "Attaching a policy takes one call. After that, the session isn't needed any more." }
+    - name: "Read-only isn't harmless"
+      read: ["Pitfalls and interview traps"]
+      id: read-only-contractor
+      ask: "A contractor has AWS's `ReadOnlyAccess` and nothing else. The network lets them reach your PostgreSQL server. A week later, they're logged in to it as the shop's user. How did they do it?"
+      right: { text: "They read its password in the settings of a function", why: "The policy includes environment variables and the content of buckets. A secret there makes reading a step on a path." }
+      wrong:
+        - { text: "They used the policy, which includes a login to databases", why: "It lets them read what AWS knows about the server. To log in to PostgreSQL, you need its own user." }
+        - { text: "They passed the shop's role to a function of their own", why: "Creating a function is a write, and `ReadOnlyAccess` doesn't allow it." }
+        - { text: "They gave their own user an inline policy with more rights", why: "That changes IAM, so it's a write. With this policy, the call is refused." }
+
+- topic: cloud-security/cloud-logging-and-detection
+  steps:
+    - name: "What an empty search result means"
+      read: ["Overview"]
+      id: no-trace-of-a-read
+      ask: "A stolen key could open a bucket of medical reports. Your control log has its default settings. It shows that the thief listed the buckets and made a user, and no read of a file. What goes into your report?"
+      right: { text: "We can't tell if files were read, since the log doesn't record that", why: "By default the log holds calls that change or list things. The lawyer then has to plan for the worst case." }
+      wrong:
+        - { text: "No file was read, since each call with a key leaves a line in the log", why: "Calls that read single files leave a line only if you switched on that kind of event." }
+        - { text: "All files were read, since the thief had listed the buckets before", why: "That's what you may have to assume. It isn't what the log shows, so don't write it as a fact." }
+        - { text: "No file was read, since a refused read would show up as an error", why: "Reads of files aren't recorded by default, and that includes the refused ones." }
+    - name: "Follow a stolen key from call to call"
+      read: ["One call, one record"]
+      quiz: "An access key was found in a public repository. Walk me through the log."
+    - name: "What the cloud keeps without being asked"
+      read: ["What is on, and what is off"]
+      id: trail-made-too-late
+      ask: "An AWS account never had a trail. Today you find a break-in that began 120 days ago, and you create a trail at once. Which management events can you still see?"
+      right: { text: "Those of the last 90 days, since the event history keeps them", why: "The first 30 days of the break-in are lost. The new trail only records from now on." }
+      wrong:
+        - { text: "All 120 days, since a new trail first copies the history", why: "A trail starts empty. It doesn't bring back anything from before its creation." }
+        - { text: "Only those from today, since nothing is kept without a trail", why: "The event history is always there. It goes back 90 days, for each account and Region." }
+        - { text: "The last 90 days, but only calls that changed something", why: "The event history also holds management calls that only list or read settings. Reads of single files are missing." }
+    - name: "Keep the log out of the intruder's reach"
+      read: ["The log must survive the intruder"]
+      quiz: "How do you protect the audit log from an attacker who is administrator in production?"
+    - name: "Why an alert rule stays silent"
+      read: ["How late is late?"]
+      id: rule-misses-assume-role
+      ask: "An EventBridge rule should fire when somebody assumes the role `backup`. A trail is on, and the calls do arrive in its bucket. The rule has its default state and never fires. Why?"
+      right: { text: "`AssumeRole` counts as read-only, and rules skip such calls by default", why: "The rule needs the state that includes all management events. Without it, you'd also miss calls such as `ListBuckets`." }
+      wrong:
+        - { text: "`AssumeRole` is a data event, and those have to be switched on first", why: "It's a management event, and the trail records it already. That's why you find it in the bucket." }
+        - { text: "The files reach the bucket after five minutes, too late for a rule", why: "EventBridge gets the events directly. It doesn't wait for the files in the bucket." }
+        - { text: "The rule reads the bucket, and it has no right to open the log account", why: "Rules match events on the bus. They never open the bucket, so its rights don't matter here." }
+    - name: "What a rented detector can't see"
+      read: ["Detectors that you rent"]
+      quiz: "What would you alert on first in a new AWS organisation?"
+    - name: "Alerts for what is never right"
+      read: ["What to alert on first", "The other clouds, in one table"]
+      id: quiet-the-pipeline
+      ask: "Your alert for growing rights fires 30 times a day, because the pipeline attaches policies. How do you make it quiet and still catch a thief?"
+      right: { text: "Skip the pipeline's role, but only from its build servers", why: "A stolen role used from anywhere else still fires. Role and place together describe the pipeline." }
+      wrong:
+        - { text: "Skip the pipeline's role, since attaching policies is its job", why: "Then whoever steals this role can raise rights, and no alert fires." }
+        - { text: "Skip the hours of the releases, and alert at all other times", why: "Everybody's changes go unseen in those hours, and releases don't keep to a timetable." }
+        - { text: "Alert only on refused calls, since the pipeline's calls succeed", why: "A thief with a strong role succeeds too. Refused calls are worth an alert in addition, not instead." }
+    - name: "When silence looks like good news"
+      read: ["Pitfalls and interview traps"]
+      code: one-unknown-address
+
+- topic: incident-response/account-and-email-compromise
+  steps:
+    - name: "What the three mail checks prove"
+      read: ["Overview"]
+      id: landlord-passes-all-checks
+      ask: "A mail from your landlord's real domain names a new bank account. SPF, DKIM and DMARC all pass. What do these three results prove?"
+      right: { text: "The landlord's domain sent it, whoever was logged in there", why: "A stranger in the real mailbox gets the same three results. So the bank account needs its own check." }
+      wrong:
+        - { text: "The landlord wrote it, since nobody else can sign for the domain", why: "The mail server signs for everyone who is logged in, also for a stranger with a stolen password." }
+        - { text: "The landlord's mailbox is safe, since DKIM would fail otherwise", why: "DKIM knows nothing about logins. A mail from a stolen mailbox gets a correct signature." }
+        - { text: "The landlord's own computer sent it, since SPF checks its address", why: "SPF checks the address of the mail server, not of the person's computer." }
+    - name: "Imitation, stolen mailbox, or both"
+      read: ["Imitation or stolen mailbox?"]
+      id: look-alike-knows-the-thread
+      ask: "A false invoice comes from `acrne-paper.example`. The real supplier is `acme-paper.example`. The mail quotes your talk with Acme from last week, word for word. What do you conclude?"
+      right: { text: "Someone reads a mailbox, ours or Acme's, and writes from another domain", why: "The domain is an imitation, but the thread had to come from a real mailbox. So both sides have to look for a break-in." }
+      wrong:
+        - { text: "It's a plain imitation, and blocking the false domain ends the case", why: "An imitator from outside wouldn't know last week's mails. The one who reads along is still there." }
+        - { text: "It was sent from Acme's stolen mailbox, since it knows the thread", why: "Then the sender would be Acme's real domain. Look again: this one has r and n instead of m." }
+        - { text: "Acme has lost its domain, so its DNS entries have to be checked", why: "Acme's domain wasn't used here. Anyone can register a similar name, and that needs no access to Acme." }
+    - name: "Why the owner notices nothing"
+      read: ["What the attacker does inside"]
+      id: two-questions-never-seen
+      ask: "A customer asked Tom twice by mail if his new bank account is real. Tom saw neither mail, but other mails arrive as usual. The log says that both were delivered to his mailbox. What is the likely cause?"
+      right: { text: "A rule in his mailbox moved both to a folder that he never opens", why: "Such rules look for words like \"bank\" or \"invoice\". Find the rule, and treat the mailbox as taken over." }
+      wrong:
+        - { text: "The spam filter held both back, because they mention a bank account", why: "Then the log wouldn't say that they were delivered to his mailbox." }
+        - { text: "The customer's domain failed DMARC, so both were rejected", why: "A rejected mail is refused at the door. These two came in." }
+        - { text: "His mail program has lost its session and shows an old state", why: "Then all new mails would be missing, and not only these two." }
+    - name: "What a password reset doesn't end"
+      read: ["What survives a new password"]
+      id: app-with-its-own-key
+      ask: "On Microsoft's real login page, Ines agreed that a false app may read her mail. She has a new password and a new second factor now. Which step takes this door away from the attacker?"
+      right: { text: "Removing the permission that she gave to the app", why: "The app got its own key when she agreed. It lives in the mail system, apart from her password." }
+      wrong:
+        - { text: "Uninstalling the app from her laptop and her phone", why: "Nothing had to be installed. The app runs on the attacker's side and asks the mail system directly." }
+        - { text: "Requiring the second factor at every single login", why: "The app doesn't log in as she does. It shows its own key, and nobody asks it for a second factor." }
+        - { text: "Blocking the address from which the app reads her mail", why: "The address can change within minutes. The permission would stay and work from the next one." }
+    - name: "Block, end, export, and only then repair"
+      read: ["The order"]
+      quiz: "A colleague's mailbox has been taken over. What do you do, in which order?"
+    - name: "Say honestly what was read"
+      read: ["What was read?"]
+      id: sync-is-the-whole-folder
+      ask: "For the attacker's login, the Microsoft 365 record shows a `Sync` of the inbox with 2,300 mails. It also names three mails in the folder Contracts with `Bind`. What do you report as read?"
+      right: { text: "The whole inbox, and three mails in Contracts", why: "A sync copies the folder to the attacker's machine, so all of it counts. `Bind` names single mails." }
+      wrong:
+        - { text: "Three mails in Contracts, since a sync only refreshes a list", why: "A sync copies the mails themselves. After that, they can be read offline, without any further record." }
+        - { text: "The whole inbox, and the whole folder Contracts", why: "For Contracts there's an exact record. Three mails were opened there, and you can name them." }
+        - { text: "Nothing for certain, since a record can't prove that someone read it", why: "For the report, a mail that was opened or copied counts as read. That's what this record is for." }
+    - name: "The first hour after a false payment"
+      read: ["When money has moved"]
+      quiz: "Finance says: \"We paid 60,000 euros to a false account this morning.\" What are your first steps?"
+    - name: "Check the other mailboxes too"
+      read: ["Pitfalls and interview traps"]
+      code: last-address-in-the-list
+
+- topic: securing-systems/malware-and-endpoint-protection
+  steps:
+    - name: "A clean scan isn't an answer"
+      read: ["Overview"]
+      id: pasted-into-the-terminal
+      ask: "A web page told Jonas to \"repair\" his Mac: copy a line, paste it into the Terminal, press Enter. He did. The virus scan finds nothing. Which question brings you further?"
+      right: { text: "What did the Mac start and contact in the minutes after that?", why: "He ran the command himself, and it may have left no file. Only a record of what happened can answer this." }
+      wrong:
+        - { text: "Does a second scanner with newer signatures find the bad file?", why: "There may be no file at all. A better list of bad files doesn't help then." }
+        - { text: "Did the page's address stand on a list of dangerous sites?", why: "Such pages are often a few hours old. And the answer wouldn't change what already ran on the Mac." }
+        - { text: "Which attachment or download did he open before the page?", why: "This trick needs neither. The pasted line did the work." }
+    - name: "Small malware, large damage"
+      read: ["Kinds, by what they want", "How it gets in"]
+      id: only-a-small-stealer
+      ask: "An infostealer ran on one laptop. It has been reinstalled, and nothing was encrypted. A manager wants to close the case as \"small\". What speaks against it?"
+      right: { text: "The stolen logins can be sold to a group that does worse", why: "The one who infects and the one who does the damage are often different people. End the sessions and change the logins." }
+      wrong:
+        - { text: "The stealer will have copied itself to the laptops nearby", why: "That's what a worm does. A stealer takes passwords and cookies, and often ends after a minute." }
+        - { text: "The stealer stays in the hardware, and a reinstall can't remove it", why: "That's extremely rare. The usual problem is the data that has already left." }
+        - { text: "The stealer needs a few weeks before it starts to encrypt", why: "A stealer doesn't encrypt. If ransomware comes, somebody brings it, with the access that was stolen." }
+    - name: "Where malware hides to start again"
+      read: ["How it stays"]
+      id: autostart-on-one-laptop
+      ask: "Each morning, a script compares the autostart places of 600 laptops. Four findings today, and time for one. Which one do you open first?"
+      right: { text: "A scheduled task, new since last night, on 1 laptop", why: "New and rare is what a break-in looks like. Your own deployments appear on many machines at once." }
+      wrong:
+        - { text: "A service, new since last night, on 585 laptops", why: "That's most likely your own deployment. One question to the team that rolls out software settles it." }
+        - { text: "An autostart entry, there since 2023, on 1 laptop", why: "It's rare, but it has been there for years. Look at it later, after what changed last night." }
+        - { text: "A browser extension, new since March, on 210 laptops", why: "Extensions can turn bad, so it belongs on a list for review. It isn't the sign of a fresh break-in." }
+    - name: "When the tool itself is harmless"
+      read: ["Living off the land"]
+      quiz: "What does \"living off the land\" mean, and how do you detect it?"
+    - name: "Judge a file, or record the machine"
+      read: ["Antivirus and EDR"]
+      quiz: "What is the difference between antivirus and EDR?"
+    - name: "Machines and logins out of sight"
+      read: ["What an EDR doesn't see"]
+      quiz: "What is an infostealer, and why is it a problem even if you have multi-factor login?"
+    - name: "Rules that stop a program from starting"
+      read: ["Stopping things before they run"]
+      id: word-starts-powershell
+      ask: "At the front desk, a Word file started PowerShell, and that fetched malware. The antivirus had passed the file, and the user had no admin rights. Which rule would have broken this chain?"
+      right: { text: "Word may not start any other programs", why: "The front desk needs Word, but it never needs Word to start PowerShell. That's the idea of attack surface reduction rules." }
+      wrong:
+        - { text: "Word opens only scanned files", why: "This file was scanned and passed. A scan knows only what is known as bad or looks bad." }
+        - { text: "Software may be installed only by admins", why: "Nothing was installed. PowerShell is part of Windows, and a normal user can start it." }
+        - { text: "PowerShell must write each command to a log", why: "That helps you to find it later. The command still runs." }
+    - name: "Exceptions, gaps and other traps"
+      read: ["Pitfalls and interview traps"]
+      id: slow-build-wants-an-exception
+      ask: "The compiler is slow, because the endpoint agent checks each file. A team asks you to exclude the folder `D:\\build` on all laptops. What do you offer them?"
+      right: { text: "An exception for the compiler only, with a reason and an end date", why: "It solves the stated problem and stays small. The end date makes somebody look at it again." }
+      wrong:
+        - { text: "The folder, but only on the laptops of the developers", why: "Developers' laptops hold keys and source code. A folder that nobody watches is a good place to hide there." }
+        - { text: "The folder, since a build folder holds no finished programs", why: "Whatever lands in this folder isn't checked any more, and programs can be started from there." }
+        - { text: "Alerts only and no blocking, for as long as the project runs", why: "The agent still checks each file, so the build stays slow, and now nothing is stopped either." }
+
+- topic: cloud-security/cloud-security-basics
+  steps:
+    - name: "Public without an open port"
+      read: ["Overview"]
+      quiz: "How can data in AWS become public although every bucket is private?"
+    - name: "Which half of the work is yours"
+      read: ["Your half and the provider's half"]
+      quiz: "Explain the shared responsibility model with an example."
+    - name: "Rights count more than ports"
+      read: ["The door is an API"]
+      id: key-and-a-closed-server
+      ask: "A server has no public address and no open port. A contractor's cloud key with full rights for servers and disks was leaked. Is the data on the server in danger?"
+      right: { text: "Yes, the key is enough to copy its disk through the API", why: "The API is reachable from everywhere and only asks who you are. So switch off the key, and look for copies." }
+      wrong:
+        - { text: "No, the finder would first have to get into our network", why: "That was true in a data centre. The control plane of a cloud is a public API." }
+        - { text: "No, the key opens the API, but not the disks behind it", why: "Disks are managed through the same API. Whoever has the right can copy them without logging in to the server." }
+        - { text: "Yes, but only if the server also accepts the key for SSH", why: "A cloud key isn't an SSH key, and it isn't needed on the server at all. The disk can be copied from outside." }
+    - name: "Five things to look for in an old account"
+      read: ["Five mistakes to look for first"]
+      quiz: "What do you check first in a cloud account that nobody has looked after for years?"
+    - name: "Every kind of copy has its own switch"
+      read: ["Public has more than one door"]
+      id: three-hundred-databases
+      ask: "You run 300 RDS databases. You want it to be impossible that somebody makes one of their snapshots public. What closes this door?"
+      right: { text: "Encryption of the databases, since an encrypted snapshot can't be public", why: "With your own key it can still be shared with a named account, if that account may use the key too." }
+      wrong:
+        - { text: "Block Public Access for S3, since snapshots are stored in buckets there", why: "That setting covers your buckets. The sharing of a database snapshot is a setting of RDS." }
+        - { text: "The block for EBS snapshots, since databases keep their data on such disks", why: "That one covers snapshots of your own disks. Database snapshots are shared through RDS and aren't covered." }
+        - { text: "Private subnets for all databases, since a snapshot keeps the network of its source", why: "A snapshot has no network. Whoever restores it chooses where the copy runs." }
+    - name: "Limits for colleagues and for strangers"
+      read: ["Guardrails: make the mistake impossible", "Accounts are the strongest wall"]
+      id: partner-in-a-bucket-policy
+      ask: "Colleagues keep writing outside accounts into bucket policies. You want a limit: nobody outside our organisation reads our buckets, whatever such a policy says. What do you use?"
+      right: { text: "An RCP, because it limits what anyone can do to our resources", why: "It hangs on the bucket's side of the door, so it also binds people from other companies." }
+      wrong:
+        - { text: "An SCP, because it stands above every policy in our accounts", why: "An SCP limits our own people and roles. The stranger isn't one of them." }
+        - { text: "A detective rule, because it finds each policy with a stranger", why: "It tells you afterwards. Until somebody reacts, the stranger can read." }
+        - { text: "Separate accounts, because a mistake then stays in one of them", why: "That limits the damage. The bucket with the wrong policy is still open to the stranger." }
+    - name: "What a scanner finds, and what it misses"
+      read: ["Posture tools, and what they can't tell you", "The same in three clouds"]
+      code: twenty-two-in-the-middle
+    - name: "Introduce a limit without an outage"
+      read: ["Pitfalls and interview traps"]
+      id: new-guardrail-on-sixty-accounts
+      ask: "You've written a guardrail that refuses unencrypted disks. It is right for all 60 accounts, and management supports it. How do you introduce it?"
+      right: { text: "See what it would have refused lately, then begin with a few accounts", why: "Some old launch template will still make such disks. You want to meet it in the log, not in an outage." }
+      wrong:
+        - { text: "Switch it on everywhere tonight, since each day without it is a risk", why: "A template, a partner or a backup that nobody knew about may stop. Then the guardrail gets removed in anger." }
+        - { text: "Switch it on everywhere, and give an exception to whoever complains", why: "The first complaint may come from production at night. And quick exceptions tend to stay for ever." }
+        - { text: "Send the rule to all teams, and ask them to follow it by themselves", why: "Then it's a wish and not a guardrail. A mistake would still be possible." }
+
+- topic: foundations/risk-management
+  steps:
+    - name: "Same score, different danger"
+      read: ["Overview"]
+      id: two-risks-score-four
+      ask: "Two risks of a printing company have a score of 4. A broken tablet is 4 times 1. A fire in the only server room is 1 times 4. What does the equal score tell you?"
+      right: { text: "Nothing about how to treat them, since labels were multiplied", why: "One is a nuisance, the other can end the company. The product hides exactly this difference." }
+      wrong:
+        - { text: "They cost about the same per year, since likelihood is included", why: "That would be true for real amounts and frequencies. These numbers are only names of steps." }
+        - { text: "They deserve the same money, but the more likely one comes first", why: "Broken tablets are a small yearly bill. The fire needs a plan, although it's rare." }
+        - { text: "The fire was scored too low, since a rare event needs a higher number", why: "The scores can be right for both. The multiplication is what makes them look alike." }
+    - name: "Say a risk so that someone can decide"
+      read: ["The words, on one example"]
+      quiz: "What is the difference between a threat, a vulnerability and a risk? Use one example."
+    - name: "Repair the scale before you use it"
+      read: ["Why coloured boxes mislead"]
+      id: one-votes-two-another-four
+      ask: "In a workshop, people score how likely a stolen laptop is, from 1 to 5. One says 2, another says 4, and both mean \"about once a year\". What helps?"
+      right: { text: "Define each step in words that can be checked", why: "If 4 means \"about once a year\", both give the same number. The disagreement was only about the label." }
+      wrong:
+        - { text: "Take the average, so that the extremes cancel out", why: "That gives a 3 that nobody meant. Everything drifts to the middle, and the list says less." }
+        - { text: "Use a scale from 1 to 10, so that votes get more exact", why: "More steps without a meaning give more ways to misunderstand each other." }
+        - { text: "Let the most senior person decide, so that one view counts", why: "The next reader still doesn't know what the number means. The two people already agree on the facts." }
+    - name: "Use a range, and count in money"
+      read: ["Estimate with ranges, and say what they rest on"]
+      quiz: "A finance director asks: \"Why should I spend 80,000 euros so that nothing happens?\" What do you say?"
+    - name: "Avoid, reduce, share or accept"
+      read: ["Four answers to a risk"]
+      id: insurance-in-place-of-a-restore
+      ask: "A director wants to buy cyber insurance and skip the restore project: \"Then an outage is the insurer's problem.\" What do you answer?"
+      right: { text: "The insurer pays part of the money, and the standstill stays ours", why: "Insurance shares the cost. Deliveries, reputation and duties to customers can't be handed over." }
+      wrong:
+        - { text: "That's right, if the insured sum covers our longest outage", why: "Even a high sum doesn't bring one system back. Customers who leave in that week don't return because of a payment." }
+        - { text: "That's right, since a transferred risk belongs to the other side", why: "The word \"transfer\" sounds like this. Only a part of the money moves." }
+        - { text: "Insurance lowers the likelihood, so the project can wait a year", why: "A policy doesn't make an attack less likely. It pays afterwards, if its conditions were met." }
+    - name: "A limit, and the person who decides"
+      read: ["Appetite: how much is too much?", "Who does what"]
+      id: four-days-against-two
+      ask: "Management has decided: no event may stop deliveries for more than two days. Your restore test took four. You lead security. What do you do?"
+      right: { text: "Tell management the limit is broken, with options and your advice", why: "They own the risk. They can pay for a faster restore or change the limit, and they sign for it." }
+      wrong:
+        - { text: "Accept the gap in the register, since you know the systems best", why: "Then you carry the blame without the budget. Knowing the systems doesn't make you the owner of the harm." }
+        - { text: "Leave it as medium, since such an outage is unlikely", why: "The limit speaks about the size of one event. A small likelihood doesn't make four days shorter." }
+        - { text: "Correct the limit to four days, since that's what is proven", why: "The limit says what the owners can bear. Only they can move it, and not to fit a test result." }
+    - name: "A number that survives questions"
+      read: ["Pitfalls and interview traps"]
+      id: number-for-the-board
+      ask: "The board asks what a week without the order system would cost. Which answer will hold up best when they start asking questions?"
+      right: { text: "\"200,000 to 600,000 euros. Sales and operations gave us the parts.\"", why: "The range is honest, and each part has a source that can be asked. Add the point where the decision would change." }
+      wrong:
+        - { text: "\"418,350 euros. We calculated it with a recognised formula.\"", why: "Nobody can know it that exactly. The talk will be about the last digits and not about the decision." }
+        - { text: "\"20 out of 25, so it's red. Red risks have to come first.\"", why: "The board asked for a cost. A product of two labels can't be compared with a price." }
+        - { text: "\"4.99 million dollars. That's the average in a large study.\"", why: "This describes the companies in the study. Your own accounts know more about your week." }
+
+- topic: design-cases/security-architecture-framework
+  steps:
+    - name: "The question before the budget"
+      read: ["Overview", "The clock"]
+      id: first-question-for-the-clinics
+      ask: "Interviewer: \"You're the first security person at a group of clinics with 200 people. What do you do?\" You may ask one question now. Which one shapes the design most?"
+      right: { text: "\"What has to work tonight, and who can reach it?\"", why: "It gives you the thing to protect and the ways to it. Products and budget lines follow from that." }
+      wrong:
+        - { text: "\"Which firewall and which endpoint product do you use?\"", why: "That leads to a talk about tools, before anybody knows what they should protect." }
+        - { text: "\"How much money is there for security this year?\"", why: "You'll need it later, for the decisions. A budget doesn't tell you where to spend it." }
+        - { text: "\"Which standard do you follow, for example ISO 27001?\"", why: "A standard gives you a long list without an order. It doesn't know what stops this clinic tonight." }
+    - name: "Ask who is awake"
+      read: ["Step 1: Ask first"]
+      id: sunday-at-three
+      ask: "A company has two IT people, in the office from Monday to Friday. A design puts sensors on all machines and sends the alerts to IT by mail. An attack starts on Sunday at 3:00. What happens?"
+      right: { text: "The alert waits for Monday, so somebody has to be paid to watch", why: "Two people can't watch day and night. That's why you ask who works on IT, and when, before you draw anything." }
+      wrong:
+        - { text: "The sensors report at any hour, so the attack is noticed in time", why: "The alert is sent in time. Nobody reads it, so nobody acts." }
+        - { text: "The mail gets lost among others, so a log platform has to sort them", why: "Sorted alerts also wait until Monday. And two people would now have to run a platform." }
+        - { text: "The attack is stopped, since the sensor protects without people", why: "A sensor blocks what it's sure about. The rest needs somebody who decides, and that at 3:00." }
+    - name: "Describe attackers by what they have"
+      read: ["Step 2: What matters, and who attacks"]
+      id: attacker-on-the-whiteboard
+      ask: "You write the likely attackers of a building company on the whiteboard. Which line helps you to choose a control?"
+      right: { text: "Has a real invoice of a supplier, wants one transfer to a new account", why: "It names what they start with and where they want to get to. The step to protect follows: a new bank account." }
+      wrong:
+        - { text: "Works in an organised group from abroad, with a high level of skill", why: "It could be anybody, and no control follows from it. You can't change where they live." }
+        - { text: "Uses modern malware and methods that common products don't detect", why: "This describes a fear. It doesn't say which door they use or what they're after." }
+        - { text: "Has attacked several companies of the same industry this year", why: "That's a reason to take them seriously. It still doesn't tell you what they have and want here." }
+    - name: "Draw paths, not boxes"
+      read: ["Step 3: One drawing, four paths"]
+      id: finger-to-the-backups
+      ask: "On your drawing, you follow an admin's infected laptop. The same login opens the servers and then the backup store, where it may delete. What do you do with this result?"
+      right: { text: "Make it the first decision: the copies get a login of their own", why: "One stolen login reaches the data and the way back. This path decides whether a bad night becomes a bad month." }
+      wrong:
+        - { text: "Accept it, since each step on the path asks for a login", why: "It's the same login each time. For somebody who holds it, there's only one check." }
+        - { text: "Start with better antivirus, since the path begins on a laptop", why: "It lowers the chance. The next laptop that gets infected still reaches the copies." }
+        - { text: "Add a second firewall between the servers and the backup store", why: "The admin's login has to pass it anyway, for daily work. The stolen one passes as well." }
+    - name: "A choice needs a refused option"
+      read: ["Step 4: Decisions with a price"]
+      id: more-than-a-wish
+      ask: "You say: \"At night, I'd have a bought service watch the alerts.\" What do you add to make this a decision that an interviewer believes?"
+      right: { text: "What you refused, what it costs, and what stays open", why: "The refused option shows that you know the field. The price and the rest show that you've thought it through." }
+      wrong:
+        - { text: "That it's best practice for companies of this size", why: "This only says that others do it. The interviewer wants your reason, for this company." }
+        - { text: "Which product you'd take, and what it can detect", why: "Nobody asks for names. A choice without an alternative sounds like the only thing you know." }
+        - { text: "How the sensors connect to it, port by port", why: "That's work for the week of the setup. It doesn't explain why you chose a service at all." }
+    - name: "Order the work by harm per day"
+      read: ["Step 5: The first 90 days"]
+      quiz: "How do you decide what to do first in a company with many weaknesses?"
+    - name: "Controls that fail in silence"
+      read: ["Step 6: What goes wrong, and who notices"]
+      quiz: "How do you know a year later that your controls still work?"
+    - name: "Defaults, and when you leave them"
+      read: ["Decisions you'll be asked to defend", "What each level sounds like"]
+      id: after-a-week-of-reports
+      ask: "A new rule against unknown programs has only reported for a week. All 40 hits come from one harmless old tool of the accounts team. What is your next step?"
+      right: { text: "Allow that one tool, then name the day when blocking starts", why: "The week has shown what the rule would break. With that solved, it can begin to protect." }
+      wrong:
+        - { text: "Go on reporting, since blocking would disturb the accounts team", why: "One tool can be allowed. A rule that only reports for a year is decoration." }
+        - { text: "Start to block today, since the week of reports is over", why: "Then the accounts team can't work this afternoon. You know the one thing that would break, so solve it first." }
+        - { text: "Take the rule back, since 40 false hits show that it's wrong", why: "All 40 have one cause. That's a good result for a first week." }
+    - name: "Protect the business, don't stop it"
+      read: ["Pitfalls and interview traps"]
+      id: scanners-need-a-restart
+      ask: "An important update for the hand scanners needs a restart. The warehouse picks orders from 22:00 to 5:00. When do you roll it out?"
+      right: { text: "In an hour agreed with the shift leader, who can also stop it", why: "You learn when a restart hurts least, and somebody on site can stop it. The update still happens this week." }
+      wrong:
+        - { text: "At 1:00, since updates belong in the hours when offices are empty", why: "For this company, 1:00 is the busiest time. A forced restart then does the attacker's work." }
+        - { text: "At once, since an important update can't wait for the business", why: "An hour of planning costs little. A stopped night shift costs what you wanted to prevent." }
+        - { text: "At the yearly stocktaking, since the scanners aren't needed then", why: "That may be months away, and the hole stays open. There's a quiet hour every day." }
+
+- topic: identity-and-access/privileged-access-and-secrets
+  steps:
+    - name: "Count who could become an administrator"
+      read: ["Overview"]
+      id: six-at-the-help-desk
+      ask: "The role page shows two full administrators. Six people at the help desk can reset any password and any second factor, also those of the two. How many people can be administrator by tonight?"
+      right: { text: "Eight, since each of the six can take over one of the two accounts", why: "The question is who can get the right, not who has it now. For such accounts, the help desk shouldn't be able to do this." }
+      wrong:
+        - { text: "Two, since only an administrator can give the role to somebody else", why: "Nobody has to give the role away. After a reset, the six can log in as somebody who has it." }
+        - { text: "Two, since a reset is logged and the owner would notice it", why: "Being noticed tomorrow doesn't stop anybody tonight. A log is no lock." }
+        - { text: "Eight, but only if the six know the old passwords as well", why: "That's the point of a reset: it works without the old password." }
+    - name: "Follow the arrows to the top"
+      read: ["Follow the arrows, not the list"]
+      id: only-the-backup-person
+      ask: "\"Kim has no administrator role. Kim only runs the backup server, which copies every system, the domain controllers too.\" What do you answer?"
+      right: { text: "Kim can read everything that is copied, so count Kim as privileged", why: "A copy of a domain controller holds everybody's password data. Reading all of that is as strong as a role." }
+      wrong:
+        - { text: "Kim can delete copies but not open them, so watch only deletions", why: "Whoever can restore can also read. The copy is the same data in another place." }
+        - { text: "Kim is harmless, so long as the account isn't in an admin group", why: "The group list shows one way to the right. The backup is another, and it isn't on any role page." }
+        - { text: "Kim matters only during a restore, so give the right for that day", why: "The copies are there every day. So is the login that can read them." }
+    - name: "Two accounts need two machines"
+      read: ["Separate accounts, separate machines"]
+      id: two-accounts-one-laptop
+      ask: "Jonas has a second account for administration and uses it on the laptop where he also reads mail. An attachment installs malware there, as his weak account. What does the second account still give you?"
+      right: { text: "Little, since the malware can wait until he logs in as admin", why: "Both accounts meet on one infected machine. For the strongest roles, use a separate, locked-down computer." }
+      wrong:
+        - { text: "Full protection, since the malware runs with weak rights", why: "It does at first. It's still on the same laptop when he opens his admin session." }
+        - { text: "Full protection, if the admin account needs a hardware key", why: "The key protects the login. After that the session is open, on a machine that the attacker controls." }
+        - { text: "Nothing at all, so one account with a long password is better", why: "Then the malware would have had admin rights from the first second. Keep both, and separate the machines." }
+    - name: "Rights for an hour, and their limit"
+      read: ["Rights for an hour"]
+      quiz: "What is just-in-time access, and what does it not stop?"
+    - name: "One door to the servers, with names"
+      read: ["The road to the servers", "Shared passwords that can't be avoided"]
+      id: twelve-people-one-login
+      ask: "Twelve administrators reach the servers through one jump host, and all use its shared account `admin`. At 23:10, someone stopped the database. What does the log of the jump host tell you?"
+      right: { text: "That `admin` was there, and not which of the twelve", why: "One door helps only if each person goes through it under their own name." }
+      wrong:
+        - { text: "Who it was, since all access goes through this one door", why: "Everybody passes, but all under the same name. The log can't tell them apart." }
+        - { text: "Who it was, once you compare it with the server's own log", why: "The server only knows that the jump host connected. The person's name was already lost before that." }
+        - { text: "Nothing, since a jump host only passes connections on", why: "It does record logins, and that's why it's a good place to watch. It lacks names here." }
+    - name: "Logins that belong to no person"
+      read: ["Identities of machines"]
+      id: tokens-not-in-use
+      ask: "A supplier was broken into, and you change 2,000 credentials that it could have seen. For five old tokens, the list says \"not in use\". They still work. What do you do with them?"
+      right: { text: "Switch them off now, since an unused token still opens the door", why: "A thief doesn't care whether you use it. If nobody needs it, switching it off costs nothing." }
+      wrong:
+        - { text: "Leave them, since nobody steals a token that isn't in use", why: "A thief takes what is there and tries all of it. Forgotten tokens are the best ones, since nobody watches them." }
+        - { text: "Leave them on, with an alert if somebody uses one", why: "The alert comes when the intruder is already inside. There's no reason to keep the door." }
+        - { text: "Ask their owners, and wait until all of them have answered", why: "For old tokens there's often no owner left. If something breaks, you'll hear about it, and it can be repaired." }
+    - name: "Rotate only after the door is shut"
+      read: ["Pitfalls and interview traps"]
+      quiz: "After a break-in you must rotate secrets. In which order?"
+
+- topic: securing-systems/linux-hardening
+  steps:
+    - name: "The file isn't the setting"
+      read: ["Overview", "Think in four doors"]
+      quiz: "You get a fresh Linux server with a public address. What do you do in the first hour?"
+    - name: "Ask SSH what is in force"
+      read: ["SSH: what is asked, and what is in force"]
+      code: two-match-blocks-one-account
+    - name: "Small sudo rules with large effects"
+      read: ["sudo: a right to one program can be a right to all"]
+      quiz: "How can a narrow sudo rule give somebody full root?"
+    - name: "Who can change what root runs"
+      read: ["Files that root runs"]
+      id: root-owned-file-in-their-folder
+      ask: "A cron job of root runs `/opt/shop/bin/clean.sh`. The file belongs to root, and only root can write to it. The folder `bin` belongs to the user `shop`. Is this safe?"
+      right: { text: "No, since `shop` can put another file with this name in its place", why: "Replacing a file is a right on the folder, not on the file. So each folder above it must belong to root too." }
+      wrong:
+        - { text: "Yes, since `shop` can't change a single line of the script", why: "It doesn't have to. It can rename the file and create a new one with the same name." }
+        - { text: "Yes, since cron refuses scripts that don't belong to root", why: "Cron checks its own tables. It starts whatever file stands at the path, whoever owns it." }
+        - { text: "No, since `shop` can read the script and learn how it works", why: "Reading alone gives no rights. If there's a secret in the script, that's a separate mistake." }
+    - name: "A second lock, and a record of names"
+      read: ["AppArmor and SELinux in plain words", "auditd: who really did it"]
+      id: denied-although-modes-fit
+      ask: "On a Red Hat server, you moved a folder with web pages from your home directory to `/var/www`. Owner and modes are right, and nginx still gets \"Permission denied\". What do you do?"
+      right: { text: "Look in the audit log for the refusal, and correct the files' labels", why: "SELinux decides by label, and moved files keep their old one. The log names the label that didn't fit." }
+      wrong:
+        - { text: "Set SELinux to permissive, since it doesn't fit a normal web server", why: "The message disappears, and with it the protection for the whole machine. Only some labels are wrong." }
+        - { text: "Give the folder mode 777, since a right for nginx must be missing", why: "The modes were right already. SELinux says no in addition to them, so this only opens the folder to everybody." }
+        - { text: "Run nginx as root, since the root user passes every check", why: "Mandatory access control also limits processes of root. And a hole in nginx would then cost you far more." }
+    - name: "Installed doesn't mean running"
+      read: ["Pitfalls and interview traps"]
+      quiz: "A kernel bug lets any local user become root. The team says \"we have no untrusted users, it can wait for the normal window\". How do you decide?"
+
+- topic: securing-systems/devices-patching-and-backups
+  steps:
+    - name: "A percentage of what?"
+      read: ["Overview"]
+      id: server-the-tool-never-met
+      ask: "The update tool reports 40 of 40 servers as patched. An old test server was never enrolled in the tool. What will next month's report say?"
+      right: { text: "100%, since the tool counts only what it knows", why: "The report is true and still misleading. You need a count from somewhere else, such as the login log." }
+      wrong:
+        - { text: "98%, since the missing server counts as not patched", why: "To count it as missing, the tool would have to know that it exists." }
+        - { text: "100%, with a warning about one unknown machine", why: "An update tool sees the machines that were enrolled. It doesn't search for others by itself." }
+        - { text: "No figure, since the number of servers doesn't add up", why: "For the tool it does add up: 40 are enrolled, and 40 have reported." }
+    - name: "Two lists, and their difference"
+      read: ["An inventory needs a second witness"]
+      id: both-lists-say-one-hundred-twenty
+      ask: "The purchase list has 120 laptops. Device management shows 120 as well. What do you do with that?"
+      right: { text: "Compare the serial numbers, since equal totals can hide different machines", why: "Five bought laptops may be missing, and five private ones enrolled. Only the difference between the lists shows it." }
+      wrong:
+        - { text: "Close the topic, since two sources from different places agree", why: "Only their totals agree. Nobody has checked yet if it's the same 120 machines." }
+        - { text: "Merge both into one true list, since two lists will drift apart", why: "Then you lose the second witness. The difference between them is what you need." }
+        - { text: "Trust device management, since it knows more details about each one", why: "It knows only what was enrolled. A laptop that never was enrolled is missing without a sign." }
+    - name: "No company data for unhealthy devices"
+      read: ["Device management, for laptops and phones"]
+      code: nine-is-more-than-ten
+    - name: "What encryption does for a lost laptop"
+      read: ["Disk encryption: for the lost laptop"]
+      quiz: "A colleague calls: their laptop was stolen on a train an hour ago. What do you do?"
+    - name: "Which hole to close first"
+      read: ["Patching is a race with a clock"]
+      id: four-holes-on-friday
+      ask: "It's Friday, and four holes are open. You have time for one today. Which one?"
+      right: { text: "VPN gateway on the internet, used in attacks now, score 8.1", why: "Strangers can reach it, and they already use it. It also leads straight into your network." }
+      wrong:
+        - { text: "Payroll server inside the network, no known attacks, score 9.8", why: "The highest score isn't the highest danger. An attacker first has to get inside, for example through the VPN gateway." }
+        - { text: "PDF reader on all 300 laptops, no known attacks, score 8.8", why: "Many machines, but nobody uses the hole so far. It goes into the next wave of updates." }
+        - { text: "Web shop on the internet, shows its version number, score 5.3", why: "It can be reached, but it gives away very little. It can wait for the normal update." }
+    - name: "A copy that an admin can't delete"
+      read: ["Backups against a person, not only against an accident"]
+      quiz: "Explain the 3-2-1-1-0 rule."
+    - name: "Patched, and maybe too late"
+      read: ["Pitfalls and interview traps"]
+      id: patched-on-thursday
+      ask: "Attackers have used a hole in your VPN box since Monday. You installed the patch on Thursday. What else has to happen?"
+      right: { text: "End all sessions, change its secrets and look for traces since Monday", why: "Somebody may have come in during those three days. The patch doesn't throw them out." }
+      wrong:
+        - { text: "Scan the box from outside, to prove that the hole is really closed", why: "That checks the lock. It says nothing about who came in before Thursday." }
+        - { text: "Watch the box from now on, in case somebody tries the hole again", why: "New attempts will fail. The danger is an old visitor with a stolen session or password." }
+        - { text: "Nothing on the box, since its restart has ended every connection", why: "Stolen passwords, keys and an added account all survive a restart." }
+
+- topic: people-and-governance/social-engineering-and-phishing
+  steps:
+    - name: "When there's nothing to notice"
+      read: ["Overview"]
+      id: after-a-flawless-false-invoice
+      ask: "A clerk paid a false invoice. It came from the supplier's real mailbox, in a running conversation, without a single mistake. What do you change, so that the next one fails?"
+      right: { text: "The payment process, with a check for every new bank account", why: "It works even if nobody notices anything. The mail itself gave the clerk no chance." }
+      wrong:
+        - { text: "The training, with this mail as an example of what to notice", why: "There was nothing to notice. The next one will be just as clean." }
+        - { text: "The mail filter, so that it checks SPF, DKIM and DMARC strictly", why: "All three pass for a mail from the real mailbox, however strict you are." }
+        - { text: "The clerk's rights, so that a more careful person does the job", why: "A careful person would have paid too. And the others learn to stay silent about mistakes." }
+    - name: "What attackers press on, and where"
+      read: ["Four levers", "Four doors"]
+      id: nothing-for-the-filter
+      ask: "Your new mail filter opens each file and each link in a safe place first. Which mail gives it nothing to work on?"
+      right: { text: "\"I'm in a meeting. Can you get five gift cards for a client today?\"", why: "It has no link and no file, only authority and urgency. A person has to stop it, with a rule that helps them." }
+      wrong:
+        - { text: "\"Your parcel couldn't be delivered. Please confirm the address here.\"", why: "The word \"here\" is a link. The filter can follow it and look at the page." }
+        - { text: "\"Please find attached the corrected invoice for March, as agreed.\"", why: "The filter can open this file and watch what it does." }
+        - { text: "\"Your mailbox is almost full. Sign in to keep your old messages.\"", why: "To sign in, the reader has to follow a link. The filter can check where it leads." }
+    - name: "Signs help, and only so far"
+      read: ["Signs, and their limit"]
+      code: the-name-looks-like-us
+    - name: "Rules that don't need recognition"
+      read: ["Rules that survive a perfect imitation"]
+      quiz: "The finance team gets a video call. The director's face and voice ask for an urgent, secret transfer. Which control helps?"
+    - name: "The help desk can open every account"
+      read: ["The help desk is a login page with a voice"]
+      id: caller-lost-the-phone
+      ask: "A caller says: \"This is Ana from sales. I've lost my phone, please reset my second factor.\" They know her employee number, her birthday and her manager. What does the help desk do?"
+      right: { text: "Ask Ana's manager on another channel, before anything changes", why: "Knowledge can be bought or found. An answer from the manager, reached by the company's own directory, is harder to fake." }
+      wrong:
+        - { text: "Reset it, since three correct answers are hard to guess", why: "Nobody has to guess. Such facts stand in old data leaks and on professional networks." }
+        - { text: "Ask two harder questions, such as the date of her last holiday", why: "It's still a test of knowledge. A well-prepared caller has more of it than Ana remembers." }
+        - { text: "Reset it, and send Ana a message so that she can object", why: "The caller is in the account before she reads it. In the Co-op case, the misuse began about an hour later." }
+    - name: "Make the first report fast"
+      read: ["Reporting beats spotting"]
+      quiz: "An employee says: \"I think I just entered my password on a false page.\" What do you do?"
+    - name: "What training can do"
+      read: ["Training, honestly"]
+      quiz: "Would you run simulated phishing tests? How?"
+    - name: "Is your control as good as you think?"
+      read: ["Pitfalls and interview traps"]
+      id: number-changed-two-weeks-ago
+      ask: "A supplier's mail names a new bank account, so you want to call the number in your file. You see that it was changed two weeks ago, after a mail from the same supplier. What do you do?"
+      right: { text: "Call an older number, for example from the signed contract", why: "The number in the file may come from the attacker. A call back is only as good as the source of the number." }
+      wrong:
+        - { text: "Call the number in the file, since it isn't the one in this mail", why: "It came from a mail as well. Somebody may have prepared this step two weeks ago." }
+        - { text: "Call the number in the file, and ask for a detail of the last order", why: "Somebody who reads the mailbox knows the last order. This tests knowledge and not the person." }
+        - { text: "Ask by mail if the change two weeks ago was real, and then call", why: "If the mailbox is stolen, the attacker answers this question, and says yes." }
+
+- topic: network-defence/networks-for-defenders
+  steps:
+    - name: "What the border firewall never sees"
+      read: ["Overview", "Two directions of traffic"]
+      quiz: "What is the difference between north-south and east-west traffic, and why does a defender care?"
+    - name: "Which connection is strange"
+      read: ["Normal is your best tool", "The ports worth knowing by heart"]
+      id: four-lines-in-the-list
+      ask: "These four connections are all new since yesterday. The file server, the web server and its database are known machines. Which one do you look at first?"
+      right: { text: "A laptop to another laptop, port 445, at 14:10", why: "Laptops rarely have a reason to talk to each other. On port 445, that's how many attacks spread inside a company." }
+      wrong:
+        - { text: "A laptop to the file server, port 445, at 14:10", why: "That's what file shares are for. The same port is strange only when the target is another laptop." }
+        - { text: "A laptop to an unknown website, port 443, at 12:30", why: "People open new websites every day. For laptops, a new address alone says little." }
+        - { text: "A second web server to the database, port 5432, all day", why: "A new pair among servers is worth a question. A web server that uses its database is the likely answer." }
+    - name: "Read one line per connection"
+      read: ["What a flow record says"]
+      quiz: "What is a flow log, and what can't it tell you?"
+    - name: "How much to record"
+      read: ["Three depths of recording"]
+      id: one-packet-in-a-thousand
+      ask: "Your router records one packet in a thousand. Last night, a stranger logged in to a server, typed two commands and left. What do you find in the router's flow records?"
+      right: { text: "Probably nothing, since the visit had too few packets", why: "Sampling shows floods and very large uploads. For small visits, you need records without sampling." }
+      wrong:
+        - { text: "One full line, since flows count connections and not packets", why: "A flow is built from the packets that were recorded. If none was picked, there's no line." }
+        - { text: "One line, with about a thousandth of the real bytes", why: "That works on average for large transfers. A visit of a few dozen packets is usually missed completely." }
+        - { text: "One line without the commands, since flows have no content", why: "It's true that flows hold no content. With this sampling, even the line itself is most likely missing." }
+    - name: "A sensor sees only its own place"
+      read: ["Where to stand"]
+      id: forty-questions-by-arp
+      ask: "The sensor at the inner firewall hears one laptop ask by ARP for 40 neighbours in the same segment, within a minute. It sees no connection between them. What do you know?"
+      right: { text: "The laptop searched for neighbours, and may have reached some", why: "ARP goes to everybody, so the sensor hears it. A conversation that follows stays between the two laptops." }
+      wrong:
+        - { text: "The laptop reached nobody, or the sensor would show a connection", why: "Traffic inside one segment never passes this sensor. No line there proves nothing." }
+        - { text: "The laptop just started, since each one asks for all neighbours then", why: "At the start, a laptop asks for its router and a few others. It has no reason to go through 40 addresses." }
+        - { text: "The laptop was refused, since the firewall drops such questions", why: "ARP never crosses the firewall, and it doesn't protect neighbours from each other." }
+    - name: "Watch, block, or learn what's normal"
+      read: ["IDS, IPS and NDR"]
+      id: new-signature-in-the-path
+      ask: "An IPS stands in the path of your ordering system. You want to add a signature that nobody has tried on your traffic. How do you start?"
+      right: { text: "With alerts only, since a wrong match would stop real orders", why: "For a week it acts like an IDS. When you've seen what it matches, you let it drop." }
+      wrong:
+        - { text: "With blocking, since a signature matches nothing but known attacks", why: "It matches a pattern. Your old ordering system may send something that looks the same." }
+        - { text: "With blocking at night only, since most orders come in by day", why: "You'd learn nothing about the traffic of the day, and the attacks of the day get through." }
+        - { text: "With NDR in its place, since learned behaviour gives no false alarms", why: "It gives quite a few. It also reports the new backup system on its first evening." }
+    - name: "From one address to one laptop"
+      read: ["Pitfalls and interview traps"]
+      quiz: "An outside party reports that your public address contacted a malware server. How do you find the machine?"
+
+- topic: senior-and-behavioural/senior-cyber-questions
+  steps:
+    - name: "The mistake was made weeks ago"
+      read: ["Overview"]
+      quiz: "May a security analyst alone at night cut off a production server?"
+    - name: "When it's cheaper to act first"
+      read: ["Decide before the night"]
+      id: ten-thousand-against-ninety
+      ask: "Cutting off the booking server costs 10,000 euros if the alarm is false, and nothing extra if it's real. Waiting on a real one costs 90,000. From which share of real alarms on is it cheaper to cut it off first?"
+      right: { text: "From 10%: 10,000 out of the 100,000 for both mistakes", why: "At 10%, both mistakes cost the same on average: 9,000 each. Above it, waiting is the expensive one." }
+      wrong:
+        - { text: "From 50%: below that, the alarm is more likely false than real", why: "That would be right if both mistakes cost the same. Here, waiting is nine times as expensive." }
+        - { text: "From 11%: 10,000 for the stop divided by 90,000 for waiting", why: "Close, but the stop costs money only when the alarm is false. So you divide by the sum of both." }
+        - { text: "From 90%: a production server needs near certainty before a stop", why: "It feels careful. At 50% real alarms, waiting would already cost 45,000 on average, and stopping 5,000." }
+    - name: "Your facts, their decision"
+      read: ["Whose decision is it?"]
+      id: shall-we-pay
+      ask: "All servers are encrypted. The managing director looks at you, the head of security: \"Do we pay?\" What is your part in the answer?"
+      right: { text: "What we can restore and by when. Then the board decides, with its lawyer", why: "You bring facts, options and a recommendation. Payment touches law, insurance and the future of the company." }
+      wrong:
+        - { text: "A clear no. Paying is wrong, and a security lead has to stand for that", why: "You may well advise against it. The decision still isn't yours to take." }
+        - { text: "A simple sum. If the ransom is lower than the outage, we pay it today", why: "Paying doesn't guarantee working files, and it may be illegal. The board needs a lawyer and the insurer for that." }
+        - { text: "Nothing. This belongs to the lawyers, so security stays out of it", why: "Without your facts, they can only guess. They need to know what the backups can bring back." }
+    - name: "A plan is made of people"
+      read: ["People are the largest number"]
+      id: four-analysts-one-chair
+      ask: "A manager has four analysts with 38 hours a week and promises: \"From January, somebody watches the alerts at every hour.\" What do you say?"
+      right: { text: "It can't work, since one such chair needs more than five people", why: "Four times 38 is 152 hours, and a week has 168. Holidays, illness and training come on top." }
+      wrong:
+        - { text: "It works, since three shifts need three people and one is spare", why: "Three people cover a normal weekday. Weekends, holidays and illness take the rest of the week." }
+        - { text: "It works, if everybody takes their holidays at a different time", why: "Even in a week without any holidays, 16 hours stay empty." }
+        - { text: "It can't work, since every shift needs at least two people", why: "Two would be better, but the promise was somebody at every hour. Even one chair needs more than four people." }
+    - name: "Say what it costs the others"
+      read: ["Pitfalls and interview traps"]
+      id: second-factor-at-the-tills
+      ask: "You propose a second factor for the tills in 30 shops. Which next sentence makes the proposal stronger in front of the management?"
+      right: { text: "\"It takes 20 seconds per login. I'd test it in two shops first.\"", why: "You name the price for others before they do, and you give them a small first step." }
+      wrong:
+        - { text: "\"Without it, a breach would cost us 4.99 million dollars.\"", why: "That's an average from a study of about 600 companies. Calculate one bad week of your own shops." }
+        - { text: "\"It's one of twelve measures that we start this quarter.\"", why: "Twelve at once means that none gets finished. Name two, and say what waits." }
+        - { text: "\"The new platform does it alone, so nobody has to change.\"", why: "The cashiers will notice on the first morning. A price that you hide sounds like one that you don't know." }
+
+- topic: people-and-governance/suppliers-and-third-parties
+  steps:
+    - name: "Three ways a supplier can hurt you"
+      read: ["Overview", "Three ways a supplier can hurt you"]
+      id: tills-stand-still
+      ask: "The company behind your tills has none of your customer data and no login to your systems. A faulty update of its cloud stops all your shops for a day. Nobody attacked. Is that third-party risk?"
+      right: { text: "Yes, since your shops stop when this supplier stops", why: "Ask each supplier's third question: what stops without them? Here you need a manual way to sell." }
+      wrong:
+        - { text: "No, since a fault without an attacker is no security case", why: "The harm reached you through a company that you depend on. For the shops it makes no difference who caused it." }
+        - { text: "No, since the supplier has neither your data nor a way in", why: "Those are two of three ways. This is the third one, which people often forget." }
+        - { text: "Yes, but only if the contract promises a repair time", why: "A contract can give you money back. The risk is there with or without that promise." }
+    - name: "Sort by damage, not by price"
+      read: ["Sort first, then look closely"]
+      quiz: "You have 150 suppliers and one person for this work. How do you start?"
+    - name: "Ask for facts, not for a yes"
+      read: ["A questionnaire asks for opinions"]
+      id: one-question-about-backups
+      ask: "A supplier will keep your bookings. You may ask one question about its backups. Which one tells you most?"
+      right: { text: "\"When did you last restore a customer's data, and how long did it take?\"", why: "It needs a date and a duration. Whoever has never done it has to say so, or start to invent." }
+      wrong:
+        - { text: "\"Do you make a backup every day, and do you keep it in a second place?\"", why: "Everybody who wants to sell says yes. And a backup that was never restored is only a hope." }
+        - { text: "\"Do your backups follow a recognised rule, for example 3-2-1-1-0?\"", why: "It sounds expert, but it's still a yes or no. The answer proves nothing." }
+        - { text: "\"Are your backups encrypted, and are they tested on a regular basis?\"", why: "\"Regular\" can mean once, three years ago. Ask for the last time." }
+    - name: "Half an hour with an audit report"
+      read: ["How to read a report without being an auditor"]
+      id: report-for-the-other-product
+      ask: "A supplier sends a SOC 2 Type 2 report. The opinion is clean, and the period ended last month. It covers the product \"Desk Classic\". You're buying \"Desk Cloud\". What does it prove for you?"
+      right: { text: "Little, since the product you're buying isn't in the scope", why: "The controls of the new product may be quite different. Ask when it will be included, and ask your own questions until then." }
+      wrong:
+        - { text: "Enough, since the opinion is clean and the period is recent", why: "Both are good signs, for the other product. Scope is the first thing to read." }
+        - { text: "Enough, since an auditor always looks at the whole company", why: "A report covers what is named in its scope. Everything else is left out, and the report says so." }
+        - { text: "Little, since only a Type 1 report tests how the controls work", why: "It's the other way round. Type 1 describes the design on one day, and Type 2 looks at months." }
+    - name: "What to agree before you sign"
+      read: ["What belongs in the contract"]
+      id: when-the-clock-starts
+      ask: "Your payroll supplier in the EU finds on Monday that your staff's data was stolen. It tells you on Thursday, and you knew nothing before. When do your own 72 hours for the authority start?"
+      right: { text: "On Thursday, when the supplier told you", why: "Your clock starts when you become aware. The three lost days still hurt your staff, so ask for 24 hours in the contract." }
+      wrong:
+        - { text: "On Monday, when the supplier noticed it", why: "The supplier has its own duty, to tell you without undue delay. Your time begins when you know." }
+        - { text: "On the day of the supplier's final report", why: "That's too late. You report what you know, and you add the rest when it comes." }
+        - { text: "Not at all, since the supplier has to report it", why: "It's your staff's data, and the supplier only processes it for you. The duty to the authority stays with you." }
+    - name: "Give access as if they'll be hacked"
+      read: ["Give access as if they'll be hacked"]
+      code: if-you-send-one
+    - name: "Don't wait for their final report"
+      read: ["Pitfalls and interview traps"]
+      quiz: "A SaaS supplier tells you at 9 am that attackers may have stolen customer tokens. What do you do before noon?"

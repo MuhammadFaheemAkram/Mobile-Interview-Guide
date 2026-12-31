@@ -92,3 +92,1170 @@
         - { text: "It didn't happen, because the timeout cancelled the call that was running", why: "The timeout cancels the coroutine that waits. Python can't stop the thread in which `charge_card` runs." }
         - { text: "It stops at the thread's next network call, where the cancel arrives", why: "That's how a coroutine is cancelled, at its next `await`. A thread gets no such signal." }
         - { text: "It has failed, because `charge_card` got the same `TimeoutError`", why: "The error is raised only in the coroutine. For a limit inside the call, `charge_card` needs its own timeout." }
+
+- topic: concurrency/the-event-loop-and-coroutines
+  steps:
+    - name: "One waiter for all your requests"
+      read: ["Overview"]
+      id: thirty-requests-one-loop
+      ask: "Thirty requests reach one asyncio process at the same moment. Each needs 10 ms of CPU and then awaits a partner API for 200 ms. The partner can serve all of them at once. When is the last one ready, roughly?"
+      right: { text: "After 500 ms: the CPU parts queue up, and the waits overlap", why: "Thirty times 10 ms on one thread is 300 ms. The last request then still has its own 200 ms to wait." }
+      wrong:
+        - { text: "After 210 ms: the loop runs all thirty at the same time", why: "Only the waiting happens at the same time. The CPU work of all requests shares one thread." }
+        - { text: "After 300 ms: only the CPU parts count, and waiting is free", why: "Waiting is free for the thread, but not for the user. The last request still waits 200 ms after its CPU part." }
+        - { text: "After 6.3 seconds: one thread finishes one request before the next", why: "That would be true without `await`. Here the loop starts the next request while the first one waits." }
+    - name: "What calling an async function gives you"
+      read: ["A coroutine is a paused function"]
+      quiz: "What happens if I forget `await`?"
+    - name: "Taking turns without locks"
+      read: ["An event loop in a few lines"]
+      id: two-lines-without-await
+      ask: "Two coroutines on one loop share a counter. Each reads it with `n = total` and writes it on the next line with `total = n + 1`. Neither line has an `await`. Can an update get lost?"
+      right: { text: "No, because the loop can't switch between these lines", why: "A coroutine gives up control only at a pause. Put an `await` between the two lines, and the answer changes." }
+      wrong:
+        - { text: "Yes, because the loop may switch after any line of Python", why: "That's how threads behave. In cooperative multitasking, a job runs until it pauses by itself." }
+        - { text: "Yes, unless both of them hold an `asyncio.Lock` here", why: "A lock is only needed when there's an `await` between reading and writing. Here nobody can get in between." }
+        - { text: "No, because the GIL turns these lines into one step", why: "The GIL doesn't promise that. Two threads could lose an update here. One loop on one thread can't." }
+    - name: "What the loop does in one turn"
+      read: ["What the real loop holds", "One turn of the loop"]
+      quiz: "What is the event loop?"
+    - name: "Coroutine, task or future"
+      read: ["Coroutine, Task and Future"]
+      id: share-one-download
+      ask: "Two coroutines need the result of `fetch_rates()`, an `async def` function. You want only one download, and both should get its result. What do you give them?"
+      right: { text: "One task from `create_task(fetch_rates())`, which both await", why: "The loop drives the task once. A task is also a box that keeps the result, so a second `await` gets the same value." }
+      wrong:
+        - { text: "One coroutine object from `fetch_rates()`, which both await", why: "A coroutine can run only once and keeps no result. The second `await` raises a `RuntimeError`." }
+        - { text: "The function `fetch_rates`, which both call and then await", why: "Each call makes a new coroutine, so there are two downloads." }
+        - { text: "One empty `Future`, which starts the download at the first `await`", why: "A future starts nothing. It's an empty box, and somebody else must call `set_result` on it." }
+    - name: "When await gives others a turn"
+      read: ["What await really does"]
+      code: await-does-not-always-pause
+    - name: "Why a finished query still waits"
+      read: ["How a paused task wakes up"]
+      id: fast-query-slow-await
+      ask: "Postgres logs 3 ms for a query. Your code measures 90 ms around its `await`. The network is fast, and the connection was open and free. What is the likely cause?"
+      right: { text: "The answer was there, but other tasks kept the loop busy", why: "The result only puts your task in the ready queue. It runs when the callbacks before it are done." }
+      wrong:
+        - { text: "The loop looks at its sockets only at fixed intervals", why: "There's no fixed interval. The loop checks the sockets in every turn, and an idle loop wakes up as soon as one is ready." }
+        - { text: "Tasks wake up in the order in which they began to wait", why: "They wake up in the order in which their results arrive. An older task that still waits holds nobody up." }
+        - { text: "Each `await` on the network has to start a thread first", why: "No thread is started. The task registers its socket with the loop and pauses." }
+    - name: "What people get wrong about the loop"
+      read: ["Pitfalls and interview traps"]
+      id: asyncio-run-in-endpoint
+      ask: "Inside an `async def` endpoint, a colleague writes `data = asyncio.run(load_report())`. The function `load_report` is an `async def` too. What happens?"
+      right: { text: "It raises an error, because this thread already runs a loop", why: "`asyncio.run` starts a new loop, and a thread can't run two at once. A plain `await load_report()` is all you need." }
+      wrong:
+        - { text: "It works, but other requests stand still until the report is loaded", why: "That's what a blocking call would do. `asyncio.run` refuses to start here, so nothing is loaded." }
+        - { text: "It works, because the report gets a second loop beside the first", why: "A second loop needs a thread of its own. In the thread of a running loop, `asyncio.run` raises a `RuntimeError`." }
+        - { text: "It raises an error, because `asyncio.run` takes a task and no coroutine", why: "A coroutine is exactly what it takes. The problem is the loop that already runs in this thread." }
+
+- topic: databases-and-sqlalchemy/relationships-and-loading-strategies
+  steps:
+    - name: "One line that sends 200 queries"
+      read: ["Overview"]
+      id: slow-page-empty-query-log
+      ask: "A page of 300 invoices takes 900 ms, even when it's the only request. The slow query log is empty, and the app uses almost no CPU. What do you look at first?"
+      right: { text: "How many queries this one request sends", why: "Hundreds of fast queries add up to a slow page, and none of them is slow enough for the log." }
+      wrong:
+        - { text: "Which index is missing on the invoices table", why: "A missing index makes one query slow, and that query would be in the slow query log." }
+        - { text: "How long Pydantic needs to turn the rows into JSON", why: "That's calculating, so you'd see it as CPU time. This request spends its time waiting." }
+        - { text: "Whether the connection pool is too small for the traffic", why: "A full pool makes requests wait for each other. This one is slow when it's alone." }
+    - name: "What reading an attribute can do"
+      read: ["What a lazy load does"]
+      id: title-works-lessons-fail
+      ask: "A function loads one course with the default strategy, closes its session and returns the course. The caller can print `course.title`, but `course.lessons` raises `DetachedInstanceError`. Why?"
+      right: { text: "The title came with the row, but the lessons need a new query", why: "Lazy data is fetched at the first read, and that needs a living session. Load it before the session closes." }
+      wrong:
+        - { text: "Closing a session empties the collections, but keeps the columns", why: "Nothing is emptied. Lessons that were loaded before the close would still be there." }
+        - { text: "Collections can be read only inside an open transaction", why: "A loaded collection is a normal list, and you can read it anywhere. This one was never loaded." }
+        - { text: "The lessons were loaded, but nobody called `refresh()` on the course", why: "They weren't loaded. By default, the query for the course doesn't touch its lessons." }
+    - name: "Many small queries, and the ways out"
+      read: ["The N+1 problem", "The strategies"]
+      quiz: "Explain the N+1 problem and how you find it."
+    - name: "How selectinload keeps the count low"
+      read: ["How selectinload works"]
+      id: count-the-selectin-queries
+      ask: "You load 300 courses, with `selectinload` for their lessons and `selectinload` for their students. How many queries does this send?"
+      right: { text: "3: one for the courses and one for each relationship", why: "Each relationship needs one query with all the course ids. With 400 courses, it's still 3." }
+      wrong:
+        - { text: "1: the courses, joined with both of the other tables", why: "That's what `joinedload` does. `selectinload` sends separate queries and matches the rows in Python." }
+        - { text: "2: one for the courses and one for everything related to them", why: "Lessons and students are different tables, so each relationship has its own query." }
+        - { text: "601: one for the courses and two more for each of them", why: "That's lazy loading in a loop. `selectinload` asks for the rows of all courses at once, with `IN`." }
+    - name: "Why joins can multiply rows"
+      read: ["How joinedload works, and its price"]
+      quiz: "When do you use joinedload and when selectinload?"
+    - name: "Pick by the shape of the link"
+      read: ["Choose by the shape"]
+      id: room-with-two-million-messages
+      ask: "A chat page shows one room and its 50 newest messages. Some rooms have two million messages. How do you load them?"
+      right: { text: "With a query for the messages alone, sorted and limited to 50", why: "The database then sends 50 rows. A collection that loads as a whole must never be this large." }
+      wrong:
+        - { text: "With `joinedload`, because the page loads a single room", why: "The rule is about the other end of the link. Joining this room to its messages gives two million rows." }
+        - { text: "With `selectinload`, because messages are a collection", why: "It saves queries, not rows. It still loads every message of the room." }
+        - { text: "Lazily, with `room.messages[-50:]`, so only the slice is loaded", why: "The slice is taken in Python. Reading `room.messages` loads all of them first." }
+    - name: "Say it on the query, not on the model"
+      read: ["Put the choice on the query"]
+      code: one-query-per-product
+    - name: "Where N+1 likes to hide"
+      read: ["Pitfalls and interview traps"]
+      id: who-reads-the-author
+      ask: "A sync endpoint has one line: it returns 100 books from `session.scalars(...).all()`. The output model has a field `author: AuthorOut`. The log shows a query for nearly every book. Where do they come from?"
+      right: { text: "From the output model, which reads `book.author` for the JSON", why: "Each read is a lazy load. When you choose the loader options, look at the fields of the output model." }
+      wrong:
+        - { text: "From `.all()`, which completes each book with its related rows", why: "`.all()` only puts the books in a list. The authors stay unloaded until somebody reads them." }
+        - { text: "From the `select`, which loads links to a single object by itself", why: "Many-to-one links are lazy by default too. The `select` asks only for the books." }
+        - { text: "From the session, which reloads all objects before it closes", why: "Closing sends no queries. Objects are read again only after a commit, and only when you touch them." }
+
+- topic: databases-and-sqlalchemy/indexes-and-query-performance
+  steps:
+    - name: "An index must match the question"
+      read: ["Overview"]
+      id: last-four-digits
+      ask: "Support finds customers by the last four digits: `WHERE right(phone, 4) = '4821'`. There's an index on `phone`, but Postgres reads all three million rows. What makes this search fast?"
+      right: { text: "A second index, on the expression `right(phone, 4)` itself", why: "Then the sorted copy holds exactly the value that the query compares, and Postgres can jump to it." }
+      wrong:
+        - { text: "Writing it as `phone LIKE '%4821'`, so it compares the column", why: "The index is sorted by the first digits. A pattern that starts with `%` gives it no place to start." }
+        - { text: "Selecting only `phone`, so the index alone can answer", why: "Postgres would still go through every entry, because the order of the index doesn't help here." }
+        - { text: "Rebuilding the index on `phone`, because it's out of date", why: "Every insert and update keeps an index up to date. It's just sorted by another value." }
+    - name: "Why a sorted tree is so fast"
+      read: ["Tables are made of pages", "A B-tree is a sorted tree of pages"]
+      id: hundred-times-more-rows
+      ask: "Finding one user by id reads 4 pages: 3 in the index and 1 in the table. The table then grows from 1 million to 100 million users. About how many pages does the same lookup read?"
+      right: { text: "5, because the tree gets about one more level", why: "One page points to hundreds of others, so one more level is enough for a hundred times as many rows." }
+      wrong:
+        - { text: "4, because an index finds any key in a fixed number of steps", why: "The number of steps is the height of the tree. It grows, only very slowly." }
+        - { text: "11, because the tree gets a level each time the table doubles", why: "That's a binary tree with two branches on each level. A B-tree page has hundreds of them." }
+        - { text: "400, because the index has a hundred times as many pages", why: "The index does grow like that. But a lookup follows one branch and never sees the other pages." }
+    - name: "When reading everything is cheaper"
+      read: ["Four ways to read a table"]
+      quiz: "You added an index, and Postgres still does a Seq Scan. Why?"
+    - name: "How Postgres picks a plan, and how to read it"
+      read: ["How the planner decides", "Reading EXPLAIN ANALYZE"]
+      quiz: "How do you read an EXPLAIN ANALYZE?"
+    - name: "The order of columns decides"
+      read: ["Column order in a composite index"]
+      code: index-in-the-wrong-order
+    - name: "When a B-tree isn't enough"
+      read: ["Other index types"]
+      id: find-a-tag-in-an-array
+      ask: "Each article has a Postgres array of tags. You often search for all articles that contain the tag `python`. A B-tree index on the `tags` column doesn't help. What do you use?"
+      right: { text: "A GIN index on `tags`, because it lists each tag by itself", why: "It has one entry for each value inside the array, with the rows that contain it." }
+      wrong:
+        - { text: "A BRIN index on `tags`, because it suits columns with many values", why: "BRIN suits huge tables where neighbouring rows have similar values, such as a log in time order." }
+        - { text: "A GiST index on `tags`, because the tags of two articles can overlap", why: "GiST is for ranges and shapes, for example to stop two bookings of a room that overlap in time." }
+        - { text: "A B-tree on `(tags, id)`, because the tag then comes first", why: "A B-tree sorts by the whole array. A tag in the middle of an array still can't be found." }
+    - name: "Indexes that are missing or in the way"
+      read: ["Pitfalls and interview traps"]
+      id: slow-delete-of-a-post
+      ask: "Deleting one blog post by its id takes 8 seconds, even when it has no comments. `comments.post_id` is a foreign key to `posts.id`, and there are 40 million comments. What do you do?"
+      right: { text: "Add an index on `comments.post_id`, which has none yet", why: "Postgres must check that no comment points to this post. Without an index, it reads all the comments for that." }
+      wrong:
+        - { text: "Rebuild the index that came with the foreign key", why: "There's no such index. Postgres creates one for primary keys and unique constraints only." }
+        - { text: "Add an index on `posts.id`, which the delete looks up", why: "It's the primary key, so it has an index already. Finding the post is fast." }
+        - { text: "Remove some indexes from `posts`, as a delete has to update them all", why: "A delete doesn't touch the index entries. `VACUUM` removes them later. The 8 seconds go into the comments." }
+
+- topic: databases-and-sqlalchemy/transactions-isolation-and-locking
+  steps:
+    - name: "What a transaction doesn't promise"
+      read: ["Overview"]
+      id: one-voucher-two-requests
+      ask: "In one transaction, the code reads a voucher, sees that it's unused, marks it as used and saves the order. Postgres runs with its default settings. What does the transaction promise you here?"
+      right: { text: "That the mark and the order are saved together, or neither is", why: "That's all. Two requests can still both read \"unused\" and both save an order." }
+      wrong:
+        - { text: "That a second request can't read the voucher until the first commits", why: "Reading waits for nobody. Both requests can see an unused voucher at the same time." }
+        - { text: "That the second request fails when it marks the same voucher", why: "With the default settings it waits for the first commit. Then it writes its own mark without an error." }
+        - { text: "That the voucher can't change between the read and the write", why: "A plain read locks nothing. You need a lock, a constraint or one atomic statement for that." }
+    - name: "Many versions of one row"
+      read: ["ACID in plain words", "MVCC: many versions of one row"]
+      id: cancel-during-long-report
+      ask: "A report runs one `SELECT` over all orders for ten minutes. In minute two, a customer cancels an order that the report hasn't reached yet. What happens in Postgres?"
+      right: { text: "The cancel is saved at once, and the report still sees the old order", why: "The update writes a new version of the row. The report reads the versions that its snapshot knows." }
+      wrong:
+        - { text: "The cancel is saved at once, and the report sees the cancelled order", why: "A statement keeps the snapshot from its start. It never sees rows that are committed later." }
+        - { text: "The cancel waits for the report, which holds a read lock on the rows", why: "In Postgres, readers don't block writers. Only a second writer of the same row has to wait." }
+        - { text: "The report stops with an error, because a row changed while it was reading", why: "A read finds its old row version and goes on. Conflicts between writers can end in an error." }
+    - name: "What each isolation level sees"
+      read: ["The isolation levels"]
+      quiz: "Compare read committed and repeatable read in Postgres."
+    - name: "How an update gets lost"
+      read: ["The lost update"]
+      quiz: "What is a lost update, and how do you prevent it?"
+    - name: "Let the database do the calculation"
+      read: ["Four ways to prevent it", "Fix 1: let the database calculate"]
+      code: rowcount-tells-who-won
+    - name: "Lock first, or check at the end"
+      read: ["Fix 2: lock the row first"]
+      quiz: "Pessimistic or optimistic locking: how do you choose?"
+    - name: "Locks that wait forever, and other traps"
+      read: ["Pitfalls and interview traps"]
+      quiz: "What is a deadlock, and what do you do about it?"
+
+- topic: web-apis-and-fastapi/fastapi-fundamentals
+  steps:
+    - name: "Type hints that do the work"
+      read: ["Overview"]
+      id: helper-gets-a-string
+      ask: "An endpoint reads a CSV file and calls your own helper `apply_discount(percent: int)` with the string `\"10\"` from the file. What does the helper get?"
+      right: { text: "The string `\"10\"`, because nobody checks this hint at run time", why: "Python ignores hints when it runs. FastAPI reads the hints of its endpoints, not those of your own functions." }
+      wrong:
+        - { text: "The number `10`, because FastAPI converts values for typed functions", why: "It does this only for values that come from the request into an endpoint. This is a normal Python call." }
+        - { text: "Nothing, because Python raises a `TypeError` for a value of another type", why: "Python doesn't compare values with hints. A type checker would warn you before the program runs." }
+        - { text: "Nothing, because the client gets a `422` for a value of the wrong type", why: "FastAPI sends a `422` when the request itself doesn't fit the endpoint. It knows nothing about this call." }
+    - name: "Where each value comes from"
+      read: ["At start-up: the signature becomes a plan", "Where each parameter comes from", "What Annotated means"]
+      id: filters-model-in-a-get
+      ask: "`Filters` is a Pydantic model with `city` and `max_price`. Your `GET /flats` has the parameter `filters: Filters`. The call `/flats?city=Lahore&max_price=500` gets a `422`. What do you change?"
+      right: { text: "Write `filters: Annotated[Filters, Query()]`", why: "Without it, a Pydantic model means \"JSON body\", also in a `GET`. With it, the fields are read from the query string." }
+      wrong:
+        - { text: "Write `filters: Filters | None = None`", why: "The `422` is gone, but FastAPI still looks for a body. The city in the URL is ignored without a word." }
+        - { text: "Give `city` and `max_price` default values", why: "The parameter itself is still a required body, and this request has none. The `422` stays." }
+        - { text: "Send the header `Content-Type: application/json`", why: "It describes a body, and this request has no body. FastAPI must look in another place." }
+    - name: "What happens during one request"
+      read: ["One request, step by step"]
+      quiz: "Walk me through the life of a request in FastAPI."
+    - name: "Event loop or thread pool"
+      read: ["def or async def"]
+      quiz: "One endpoint is slow, and suddenly all endpoints of the service are slow. How do you investigate?"
+    - name: "What may leave your endpoint"
+      read: ["The response model is a filter", "OpenAPI: the contract for free"]
+      id: json-response-skips-model
+      ask: "An endpoint returns the dict `data` with the return type `ProfileOut`, a model without `phone`. `data` has a phone number. To add a header, a colleague changes the end to `return JSONResponse(data, headers=...)`. What does the client get?"
+      right: { text: "The header and all of `data`, including the phone number", why: "FastAPI sends a response object as it is. To set a header and keep the filter, use a `Response` parameter." }
+      wrong:
+        - { text: "The header and the fields of `ProfileOut`, as before", why: "The return type filters normal return values. A response object that you build goes out unchanged." }
+        - { text: "The fields of `ProfileOut`, but without the new header", why: "FastAPI doesn't rebuild your response. It sends exactly what you made, so the header arrives and so does the phone number." }
+        - { text: "A `500`, because a `JSONResponse` isn't a `ProfileOut`", why: "The check against the model is skipped for response objects. Nothing complains, and that's the danger." }
+    - name: "Traps that give no error"
+      read: ["Pitfalls and interview traps"]
+      id: receipts-lost-at-deploy
+      ask: "Receipts are sent with `BackgroundTasks`. After each deploy, a few customers never get one, and there's no error in the log. What do you change?"
+      right: { text: "Put a job in a queue, and let a separate worker process send the mail", why: "The job is stored outside the web process. It survives the restart, and the worker can try again." }
+      wrong:
+        - { text: "Make the task an `async def`, so the restart waits for its `await`", why: "The task still lives in the memory of the web process. If the process ends first, the mail is gone." }
+        - { text: "Add a loop inside the task that tries three times before it gives up", why: "This helps when the mail server fails. When the process stops, the loop stops with it." }
+        - { text: "Start more Uvicorn workers, so one of them can take over the task", why: "Each worker has its own background tasks in its own memory. No other process knows about them." }
+
+- topic: system-design/system-design-framework
+  steps:
+    - name: "A plan for 45 minutes"
+      read: ["Overview", "The steps and the clock"]
+      id: twelve-endpoints-at-minute-nine
+      ask: "You have 45 minutes for \"design a booking system for a gym\". After nine minutes, scope and estimate are done, and you can think of twelve endpoints. What do you do?"
+      right: { text: "Write the three to five that matter, and save time for the hard parts", why: "The API is one short step on the way. The deep dives show the most, so they need the most minutes." }
+      wrong:
+        - { text: "Write all twelve, because a complete API shows that you are careful", why: "It costs ten minutes and says little. You'd lose them in the deep dives." }
+        - { text: "Leave out the API, and draw the boxes while there is enough time", why: "Without endpoints and data you don't know what the boxes must do. Four minutes for the API are enough." }
+        - { text: "Go to the hardest part now, because it brings the most points", why: "It does, but on a base. Without API, data and a diagram you may solve the wrong problem." }
+    - name: "Ask what changes the design"
+      read: ["Step 1: Clarify and set the scope"]
+      quiz: "How do you start a system design question?"
+    - name: "Numbers that lead to a decision"
+      read: ["Step 2: Estimate", "Numbers worth remembering"]
+      id: two-million-check-ins
+      ask: "A fitness app saves 2 million check-ins a day, each about 1 KB. You take 3 times the average as the peak. What do you tell the interviewer?"
+      right: { text: "About 70 writes a second at peak, so one Postgres server is enough", why: "2 million a day is about 24 per second, and three times that is about 70. Storage is about 730 GB a year." }
+      wrong:
+        - { text: "About 70 writes a second at peak, so a queue must collect them first", why: "The number is right, but the conclusion isn't. A single Postgres server takes 70 small inserts a second easily." }
+        - { text: "About 24 writes a second, so the server needs room for just that", why: "24 is the average over the day. People train in the evening, so you plan for the peak." }
+        - { text: "About 2,000 writes a second at peak, so the writes need shards", why: "One million a day is about 12 per second. Two million with a peak of 3 is about 70, not 2,000." }
+    - name: "The API, the tables and the database"
+      read: ["Step 3: API", "Step 4: Data model"]
+      quiz: "How do you choose between SQL and NoSQL?"
+    - name: "Every box needs a reason"
+      read: ["Step 5: High-level design", "When each box earns its place"]
+      quiz: "Your design has a queue. Why not do the work in the request?"
+    - name: "Go deep where it's hard"
+      read: ["Step 6: Choose the deep dives"]
+      id: deep-dive-for-concert-tickets
+      ask: "You've drawn a ticket shop for concerts with numbered seats. The interviewer says: \"Pick a part and go deeper.\" Which part do you offer?"
+      right: { text: "How a seat is sold once when many people tap it together", why: "Many requests want the same row. That's contention, the hard part of this system, and you can explain a real mechanism." }
+      wrong:
+        - { text: "How the list of concerts is paged with a cursor by date", why: "That's a solved problem with one good index. It needs a sentence, not ten minutes." }
+        - { text: "How the tables for halls, rows and seats are normalised", why: "This belongs to the data model step. It's needed, but nothing about it gets hard under load." }
+        - { text: "How users log in, and how the API checks their token", why: "Every service does this in the same way. It says nothing about selling tickets." }
+    - name: "When something breaks"
+      read: ["Step 7: Failures and operations", "Step 8: Wrap up"]
+      quiz: "How do you make the system highly available?"
+    - name: "Name both sides of a choice"
+      read: ["The trade-off words", "How a mobile background helps"]
+      id: two-regions-lose-contact
+      ask: "A clinic system runs in two data centres, and both take bookings. The line between them breaks. An appointment must never be given to two patients. What does the system do until the line is back?"
+      right: { text: "It refuses bookings in at least one of the two places", why: "This part chooses consistency over availability. Some patients get a clear error, and nobody gets a double booking." }
+      wrong:
+        - { text: "It takes bookings in both, and merges the lists later", why: "That's the choice for availability. At the merge, two patients may already have the same appointment." }
+        - { text: "It takes bookings in both, but checks each one in the cache", why: "The cache on one side doesn't know the bookings of the other side. The check would pass twice." }
+        - { text: "It takes bookings in both, and retries until the other side answers", why: "Until it answers, you don't know if the time is free. A booking that you confirm before that may be the second one." }
+    - name: "Sentences that end badly"
+      read: ["Pitfalls and interview traps"]
+      id: exactly-once-payments
+      ask: "You say: \"The queue delivers each message exactly once, so every customer pays exactly once.\" The interviewer doesn't believe you. What do you say instead?"
+      right: { text: "\"A message can come twice, so each charge carries an id that stops a second one.\"", why: "This is an idempotent consumer. It can't prevent a second delivery, but it makes it harmless." }
+      wrong:
+        - { text: "\"The worker confirms the message before it charges, so it can't come back.\"", why: "If the worker crashes after confirming, the payment is lost. You've only changed one failure for another." }
+        - { text: "\"The queue deletes a message as soon as it hands it to a worker.\"", why: "Then a crash loses the message. That's why queues keep it until the worker confirms it." }
+        - { text: "\"We take Kafka, because its transactions make the charge happen once.\"", why: "They cover what happens inside Kafka. The charge is a call to another company, and a retry can send it twice." }
+
+- topic: web-apis-and-fastapi/http-and-rest-api-design
+  steps:
+    - name: "Promises that others rely on"
+      read: ["Overview", "One request and one response"]
+      id: cart-in-server-memory
+      ask: "A checkout takes three requests, and the server keeps the cart in a Python dict between them. Since there are two servers behind a load balancer, carts sometimes disappear. What do you change?"
+      right: { text: "Keep the cart in Redis or Postgres, and send its id with each request", why: "HTTP is stateless. Any server must be able to handle any request, so nothing may live in just one process." }
+      wrong:
+        - { text: "Send the three requests over one HTTP/2 connection", why: "One connection doesn't mean one server. The load balancer can send each request elsewhere, and phones reconnect often." }
+        - { text: "Copy the dict to the other server when the checkout ends", why: "The second request may reach the other server long before that. Its dict has no cart yet." }
+        - { text: "Send the cart with `PUT` instead of `POST`, so it can be sent again", why: "Repeating is a good idea for lost answers. Here the next request simply reaches a server that doesn't know the cart." }
+    - name: "Which requests may be sent twice"
+      read: ["Methods: safe and idempotent"]
+      quiz: "How do you make a POST safe to retry?"
+    - name: "Codes that say what to do next"
+      read: ["Status codes: the part clients branch on", "Headers that matter most"]
+      quiz: "What is the difference between 401 and 403, and when would you return 404 instead?"
+    - name: "Fast, and never out of date"
+      read: ["Caching: freshness and validation"]
+      id: large-price-list
+      ask: "An app opens a large price list many times a day. It changes about once a week, and then everyone must see the new one the next time they open it. What does the server send with the list?"
+      right: { text: "`no-cache` and an `ETag`", why: "The app keeps its copy and asks before each use. Most answers are a small `304`, and a new list arrives at once." }
+      wrong:
+        - { text: "`no-store` and an `ETag`", why: "The app may not keep the list, so it downloads all of it each time. There's no copy that a `304` could confirm." }
+        - { text: "`max-age=86400` and an `ETag`", why: "For a whole day, the app doesn't ask at all. The `ETag` is only used when the time is over." }
+        - { text: "`public, s-maxage=3600`, for a CDN", why: "For up to an hour, the CDN gives out the old list without asking your server." }
+    - name: "Good names and one shape for errors"
+      read: ["Naming resources", "One error format"]
+      id: pause-a-subscription
+      ask: "Customers can pause a subscription, several times a year. Each pause has a start and an end, and support wants to see all of them later. Which request creates a pause?"
+      right: { text: "`POST /subscriptions/7/pauses` with the dates", why: "Each pause is a resource with its own id and dates, so support can list them with a `GET`." }
+      wrong:
+        - { text: "`PATCH /subscriptions/7` with `{\"paused\": true}`", why: "This knows only the state of today. The dates and the earlier pauses are nowhere." }
+        - { text: "`PUT /subscriptions/7/pause` with the dates", why: "There's one pause at this URL, and each `PUT` replaces it. The history is lost." }
+        - { text: "`POST /pauseSubscription` with the id and the dates", why: "The verb belongs in the method. With this URL, there's no clear place to list the pauses or change one." }
+    - name: "What mobile clients need from you"
+      read: ["REST, GraphQL and gRPC", "Designing for mobile clients"]
+      quiz: "When do you use PUT, PATCH and POST?"
+    - name: "Caches that mix people up"
+      read: ["Pitfalls and interview traps"]
+      id: german-users-see-english
+      ask: "`GET /help` answers in German or English, depending on `Accept-Language`. A CDN keeps the answers for ten minutes. Now some German users get English pages. What do you add to the response?"
+      right: { text: "`Vary: Accept-Language`, so the CDN keeps a copy for each language", why: "Without it, the CDN takes the URL alone as the key and gives the first answer to everyone." }
+      wrong:
+        - { text: "`Content-Language: de`, so the CDN knows which language it holds", why: "This describes the content for the reader. A cache doesn't use it to choose between copies." }
+        - { text: "A different `ETag` for each language, so the CDN sees that they differ", why: "Good to have, but the CDN looks at an `ETag` only when its copy is too old. For ten minutes, it doesn't ask." }
+        - { text: "`s-maxage=30`, so that a wrong copy can't stay in the CDN for long", why: "The wrong page now stays for 30 seconds, and then the next one comes. The mistake is still there." }
+
+- topic: python-language/names-objects-and-mutability
+  steps:
+    - name: "A name is a tag, not a box"
+      read: ["Overview"]
+      id: backup-that-saves-nothing
+      ask: "Before a risky change, a script runs `backup = config`, where `config` is a dict. Then it sets some keys of `config`. To undo this, it runs `config = backup`. What is in `config` now?"
+      right: { text: "The changed values, because there was only one dict all the time", why: "`backup = config` tied a second name to the same dict. A real backup needs a copy." }
+      wrong:
+        - { text: "The old values, because `backup` was made before the change", why: "An assignment never copies. `backup` shows every change that is made to the dict." }
+        - { text: "The old values, except in lists and dicts inside `config`", why: "That's how it would be with `config.copy()`. Here nothing was copied, not even the outer dict." }
+        - { text: "The old values at first, but the next change reaches both names", why: "Both names have shared one dict since the first line, so the old values are already gone." }
+    - name: "Change the object, or move the name"
+      read: ["Every object has an identity, a type and a value", "Mutable and immutable types"]
+      id: imported-name-stays-old
+      ask: "`rates.py` has a dict `current`. `billing.py` does `from rates import current`. Each hour, a function in `rates.py` runs `global current` and `current = load_rates()`. Billing still uses the old rates. Why?"
+      right: { text: "The assignment moved the name in `rates`, not the one in `billing`", why: "The import tied a second name to the first dict. Read `rates.current` each time, or change the dict in place." }
+      wrong:
+        - { text: "The import gave `billing` a copy of the dict, which nobody updates", why: "Imports don't copy. If `rates` changed the dict with `current.update(...)`, billing would see it." }
+        - { text: "Python caches modules, so a new assignment in `rates` has no effect", why: "It has an effect: `rates.current` is the new dict. The cache only stops the file from running again." }
+        - { text: "The dict is mutable, so Python ties `billing` to its first value", why: "Mutable or not makes no difference here. An assignment moves one name, and the others stay where they are." }
+    - name: "What a function can do to your list"
+      read: ["How arguments are passed"]
+      quiz: "Is Python pass by value or pass by reference?"
+    - name: "Two surprises: += and is"
+      read: ["+= does two different things", "Identity and interning"]
+      id: same-plan-says-false
+      ask: "The check `a.plan_id is b.plan_id` passes all tests, which use plans 1 to 20. In production, it's `False` for two users who both have plan 7041. Why?"
+      right: { text: "Python shares only small integers, and these are two equal objects", why: "`is` asks for the same object, and that works by luck for small numbers. Compare values with `==`." }
+      wrong:
+        - { text: "Integers of this size are stored as `float`, which `is` can't compare", why: "A Python `int` stays an `int` at any size. The two objects are equal, but they aren't the same one." }
+        - { text: "`is` also compares the types, and the database sends another type", why: "`is` compares no types and no values. It only asks if both names point to one object." }
+        - { text: "Each worker process has its own integers, and `is` works in one only", why: "Both users are compared inside one process. Even there, a large number can exist twice." }
+    - name: "Copy one level, or everything"
+      read: ["Shallow and deep copies"]
+      code: copied-settings-share-tags
+    - name: "What can be a dict key"
+      read: ["Hashable objects"]
+      id: eq-breaks-the-set
+      ask: "You collect `Point` objects in a set. Then you add an `__eq__` to the class that compares `x` and `y`. Now `seen.add(point)` raises a `TypeError`. Why?"
+      right: { text: "With its own `__eq__`, the class lost the default `__hash__`", why: "The default hash goes by identity, so equal points would get different hashes. Write a `__hash__` from `x` and `y`." }
+      wrong:
+        - { text: "The class needs `__lt__` too, because a set sorts its items", why: "A set doesn't sort. It uses the hash to find the place of an item, and then compares with `==`." }
+        - { text: "A set takes only immutable objects, and `x` can be changed", why: "The class was just as changeable before, and it worked. A set asks for a hash and nothing more." }
+        - { text: "The new `__eq__` fails when the set compares a point with other types", why: "The error comes before any comparison. The set asks for the hash first, and there's none." }
+    - name: "Bugs that follow from shared objects"
+      read: ["Pitfalls and interview traps"]
+      id: remove-inside-the-loop
+      ask: "`for task in tasks: if task.done: tasks.remove(task)`. After this loop, some done tasks are still in the list. What went wrong?"
+      right: { text: "After a removal, the rest moves up, and the loop skips one task", why: "It happens when two done tasks stand side by side. `[t for t in tasks if not t.done]` has no such problem." }
+      wrong:
+        - { text: "The loop runs over a copy, so its removals don't reach the list", why: "It runs over the list itself, and that's the problem. A loop over a copy would be correct." }
+        - { text: "The loop ends at the first removal, because the size has changed", why: "A dict would raise a `RuntimeError` then. A list says nothing, and the loop goes on." }
+        - { text: "The loop took the length at the start, so it misses the last tasks", why: "It takes no length. At each step, it looks for an item at the next position." }
+
+- topic: databases-and-sqlalchemy/the-session-and-unit-of-work
+  steps:
+    - name: "One workspace for one piece of work"
+      read: ["Overview"]
+      quiz: "Where do you put the commit: in the dependency, the endpoint or the service?"
+    - name: "What a session keeps track of"
+      read: ["Four jobs in one object", "Object states"]
+      id: change-after-the-close
+      ask: "A helper loads an order and closes its session. You set `order.status = \"paid\"`, open a new session and call `commit()` on it. There's no error, but the row hasn't changed. Why?"
+      right: { text: "The order is detached, so no session noticed the change", why: "The first session let it go, and the second one never heard of it. Load and change an object in the same session." }
+      wrong:
+        - { text: "The new session needs a `flush()` before its `commit()`", why: "A commit always flushes first. But this session has nothing to flush, because the order isn't in it." }
+        - { text: "The change waits in the first session, which was never committed", why: "That session was closed before the change, so it doesn't watch the order any more." }
+        - { text: "The order was loaded and not added, so its changes don't count", why: "A loaded object needs no `add()` while its session is open. Its changes are saved by the next commit." }
+    - name: "Flush sends, commit saves"
+      read: ["Flush, commit, refresh, expire"]
+      quiz: "What is the difference between flush, commit and refresh?"
+    - name: "SQL you didn't ask for"
+      read: ["What happens inside a flush", "Autoflush: SQL you didn't ask for"]
+      id: harmless-select-fails
+      ask: "SQLAlchemy 2.1. You `add()` an invoice that has no customer yet. The next line looks up the customer with a `select`, and it fails: `customer_id` of the invoice may not be null. What do you change?"
+      right: { text: "Look up the customer first, then add the finished invoice", why: "The `select` flushed the unfinished invoice. A complete object can be flushed at any time. `no_autoflush` helps too." }
+      wrong:
+        - { text: "Call `flush()` after `add()`, so the `select` has nothing to send", why: "Then this flush sends the unfinished invoice, and the same error comes one line earlier." }
+        - { text: "Write the `select` as `text()`, because plain SQL doesn't flush", why: "That was true in 2.0. Since 2.1, the session flushes before every execution, also for `text()`." }
+        - { text: "Call `refresh(invoice)` first, so it gets the missing value", why: "A refresh reads a row that exists. This invoice isn't in the database yet, and no value for it either." }
+    - name: "Why objects reload after a commit"
+      read: ["Expire on commit"]
+      id: fifty-selects-after-commit
+      ask: "A sync endpoint changes 50 products, commits, and returns their names and prices. The log shows 50 single `SELECT`s after the `COMMIT`. How do you get rid of them?"
+      right: { text: "Create the session with `expire_on_commit=False`, so values are kept", why: "By default, a commit makes the session forget all values, and each product is read again. Your values are still good here." }
+      wrong:
+        - { text: "Call `refresh()` on each product after the commit", why: "Each `refresh` is a `SELECT` for one row. You'd have the same 50 queries, only in your own code." }
+        - { text: "Load the products with `selectinload` in the first query", why: "That's for related rows. Names and prices are columns of the products, and the commit made them expire." }
+        - { text: "Call `flush()` before the commit, so the values stay loaded", why: "The commit flushes anyway. It's the commit that makes the session forget the values." }
+    - name: "One bad row, and the good ones"
+      read: ["When a flush fails"]
+      id: import-with-a-few-duplicates
+      ask: "An import adds 1,000 contacts in one transaction. A few break a unique constraint. These should be skipped, and all others saved. How do you add each contact?"
+      right: { text: "Inside its own `begin_nested()`, with the error caught around it", why: "Each contact has a savepoint. If it fails, only this one is undone, and the transaction goes on." }
+      wrong:
+        - { text: "With a `flush()`, and a `rollback()` whenever it raises an error", why: "The session works again, but the rollback also throws away all the good contacts before." }
+        - { text: "With a `flush()`, and an `except` that goes on to the next contact", why: "After the first error, the whole transaction is broken. The next contact gets a `PendingRollbackError`." }
+        - { text: "With autoflush off, so that errors come only at the commit", why: "Then the first duplicate breaks the commit, and none of the 1,000 contacts is saved." }
+    - name: "Mistakes that lose data in silence"
+      read: ["Pitfalls and interview traps"]
+      quiz: "What is a SQLAlchemy session?"
+
+- topic: concurrency/choosing-a-concurrency-model
+  steps:
+    - name: "First ask what the work is made of"
+      read: ["Overview"]
+      id: four-threads-forty-times-slower
+      ask: "A plain loop cleans 100,000 short texts in 0.03 seconds. You give them one by one to a pool of 4 threads, and it takes over a second. Why so much slower?"
+      right: { text: "Handing over one text costs far more than cleaning it", why: "Each text goes through a queue and back. That pays off only when a single job is much bigger." }
+      wrong:
+        - { text: "Four threads share one core, so they need four times as long", why: "The work is the same in total, so turns on one core would take about 0.03 seconds again. This is over 30 times slower." }
+        - { text: "Starting the four threads takes most of the second", why: "Starting a thread takes about a tenth of a millisecond, and it happens only four times." }
+        - { text: "Each thread needs its own copy of the texts in memory", why: "Threads share the memory of their process, so nothing is copied. Processes would have to copy." }
+    - name: "Waiting or computing"
+      read: ["Concurrency is not parallelism", "I/O-bound or CPU-bound"]
+      id: four-seconds-wall-little-cpu
+      ask: "Building a report calls eight services, one after another. You measure 4.0 seconds of wall time and 0.2 seconds of CPU time. What makes it much faster?"
+      right: { text: "Calling the services at the same time, on one core", why: "The job waits for 3.8 seconds. When the waits overlap, it takes about as long as the slowest call." }
+      wrong:
+        - { text: "Moving the job to a server with faster cores", why: "Only 0.2 of the 4 seconds are computing. A core that is twice as fast saves 0.1 seconds." }
+        - { text: "Splitting the calculations over four cores", why: "Parallel computing can only shorten the 0.2 seconds. The other 3.8 are waiting." }
+        - { text: "Rewriting the slowest Python loop with NumPy", why: "There's no slow loop here. CPU time close to wall time would point to one." }
+    - name: "When threads use several cores"
+      read: ["The one rule about the GIL you need here"]
+      id: which-job-gains-from-threads
+      ask: "Standard build of Python, four cores, and the data is already in memory. Which job gets clearly faster when four threads share it?"
+      right: { text: "Compressing four large files with the `zlib` module", why: "`zlib` is C code that releases the GIL while it works, so the threads really run at the same time." }
+      wrong:
+        - { text: "Reading four large tables with `csv.reader`", why: "The module is written in C too, but it keeps the GIL. The threads would take turns." }
+        - { text: "Counting the words of four books in a dict", why: "That's plain Python code, and only one thread at a time may run it." }
+        - { text: "Adding up four long lists in a `for` loop", why: "A Python loop holds the GIL, apart from short hand-overs. Four threads need as long as one." }
+    - name: "Who shares memory, and who switches"
+      read: ["The four options side by side"]
+      quiz: "What are the main differences between a thread and a process?"
+    - name: "What threads, tasks and processes cost"
+      read: ["What each one costs"]
+      quiz: "Why does asyncio handle many connections better than threads?"
+    - name: "A decision you can explain"
+      read: ["A decision you can draw"]
+      id: video-export-in-a-web-app
+      ask: "A user starts a video export. It takes two minutes, mostly inside a C library that releases the GIL. You deploy several times a day, and no export may get lost. Where do you run it?"
+      right: { text: "In a worker that takes its jobs from a queue", why: "The job must survive a restart of the web server. This decides before you ask about threads or processes." }
+      wrong:
+        - { text: "In a thread of the web server, as the library frees the GIL", why: "The other requests would be fine. But the next deploy stops the process, and the export with it." }
+        - { text: "In a process pool of the web server, as it needs a core", why: "The pool belongs to the web server and ends with it. A deploy in the middle loses the export." }
+        - { text: "In an asyncio task, as the server only waits for the result", why: "The task lives in the memory of the web server, so a restart ends it. The C call would block the loop too." }
+    - name: "Myths about speed"
+      read: ["Pitfalls and interview traps"]
+      quiz: "The team wants to rewrite a synchronous service to async \"for performance\". What do you say?"
+
+- topic: web-apis-and-fastapi/authentication-and-authorisation
+  steps:
+    - name: "Who are you, and may you do this"
+      read: ["Overview", "Sessions and tokens"]
+      quiz: "Would you use server sessions or JWTs?"
+    - name: "What a signed token proves"
+      read: ["What is inside a JWT"]
+      quiz: "What exactly must the server check when it receives a JWT?"
+    - name: "Who can check, and who can sign"
+      read: ["One key or two", "OAuth2 and OIDC in plain words"]
+      id: partner-checks-your-tokens
+      ask: "Your auth server signs its tokens with HS256. From next month, a service of a partner company has to check them too. What do you give the partner?"
+      right: { text: "A public key, after you've changed the signing to ES256", why: "With a key pair, the partner can check tokens but can't create any. Only your auth server has the private key." }
+      wrong:
+        - { text: "The HS256 secret over a safe channel, because they only check", why: "With HS256, checking and signing use the same secret. The partner could create a token for any of your users." }
+        - { text: "A hash of the HS256 secret, which can check but not sign", why: "Such a hash checks nothing. HS256 needs the secret itself, and there's no half of it for checking." }
+        - { text: "Nothing, because the signature is part of the token anyway", why: "Everybody can read the signature. To know if it's right, you need a key." }
+    - name: "Logging in from an app without a secret"
+      read: ["The mobile login flow: authorisation code with PKCE"]
+      id: client-secret-in-the-app
+      ask: "A colleague wants to leave out PKCE. Instead, the release build gets an obfuscated client secret, and the app sends it when it exchanges the code for tokens. What is wrong with that?"
+      right: { text: "Anyone can unpack the app, and all copies have the same secret", why: "Obfuscation costs an attacker some time, once. PKCE makes a new secret for every login, so there's nothing to find." }
+      wrong:
+        - { text: "The secret is visible in the redirect that brings the code back", why: "The redirect holds only the one-time code. The secret would go to the auth server in a direct call." }
+        - { text: "The system browser sees the secret while the user logs in", why: "The browser opens the login page and never gets the secret. The app itself exchanges the code." }
+        - { text: "The secret would have to be renewed after each login", why: "A client secret is fixed, and servers use one for a long time. In an app, though, it doesn't stay secret." }
+    - name: "Short access, long refresh"
+      read: ["Access and refresh tokens"]
+      quiz: "How do refresh token rotation and reuse detection work?"
+    - name: "Slow passwords and three permission levels"
+      read: ["Passwords: slow on purpose", "Three levels of permission"]
+      id: salted-sha-256-leaks
+      ask: "A table of passwords leaks. Each one was stored as SHA-256 with its own random salt, and the salts are in the table too. How bad is it?"
+      right: { text: "Bad: common passwords fall fast, because each guess is cheap", why: "A graphics card tries billions of guesses per second. Argon2id makes each guess slow and expensive." }
+      wrong:
+        - { text: "Harmless: SHA-256 can't be turned back into the password", why: "Nobody turns it back. Attackers hash millions of likely passwords and compare the results." }
+        - { text: "Bad: users with the same password have the same hash", why: "The random salt prevents exactly that. It doesn't make a single guess slower, though." }
+        - { text: "Harmless: with a salt, each password needs its own attack", why: "It does, but each attack takes only moments with a fast hash. The salt is known, because it's in the table." }
+    - name: "The object nobody checked"
+      read: ["Pitfalls and interview traps"]
+      id: move-a-task-by-body-id
+      ask: "`PATCH /tasks/7` checks that task 7 belongs to the caller. The body may contain a `project_id` that moves the task, and the code checks that this project exists. What can go wrong?"
+      right: { text: "A user can put a task into someone else's project", why: "\"Exists\" isn't \"yours\". An id in the body needs the same owner check as the one in the URL." }
+      wrong:
+        - { text: "A user can edit someone else's task by sending its id", why: "The task comes from the URL, and there the owner is checked. The hole is the second id." }
+        - { text: "Nothing, as the owner is checked before the body is used", why: "This check covers only task 7. The project is another object, and nobody asked whose it is." }
+        - { text: "Nothing, as long as the app lists only the user's projects", why: "An attacker calls the API without your app and sends any id. Only a check on the server counts." }
+
+- topic: advanced-python/decorators
+  steps:
+    - name: "The @ line is an assignment"
+      read: ["Overview", "The @ line is an assignment"]
+      id: time-a-library-function
+      ask: "You have a decorator `timed`. You want to time your calls to `billing.charge`, a function from a library that you can't edit. What do you write?"
+      right: { text: "`charge = timed(billing.charge)`, and call `charge` in your code", why: "That's what the `@` line does: call the decorator with a function, and keep the result under a name." }
+      wrong:
+        - { text: "`timed(billing.charge)` once at the start, and keep your calls", why: "This makes a wrapper and throws it away. The name `billing.charge` still points to the original." }
+        - { text: "`charge = timed(billing.charge())`, and call `charge` in your code", why: "The brackets call `billing.charge` at once. `timed` would get its result and not the function." }
+        - { text: "`@timed` above `import billing`, and keep your calls", why: "The `@` line works only above a `def` or a `class`. Here it's a syntax error." }
+    - name: "What runs at import, and what runs later"
+      read: ["Two moments: decoration and call"]
+      quiz: "What is a decorator?"
+    - name: "Keep the name and the signature"
+      read: ["functools.wraps keeps the identity"]
+      quiz: "Why should you use functools.wraps?"
+    - name: "Decorators with settings"
+      read: ["A decorator with arguments needs one more level"]
+      quiz: "How do you write a decorator that takes arguments?"
+    - name: "Why the order of two decorators matters"
+      read: ["Stacked decorators: apply from the bottom, run from the top"]
+      id: cached-above-login-check
+      ask: "`get_report(id)` has `@cached` on top and `@login_required` below it. The cache key is only the id. A logged-in user asks for report 5, then a visitor without a login does. What does the visitor get?"
+      right: { text: "The report, because the cache answers before the check runs", why: "A call enters through the top decorator. With the check on top, every caller would be checked first." }
+      wrong:
+        - { text: "An error, because the decorator next to the function runs first", why: "It's applied first, but it runs last. The call reaches `@cached` before the login check." }
+        - { text: "An error, because each call goes through both decorators", why: "A decorator can answer without calling what is below it. A cache hit does exactly that." }
+        - { text: "The report, because `@cached` replaced the check when it was applied", why: "The check is still there, inside the cached function. It runs whenever the cache has no answer." }
+    - name: "Classes on both sides"
+      read: ["Classes on both sides"]
+      id: class-becomes-none
+      ask: "You collect plugins with `def plugin(cls): PLUGINS.append(cls)`, and write `@plugin` above `class PdfExport`. The list is right, but `PdfExport()` fails: `'NoneType' object is not callable`. Why?"
+      right: { text: "`plugin` returns nothing, so the name `PdfExport` is now `None`", why: "The name gets whatever the decorator returns. Add `return cls`, and both the list and the name have the class." }
+      wrong:
+        - { text: "`plugin` ran before the class was finished, so it got `None`", why: "A decorator gets the finished class. That's why the entry in the list works." }
+        - { text: "`plugin` must be a class with `__call__` to decorate a class", why: "A plain function can decorate a class. `dataclass` does it too." }
+        - { text: "`plugin` moved the class into the list, so the name lost it", why: "Adding an object to a list takes it away from nobody. The name changed because of the return value." }
+    - name: "State and other traps"
+      read: ["Pitfalls and interview traps"]
+      code: limit-shared-by-two-functions
+
+- topic: advanced-python/iterators-and-generators
+  steps:
+    - name: "Why a generator is empty the second time"
+      read: ["Overview"]
+      quiz: "What is the difference between an iterable and an iterator?"
+    - name: "How a for loop asks for values"
+      read: ["Iterable and iterator are two different things", "What a for loop really does"]
+      id: next-on-a-list
+      ask: "To skip a header, `next(f)` works on the open file `f`. A colleague first writes `rows = f.readlines()`, and now `next(rows)` raises a `TypeError`. Why?"
+      right: { text: "A list can be looped over, but it isn't an iterator itself", why: "It has `__iter__` and no `__next__`. `it = iter(rows)` gives an iterator, and `next(it)` skips the header." }
+      wrong:
+        - { text: "`next()` works on lazy objects only, and a list is already complete", why: "`next(iter(rows))` works on the same complete list. What counts is `__next__`, not where the values come from." }
+        - { text: "`readlines()` has moved to the end, so there's no next row to give", why: "The file is at its end, but the list holds all the rows. And an end would raise `StopIteration`." }
+        - { text: "A list gets its `__next__` only while a `for` loop runs over it", why: "A list never has one. The loop calls `iter()` and works with the new object it gets back." }
+    - name: "What yield does to a function"
+      read: ["The same iterator, by hand and with yield", "Where the paused function lives"]
+      quiz: "What does yield do?"
+    - name: "Huge data in little memory"
+      read: ["Lazy means \"computed when asked\""]
+      quiz: "How would you process a 10 GB log file on a server with 1 GB of memory?"
+    - name: "What a generator returns at its end"
+      read: ["return, and yield from"]
+      id: count-of-bad-rows
+      ask: "`parse(file)` yields good rows and ends with `return bad_rows`, a number. Your generator loops over it and yields each row on. How do you also get the number?"
+      right: { text: "Replace the loop with `bad = yield from parse(file)`", why: "It yields the same rows, and then it evaluates to the value that `parse` returned." }
+      wrong:
+        - { text: "Keep the loop, and take the last value, which is the returned one", why: "A returned value is never yielded. It travels inside `StopIteration`, and the loop throws that away." }
+        - { text: "Keep the loop, and call `next()` once more after it", why: "The loop has already received the `StopIteration` with the number. The next one carries only `None`." }
+        - { text: "Replace the loop with `bad = parse(file)`, and yield `bad` at the end", why: "The call runs none of the body. `bad` is then a generator object, not a number." }
+    - name: "Talk to a paused generator"
+      read: ["send, throw and close"]
+      id: stopped-after-ten-rows
+      ask: "`rows` is a generator that closes its database cursor in a `finally`. A loop over it ends with `break` after ten rows, and `rows` is still in use as a variable. How do you free the cursor now?"
+      right: { text: "Call `rows.close()`, which raises an exception at the paused `yield`", why: "`GeneratorExit` leaves the body like any other exception, so `finally` runs at that moment." }
+      wrong:
+        - { text: "Do nothing, because `break` ends the generator and runs its `finally`", why: "`break` ends only the loop. The generator stays paused for as long as something refers to it." }
+        - { text: "Call `rows.send(None)`, which says that no more rows are needed", why: "That's the same as `next(rows)`. It fetches one more row and pauses again." }
+        - { text: "Call `next(rows, None)`, because the default value ends it early", why: "The default is only returned when the generator has already ended. Here, you'd get row eleven." }
+    - name: "Generator mistakes without an error"
+      read: ["Pitfalls and interview traps"]
+      id: search-then-count
+      ask: "`names` is a generator over five names, and \"Bo\" is the second. The code runs `if \"Bo\" in names:` and inside it `sum(1 for _ in names)`. What is the sum?"
+      right: { text: "3, because the search stopped right after the match", why: "`in` reads value by value until it finds a match. Both names that it read are gone." }
+      wrong:
+        - { text: "0, because the search read the generator to its end", why: "That happens only without a match. With one, `in` stops reading at once." }
+        - { text: "4, because the search stops before the match", why: "To compare \"Bo\", it must take \"Bo\" out of the generator. A value that was read doesn't go back." }
+        - { text: "5, because `in` only compares and takes nothing out", why: "That's true for a list. A generator has no other way to search than to read its values." }
+
+- topic: concurrency/tasks-taskgroups-and-cancellation
+  steps:
+    - name: "Who looks after a running task"
+      read: ["Overview"]
+      quiz: "Compare `gather` and `TaskGroup`."
+    - name: "What a task keeps, and who keeps the task"
+      read: ["The life of a task", "Tasks need an owner"]
+      code: task-and-coroutine-awaited-twice
+    - name: "A block that owns its tasks"
+      read: ["TaskGroup: a block that owns its tasks"]
+      id: optional-ads-in-a-group
+      ask: "A `TaskGroup` loads a profile, its orders and some ads. When the ads service fails, the whole screen fails. The screen should then appear without ads. What do you change?"
+      right: { text: "Catch the error inside the ads coroutine and return an empty list", why: "The group then sees a task that ended well, so it has no reason to cancel the other two." }
+      wrong:
+        - { text: "Put `except*` around the group and use the results of the other two", why: "By then the group has cancelled every task that was still running, so those results may not exist." }
+        - { text: "Create the ads task last, so that the other two are done before it fails", why: "All three run at the same time. If the ads fail quickly, the other two are cancelled in the middle." }
+        - { text: "Read `ads.result()` in a `try` after the block, and the others without", why: "The block itself raises the error at its end, so the lines after it never run." }
+    - name: "Pick a tool for several calls"
+      read: ["Choosing the right tool"]
+      code: prices-under-wrong-products
+    - name: "Cancelling is a request"
+      read: ["What cancel() really does", "The rules of CancelledError"]
+      quiz: "How does cancellation work in asyncio?"
+    - name: "Where a timeout becomes an error"
+      read: ["How timeouts work"]
+      id: except-inside-the-timeout
+      ask: "Inside `async with asyncio.timeout(2):` a call stands in `try` / `except TimeoutError: return cached`. The service hangs, and after two seconds the endpoint fails with `TimeoutError`. Why isn't it caught?"
+      right: { text: "It's still a `CancelledError` there, and changes only at the end of the block", why: "The timer cancels the task, and the end of the block turns that into `TimeoutError`. So the `try` belongs around the block." }
+      wrong:
+        - { text: "It's an `asyncio.TimeoutError`, which the built-in `TimeoutError` doesn't catch", why: "They were two classes until Python 3.10. Since 3.11, both names mean the same class." }
+        - { text: "It's raised by the event loop, so no `except` in your own code can see it", why: "Your code can catch it, one level further out: around the `async with` block." }
+        - { text: "It's raised at the next `await`, and the `try` has already ended by then", why: "The task is paused at the `await` inside the `try`, and the cancellation arrives exactly there." }
+    - name: "What shield can and can't save"
+      read: ["What shield protects"]
+      id: export-survives-a-crash
+      ask: "A handler sends an export to a partner. The export must arrive, even if the client disconnects or the server crashes. A colleague suggests `await asyncio.shield(export())`. What do you answer?"
+      right: { text: "Save it as a job in the database, because a shielded task dies with its process", why: "`shield` helps against the cancellation when the client leaves. After a crash, only something stored can start again." }
+      wrong:
+        - { text: "It's enough, if we also keep a reference to the task and wait for it at shutdown", why: "That's the right care for a normal shutdown. In a crash nobody waits, and the task is gone." }
+        - { text: "Use a `TaskGroup`, because its block can't end before the export is done", why: "When the handler is cancelled, the group cancels its tasks too. And a crash ends all of them." }
+        - { text: "Put the export into a `finally`, because that also runs after a cancellation", why: "It does run after a cancellation. A killed process runs no `finally` at all." }
+    - name: "Mistakes with tasks"
+      read: ["Pitfalls and interview traps"]
+      id: one-task-per-image
+      ask: "A nightly job creates one task per image in a `TaskGroup`. With 200 images it's fine. With 50,000 the storage service refuses connections. What do you change?"
+      right: { text: "Let 20 workers take the images from a queue", why: "Now 20 downloads run at the same time, however long the list is. A group has no limit of its own." }
+      wrong:
+        - { text: "Use `gather`, which starts a few at a time", why: "`gather` also starts everything at once. It has no limit either." }
+        - { text: "Call `await asyncio.sleep(0)` after each `create_task`", why: "That only lets each download start sooner. Nothing waits until an earlier one has ended." }
+        - { text: "Put an `asyncio.timeout` around each download", why: "Then slow downloads fail, but all 50,000 still start together." }
+
+- topic: web-apis-and-fastapi/dependency-injection-in-fastapi
+  steps:
+    - name: "Let FastAPI call it for you"
+      read: ["Overview"]
+      quiz: "What is dependency injection, and how does FastAPI do it?"
+    - name: "One tree, solved on each request"
+      read: ["At start-up: a tree", "On each request: solve the tree"]
+      id: audit-row-and-rollback
+      ask: "`get_current_user` adds an audit row and flushes it. The endpoint then adds an order, the payment fails, and it calls `session.rollback()`. Both got the session with `Depends(get_session)`. What about the audit row?"
+      right: { text: "It's lost too, because both worked in the same session", why: "`get_session` runs once per request, and its result is reused. So the rollback undoes everything since the last commit." }
+      wrong:
+        - { text: "It stays, because each `Depends(get_session)` opens its own session", why: "That needs `use_cache=False`. By default, the second one gets the stored result of the first." }
+        - { text: "It stays, because `flush` has already written it to the database", why: "`flush` sends the `INSERT`, but inside the open transaction. Only a commit makes it permanent." }
+        - { text: "It's lost, because a dependency's session is closed before the endpoint starts", why: "The session stays open for the whole request. If it closed there, the endpoint couldn't use it." }
+    - name: "Two halves around a yield"
+      read: ["Dependencies with yield"]
+      quiz: "What happens before and after yield in a dependency?"
+    - name: "Clean-up before or after the answer"
+      read: ["When does the clean-up run?"]
+      code: created-but-never-saved
+    - name: "Things that live as long as the process"
+      read: ["Lifespan dependencies"]
+      quiz: "How do you share an engine, an HTTP client or an ML model between requests?"
+    - name: "A limit for a weak service"
+      read: ["Limiting concurrency"]
+      id: two-endpoints-two-limits
+      ask: "A PDF service can take three calls at a time. Two endpoints both write `Depends(pdf_client, max_concurrency=3)`, and `pdf_client` uses `yield`. You run one worker process, and the service still gets six calls at once. Why?"
+      right: { text: "Each `Depends(...)` is its own object with its own three places", why: "Put it in one `Annotated` alias and use that in both endpoints. Then they share the places." }
+      wrong:
+        - { text: "The count starts again with each request, like the cache of a dependency", why: "The cache is per request. The limit counts across all requests of the process, or it would be useless." }
+        - { text: "The place is free again as soon as the endpoint has received the client", why: "With `yield`, the place is taken until the clean-up has run, so the endpoint's call is inside it." }
+        - { text: "The limit counts per user, so two users can fill six places", why: "FastAPI knows nothing about your users here. It counts calls of this dependency, whoever sends them." }
+    - name: "Mistakes that Depends allows"
+      read: ["Pitfalls and interview traps"]
+      id: tenant-lost-after-def
+      ask: "The dependency `async def set_tenant()` puts the tenant into a context variable for the logs. It awaits nothing, so someone changes it to `def`. Now the endpoint's log lines have no tenant. Why?"
+      right: { text: "It now runs in another thread, with a copy of the context", why: "The value is set in the copy, and the endpoint never sees it. Keep `async def`, also without an `await`." }
+      wrong:
+        - { text: "It now runs at the same time as the endpoint, which logs first", why: "FastAPI waits for each dependency before it calls the endpoint, whether it's `def` or `async def`." }
+        - { text: "It returns no value, and FastAPI skips a `def` without a result", why: "A dependency always runs, also when nobody uses its result. Many guards return nothing." }
+        - { text: "It has no `yield`, so its context variable is reset when it returns", why: "The `async def` version had no `yield` either, and it worked. Nothing resets the variable for you." }
+
+- topic: caching-queues-and-integration/redis-and-caching
+  steps:
+    - name: "A second copy, and life without it"
+      read: ["Overview"]
+      quiz: "Redis goes down at peak time. What happens to your service, and what do you do?"
+    - name: "One command at a time"
+      read: ["Why Redis is fast, and what that costs", "The data structures"]
+      id: stock-below-zero
+      ask: "To sell an item, each worker reads the stock with `GET`, subtracts one in Python, and writes it with `SET`. Under load, you sell more than you have. What repairs it?"
+      right: { text: "Subtract in Redis with one `DECR`, and check the number it returns", why: "One command is atomic, so each worker gets a different number. A result below zero means sold out." }
+      wrong:
+        - { text: "Send both commands in one `pipeline(transaction=True)`", why: "Inside `MULTI` you get no result until the end, so Python can't use the `GET` to calculate the `SET`." }
+        - { text: "Send both commands over the same connection, so that they stay in order", why: "They were in order before. Between them, Redis still serves the commands of other clients." }
+        - { text: "Keep the stock in a hash, because the fields of one key change together", why: "A hash doesn't join a read and a later write. Another worker can still come in between." }
+    - name: "Which store gets the write first"
+      read: ["Cache-aside, the usual pattern", "Other ways to write"]
+      id: positions-write-behind
+      ask: "Taxis send their position every second, and the map reads it from Redis. Postgres can't keep up with the writes. Someone proposes write-behind: Redis at once, and every ten seconds the newest positions to Postgres. What do you answer?"
+      right: { text: "It fits, because losing ten seconds of positions hurts nobody", why: "That's the price of write-behind. For a payment or an order, the same loss would be too much." }
+      wrong:
+        - { text: "It fits, because every write still reaches Postgres in the end", why: "Only the newest position of each ten seconds does. And if Redis crashes before the copy, that one is gone too." }
+        - { text: "It doesn't fit, because the map would show old positions", why: "The map reads Redis, which always has the newest one. Postgres is the store that is behind." }
+        - { text: "It doesn't fit, but write-through would take the load off Postgres", why: "Write-through writes to both stores each time, so Postgres gets as many writes as before." }
+    - name: "How long a copy may be wrong"
+      read: ["TTL and jitter", "Invalidation and the race that remains"]
+      quiz: "Walk me through cache-aside."
+    - name: "When a popular key expires"
+      read: ["Stampede"]
+      quiz: "What is a cache stampede, and how do you prevent it?"
+    - name: "Full memory, crashes and more servers"
+      read: ["When memory is full", "Persistence", "More than one Redis server"]
+      id: emails-evicted
+      ask: "One Redis holds cached pages and the list of e-mails to send. Its policy is `allkeys-lru`. At peak its memory is full, and some e-mails are never sent, without any error. What do you do?"
+      right: { text: "Move the e-mail list to a second Redis that never evicts", why: "`allkeys-lru` may remove any key, also a list of waiting work. Cache and queue need opposite policies." }
+      wrong:
+        - { text: "Switch on AOF, so that the lost e-mails can be read from disk", why: "AOF helps after a crash. An eviction is a normal delete, and the log records it too." }
+        - { text: "Give the e-mail list a very long TTL, so that it's removed last", why: "`allkeys-lru` doesn't look at the TTL. It removes keys that weren't used recently." }
+        - { text: "Add a replica, which still has the keys that the primary removed", why: "A replica copies the deletes as well. It protects you from a dead server, not from a full one." }
+    - name: "What a Redis lock can promise"
+      read: ["Locks across processes"]
+      id: refund-written-twice
+      ask: "Before it writes a refund to Postgres, a worker takes a Redis lock with `NX`, a random token and an expiry of 10 seconds. One day a worker hangs for 15 seconds, and the refund is there twice. What rules this out?"
+      right: { text: "A unique constraint on the order id in the refunds table", why: "The second insert fails, whatever the lock believed. The lock still helps to avoid double work." }
+      wrong:
+        - { text: "An expiry of 60 seconds, longer than any pause so far", why: "That makes it rarer. A longer pause or a failover of Redis still lets two workers in." }
+        - { text: "A check of the token before the worker deletes the lock", why: "That protects the lock of the next owner. The first worker still goes on and writes its refund." }
+        - { text: "An `asyncio.Lock` around the code that takes the Redis lock", why: "It works inside one process only. The two refunds come from two workers." }
+    - name: "Caches on the phone and in the worker"
+      read: ["Caches before and inside your app", "Redis or Valkey"]
+      id: settings-in-lru-cache
+      ask: "`load_settings(shop_id)` reads Postgres and has `@lru_cache`. A shop changes its opening hours. A day later some requests still get the old ones from this function, and others the new ones. Why?"
+      right: { text: "Each worker has its own copy, and nothing tells it about the change", why: "Workers that started later, or had dropped the entry, read the new value. `lru_cache` has no TTL." }
+      wrong:
+        - { text: "The entries expire at a different time in each worker", why: "They don't expire at all. An entry leaves only when the cache is full or somebody clears it." }
+        - { text: "The workers share one cache, and some write the old value back", why: "`lru_cache` lives in the memory of one process. For a shared cache, you need something like Redis." }
+        - { text: "The cache renews busy shops first, and quiet shops have to wait", why: "It never renews anything. A shop that is asked for often even stays in the cache the longest." }
+    - name: "Keys, leftovers and other traps"
+      read: ["Pitfalls and interview traps"]
+      code: price-in-wrong-currency
+
+- topic: caching-queues-and-integration/background-jobs-and-workers
+  steps:
+    - name: "What leaves the request"
+      read: ["Overview"]
+      id: what-checkout-keeps
+      ask: "A checkout checks the stock, saves the order, e-mails a receipt and creates a PDF invoice. The customer must see at once whether the order is accepted. What do you move to a worker?"
+      right: { text: "The e-mail and the PDF, but not the stock check or the order", why: "The answer depends on the stock and the saved order. The other two can be late or tried again." }
+      wrong:
+        - { text: "Only the PDF, because an e-mail is sent in a moment", why: "On a normal day, yes. When the mail provider is slow or down, the checkout would wait or fail with it." }
+        - { text: "Everything but the stock check, so that the answer is fast", why: "Then you'd accept an order that isn't saved. If saving fails later, the customer was told something false." }
+        - { text: "Nothing, if all four run at the same time with `asyncio`", why: "The request still waits for the slowest one. And the e-mail could go out for an order that fails." }
+    - name: "A job's path, and the moment of the ack"
+      read: ["The path of one job", "Ack early or ack late"]
+      id: sms-to-five-hundred
+      ask: "One job sends an SMS to 500 people, one after the other. It acks after the work. The server loses power after 300. What happens when a worker gets the job again?"
+      right: { text: "All 500 are sent, so 300 people get it twice", why: "The broker knows only \"not acked\", so the job starts from its first line. One small job per person limits the harm." }
+      wrong:
+        - { text: "The last 200 are sent, because the job goes on where it stopped", why: "A queue doesn't store how far a job was. It delivers the same message, and the function starts again." }
+        - { text: "Nothing is sent, because a started message counts as delivered", why: "That would be an ack before the work. Here the broker keeps the message until the job is finished." }
+        - { text: "The last 200 are sent, if the job's arguments are plain ids", why: "Ids are good arguments, but they say nothing about progress. The job would have to record that itself." }
+    - name: "Safe to run twice"
+      read: ["Idempotent jobs"]
+      quiz: "How do you make a job idempotent when it calls an external API?"
+    - name: "Try again, but later"
+      read: ["Retries"]
+      code: charged-twice-after-timeout
+    - name: "Jobs that always fail"
+      read: ["Poison messages", "The common libraries"]
+      quiz: "Describe your retry policy, and what happens after the last retry."
+    - name: "A table as the queue"
+      read: ["Postgres as a queue"]
+      quiz: "FastAPI has BackgroundTasks. Why add Celery or Taskiq?"
+    - name: "Run on time, and notice when it doesn't"
+      read: ["Scheduling", "What to monitor"]
+      id: report-that-never-ran
+      ask: "The nightly report hasn't run for two weeks, because its line was deleted from the schedule by mistake. Nobody noticed. Which alert would have told you on the first morning?"
+      right: { text: "The last success of the report is older than a day", why: "It's the only one that notices something missing. A job that never starts leaves no other trace." }
+      wrong:
+        - { text: "The oldest waiting job is older than a few minutes", why: "No message was sent, so nothing was waiting. This alert finds slow or missing workers." }
+        - { text: "The failure rate of the report task goes above zero", why: "A task that never runs never fails, so its failure rate looks perfect." }
+        - { text: "The number of jobs in the dead-letter queue grows", why: "Only jobs that ran and failed arrive there. This one was never sent." }
+    - name: "What blocks a worker"
+      read: ["Pitfalls and interview traps"]
+      id: busy-workers-idle-cpu
+      ask: "All eight sync workers show \"busy\", the queue grows, and the CPU is almost idle. A restart helps for a day, and then it's the same. What do you suspect first?"
+      right: { text: "HTTP calls without a timeout, each holding a worker", why: "A call that never ends costs no CPU, but the worker waits with it. Set a timeout in the client and a limit on the task." }
+      wrong:
+        - { text: "A poison message that goes round from worker to worker", why: "One message holds one worker at a time, and its failures and restarts would show in the log." }
+        - { text: "Lost acks, so that the workers repeat finished jobs", why: "Repeated work is still work. The CPU and the other services would be busy with it." }
+        - { text: "The GIL, which lets only one of the eight workers run", why: "Celery's usual workers are processes, each with its own GIL. And waiting for a GIL means that some core is busy." }
+
+- topic: web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits
+  steps:
+    - name: "When positions in a list move"
+      read: ["Overview"]
+      id: cleanup-leaves-half
+      ask: "A script deletes expired sessions. It reads 100 of them, deletes those, then reads the next 100 with `offset=100`, and so on. In the end, about half are still there. What is the smallest repair?"
+      right: { text: "Always read with `offset=0`", why: "After each delete, the rows behind move to the front. The next 100 are at the start again." }
+      wrong:
+        - { text: "Sort the sessions by their id", why: "A fixed order is good, but the rows still move up after each delete, and the offset jumps over them." }
+        - { text: "Commit after each page, not at the end", why: "The script sees its own deletes with or without a commit. The rows move in both cases." }
+        - { text: "Read pages of 10 rows, not 100", why: "The same share is skipped, only in smaller pieces." }
+    - name: "Why late pages are slow"
+      read: ["Offset pagination and its two problems"]
+      quiz: "Which ways do you know to paginate a list, and which is your default?"
+    - name: "Continue after the last row"
+      read: ["Keyset pagination: continue after this row", "The cursor is an opaque string"]
+      code: offset-page-after-insert
+    - name: "One tap, one order"
+      read: ["Idempotency keys: one tap, one order"]
+      id: key-saved-before-order
+      ask: "A server saves the idempotency key in Redis, then creates the order in Postgres. It answers each known key with \"already done\". It crashes between the two steps, and the app sends the same request again. What happens?"
+      right: { text: "The app hears that all is well, but there's no order", why: "The key exists without its order. In one database transaction, both are saved or neither is." }
+      wrong:
+        - { text: "The order is created now, because the first try never finished", why: "The server can't see that. It finds the key and takes the order for done." }
+        - { text: "Two orders are created, one for each request that arrived", why: "That's the result when the key is saved after the order. Here, the key comes first and blocks the retry." }
+        - { text: "The server finds the mistake, because the fingerprint differs", why: "The retry has the same path and body, so the fingerprint is the same. It finds a key used for another request." }
+    - name: "Change an API without breaking old apps"
+      read: ["Versioning: most changes need no version"]
+      quiz: "How do you version an API for mobile apps that you cannot force to update?"
+    - name: "Count calls fairly"
+      read: ["Rate limiting algorithms in brief"]
+      id: strict-hundred-per-minute
+      ask: "A partner's contract says: never more than 100 calls in any 60 seconds. You have to be exact, and memory is no problem. How do you count?"
+      right: { text: "A sliding log that keeps the time of each call", why: "It looks at the real last 60 seconds for each new call. The price is one stored time per call." }
+      wrong:
+        - { text: "A token bucket with 100 tokens that refills 100 per minute", why: "A full bucket allows 100 calls at once, and the refill allows almost 100 more in the same minute." }
+        - { text: "A fixed window with 50 calls for each 30 seconds", why: "Around two borders, 150 calls fit into little more than 30 seconds. Smaller windows make the problem smaller, not zero." }
+        - { text: "A sliding counter that mixes this window and the last one", why: "It's cheap and close, but it's an estimate. It assumes that the calls of the last window were spread evenly." }
+    - name: "Limits, borders and other traps"
+      read: ["Pitfalls and interview traps"]
+      quiz: "Where do you enforce rate limits, and what if Redis is down?"
+
+- topic: databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools
+  steps:
+    - name: "Connections that are busy with waiting"
+      read: ["Overview"]
+      id: route-service-in-session
+      ask: "Inside `async with SessionLocal() as session:` an endpoint loads an order, awaits a route service for four seconds, and saves the result. Under load, other endpoints get pool timeouts. Postgres is idle. What do you change first?"
+      right: { text: "Close the session before the call, and save in a new one", why: "Now a request holds a connection for milliseconds, not for four seconds. The pool serves far more requests." }
+      wrong:
+        - { text: "Raise `pool_size`, because Postgres has room for more", why: "Requests would hold those connections for four seconds too. You'd win some time and use up the limit of Postgres." }
+        - { text: "Call the route service with an async client that doesn't block", why: "The call is already awaited, so the loop is free. The connection is what stays busy." }
+        - { text: "Start several engines, one for each group of endpoints", why: "It protects the others from this endpoint, but it needs more connections, and this one still runs out." }
+    - name: "Sync code behind an await"
+      read: ["One engine, one pool, many sessions", "The greenlet bridge"]
+      id: customer-name-missing-greenlet
+      ask: "An `async def` endpoint loads an order and then reads `order.customer.name`. SQLAlchemy raises `MissingGreenlet`. What do you change?"
+      right: { text: "Load the customer together with the order", why: "Then the attribute is just data in memory. The query runs inside `await session.execute(...)`, where the bridge exists." }
+      wrong:
+        - { text: "Write `(await order.customer).name`", why: "`order.customer` is evaluated first, and it already fails. The result is a normal object, not something you can await." }
+        - { text: "Install the `greenlet` package", why: "Without the package, the first query would have failed. The error means that this query started outside the bridge." }
+        - { text: "Keep the session open until the name is read", why: "The session is open here. A closed one gives another error, `DetachedInstanceError`." }
+    - name: "Borrow, wait or give up"
+      read: ["What the pool does"]
+      quiz: "What is a connection pool, and why do we need one?"
+    - name: "How many connections you can afford"
+      read: ["Why connections are limited", "The sizing maths"]
+      quiz: "How do you choose the pool size?"
+    - name: "A pooler between you and Postgres"
+      read: ["Poolers: PgBouncer and serverless Postgres"]
+      id: tenant-set-behind-pgbouncer
+      ask: "Each request runs `SET app.tenant = '7'` once, and its later transactions rely on it. Since PgBouncer in transaction mode stands in between, some requests see another tenant's rows. What do you change?"
+      right: { text: "Run `SET LOCAL app.tenant` at the start of each transaction", why: "It lasts for exactly one transaction, and that's how long you keep the same real connection." }
+      wrong:
+        - { text: "Commit right after the `SET`, so that it stays on the connection", why: "It does stay on that connection, and that's the problem. The next user of it gets tenant 7." }
+        - { text: "Run the `SET` whenever SQLAlchemy opens a new connection", why: "SQLAlchemy's connection ends at PgBouncer. Behind it, each transaction may use another real one." }
+        - { text: "Raise `max_prepared_statements`, so that the setting is tracked", why: "It tracks the names of prepared statements. It knows nothing about a `SET`." }
+    - name: "Sessions, loops and other traps"
+      read: ["Pitfalls and interview traps"]
+      quiz: "Why can't two tasks share one AsyncSession?"
+
+- topic: databases-and-sqlalchemy/the-sql-behind-the-orm
+  steps:
+    - name: "Say what you want, next to the data"
+      read: ["Overview"]
+      id: revenue-summed-in-python
+      ask: "An endpoint shows last month's revenue. It loads 80,000 orders with the ORM and adds up their amounts in Python, which takes four seconds. Which change helps most?"
+      right: { text: "Let the query calculate the `sum` and return one row", why: "Postgres adds the numbers where they are. One row travels over the network, and no order objects are built." }
+      wrong:
+        - { text: "Read the orders in batches of 1,000 rows", why: "That saves memory. All 80,000 rows still travel to Python and are added up there." }
+        - { text: "Select only the amount column, not whole orders", why: "It's faster, since no full objects are built. But 80,000 values still travel, to become one number." }
+        - { text: "Load the orders of each week in parallel", why: "The work stays the same and now uses four connections at once." }
+    - name: "The order in which a query is read"
+      read: ["The logical order of a query"]
+      id: date-and-count-conditions
+      ask: "You need the customers with at least three orders in December. Your query groups the orders by customer. Where do the two conditions go?"
+      right: { text: "The date in `WHERE`, the number in `HAVING`", why: "The date decides about single rows, before they are grouped. The number exists only once there are groups." }
+      wrong:
+        - { text: "Both in `HAVING`, because the rows are in groups by then", why: "A group holds many dates, so a plain condition on `created_at` is an error there. Rows must be left out before the grouping." }
+        - { text: "Both in `WHERE`, because it makes the groups smaller", why: "`WHERE` runs before the grouping, so `count()` isn't allowed there." }
+        - { text: "The number in `WHERE`, the date in `HAVING`", why: "It's the other way round: `WHERE` looks at single rows, `HAVING` at whole groups." }
+    - name: "Rows that a join adds"
+      read: ["Joins: combining tables"]
+      id: shipping-counted-per-item
+      ask: "A report adds up `orders.shipping`. Someone joins `order_items` with an inner join, to show the number of items as well. Now the shipping total is far too high. Why?"
+      right: { text: "An order with four items is now four rows, so its shipping counts four times", why: "A join gives one row per matching pair. Count the items per order first, and join that result." }
+      wrong:
+        - { text: "The join adds rows for orders without items, and their shipping counts too", why: "An inner join drops those orders. That would make the total lower, not higher." }
+        - { text: "The sum now runs before the join, so a filter on the orders comes too late", why: "Joins come first in the logical order, then `WHERE`. A `sum` always works on the joined rows." }
+        - { text: "The join has no fixed order, so some orders are read more than once", why: "No order means any order, but each row still comes once. The extra rows come from the matches." }
+    - name: "Unknown is not false"
+      read: ["NULL: the third answer"]
+      code: left-join-and-counts
+    - name: "See what is really sent"
+      read: ["Seeing the SQL"]
+      id: search-term-with-drop-table
+      ask: "A user searches for `x'; DROP TABLE orders; --`. On asyncpg, your code runs `select(Order).where(Order.note == term)`. What happens?"
+      right: { text: "Postgres looks for a note with exactly this text", why: "The value is sent apart from the statement, so nobody reads it as SQL. You get zero rows, and no harm." }
+      wrong:
+        - { text: "Postgres runs the `SELECT` and refuses the second statement", why: "There's no second statement. The whole text arrives as one value for the comparison." }
+        - { text: "SQLAlchemy doubles the quotes and puts the text into the SQL", why: "`literal_binds` does this for reading and debugging. A real request keeps the value out of the SQL." }
+        - { text: "SQLAlchemy finds the SQL in the text and raises an error", why: "It doesn't look for dangerous words. It doesn't have to, because a value is never read as SQL." }
+    - name: "Wrong results without an error"
+      read: ["Pitfalls and interview traps"]
+      quiz: "What is the difference between an inner join and a left join?"
+
+- topic: runtime-internals/memory-reference-counting-and-gc
+  steps:
+    - name: "Two ways to free an object"
+      read: ["Overview"]
+      quiz: "How does Python manage memory?"
+    - name: "Counting references"
+      read: ["Reference counting"]
+      id: del-inside-the-function
+      ask: "Somebody calls `rows = load()` and then `upload(rows)`. To save memory, `upload` packs the rows into a small file, runs `del rows`, and then sends the file for a minute. The memory doesn't go down. Why?"
+      right: { text: "The caller's `rows` still refers to the list", why: "`del` removed one name, the one inside `upload`. The count goes to zero only when the caller's name goes too." }
+      wrong:
+        - { text: "`del` marks the list, and the collector frees it later", why: "CPython frees an object as soon as its count is zero. It doesn't wait for the collector, except for cycles." }
+        - { text: "`upload` got a copy, and `del` freed only that copy", why: "An argument is one more reference to the same list. Python copies nothing in a call." }
+        - { text: "An argument is kept until its function returns", why: "`del` removes the parameter's name at once. With `upload(load())`, this trick would work in most cases." }
+    - name: "Objects that keep each other alive"
+      read: ["Why cycles need a second mechanism", "How the cycle collector finds garbage"]
+      id: temp-file-closed-late
+      ask: "`Report` closes its temporary file in `__del__`. It used to happen right after `del report`. Since each section of a report also stores `self.report`, the files stay open for minutes. Why?"
+      right: { text: "Report and sections hold each other, so they wait for the collector", why: "The counts never reach zero. A weak reference from section to report, or a `with` block, solves it." }
+      wrong:
+        - { text: "`__del__` is called by the collector, which has more objects to check now", why: "For most objects, `__del__` runs when the count reaches zero, without the collector. That's how it was before." }
+        - { text: "`del` removes only the name, and objects are freed when memory gets low", why: "The first half is right. But CPython frees an object as soon as its count is zero, however much memory is free." }
+        - { text: "The sections are containers, and containers are always freed by the collector", why: "A list or an instance is freed at once when its count is zero. The collector is needed only for cycles." }
+    - name: "Why some pauses are long"
+      read: ["Generations"]
+      id: two-million-cached-objects
+      ask: "At start-up, a service loads two million objects that stay until it ends. Since then, on Python 3.13, a request now and then takes 300 ms longer. What is the collector doing in that time?"
+      right: { text: "It walks through all these objects, though it can free none", why: "They're in generation 2, and a full collection looks at everything there. `gc.freeze()` after loading takes them out." }
+      wrong:
+        - { text: "It moves the old objects together to make room for new ones", why: "Python's collector never moves an object. Java's collectors do that." }
+        - { text: "It looks through generation 0, which has grown to two million objects", why: "Generation 0 is checked after about 2,000 new containers, so it stays small. The survivors moved on long ago." }
+        - { text: "It counts the references of each object again, to correct the counts", why: "The counts are always right, because each change updates them. The collector works on copies of them." }
+    - name: "Freed, but not given back"
+      read: ["Where the memory comes from: pymalloc", "Immortal objects"]
+      id: nine-hundred-after-report
+      ask: "An hourly report builds millions of small objects and keeps 2,000 of them. After the first run the process stays at 900 MB. After the tenth run it's still at 900 MB. What do you conclude?"
+      right: { text: "It doesn't leak: a few survivors keep the arenas, and the next run uses the space again", why: "An arena goes back to the system only when it's empty. A leak would add memory with each run." }
+      wrong:
+        - { text: "It leaks: after the report, freed memory would go back to the system", why: "Only whole arenas can go back. A few live objects in each of them are enough to keep them all." }
+        - { text: "It doesn't leak: CPython never gives memory back before the process ends", why: "It does give back arenas that are completely empty. Here, they aren't empty." }
+        - { text: "It leaks: the objects are cycles, and the collector hasn't found them yet", why: "Then each run would add more, until a full collection. The number has been the same for ten hours." }
+    - name: "Refer to an object without keeping it"
+      read: ["Weak references"]
+      code: weak-set-of-listeners
+    - name: "What people call a leak"
+      read: ["Pitfalls and interview traps"]
+      id: lru-cache-on-a-method
+      ask: "Each request creates a `RateService(session)`. Its method `rate(self, day)` has `@lru_cache(maxsize=1000)`. The service now uses much more memory, and the cache almost never has a hit. Why?"
+      right: { text: "`self` is part of the key, so entries never match and keep old services alive", why: "Each request brings a new `self`. Up to 1,000 services stay in memory, with their sessions. Cache a plain function." }
+      wrong:
+        - { text: "The cache belongs to the instance, so each request starts with an empty one", why: "There's one cache for the method, shared by all instances. With one per instance, the memory would go down after each request." }
+        - { text: "`maxsize` counts per instance, so each service may keep 1,000 results", why: "The limit is for the one shared cache. The trouble is what each of its entries holds." }
+        - { text: "`lru_cache` has no TTL, so old days are never removed from the cache", why: "It has no TTL, but at 1,000 entries the oldest go. And the same day would still give hits." }
+
+- topic: testing/testing-fastapi-and-the-database
+  steps:
+    - name: "Which tests find real bugs"
+      read: ["Overview"]
+      id: orders-of-somebody-else
+      ask: "`GET /orders` filters by `Order.id`, and not by `Order.user_id`. Both columns are integers, and all tests with a mocked session pass. Which test finds this?"
+      right: { text: "A request to the API, with orders of two users in a real Postgres", why: "Only a database runs the filter. The answer then holds the wrong orders, and the test sees it." }
+      wrong:
+        - { text: "A request to the API, with a mock that returns orders of two users", why: "The mock returns its list whatever the filter says. The test then checks the mock and not the query." }
+        - { text: "A unit test which checks that the session got exactly one `select`", why: "It got one, with the wrong filter in it. This test repeats how the code is written, not what it should do." }
+        - { text: "A strict type check, which sees that two different ids are compared", why: "Both are plain integers for the type checker, so the comparison looks fine." }
+    - name: "Two clients, one event loop"
+      read: ["Two ways to call the app"]
+      quiz: "How do you test a FastAPI endpoint?"
+    - name: "Undo everything after each test"
+      read: ["The rollback trick"]
+      quiz: "How do you keep database tests isolated from each other?"
+    - name: "What to build once, what to build each time"
+      read: ["The fixture graph", "One Postgres for the run", "The tables, from the real migrations"]
+      id: nine-minutes-of-setup
+      ask: "Each of 300 tests starts its own Postgres container, runs all migrations and opens a connection. The suite takes nine minutes. What gets a session scope, so that the tests stay independent?"
+      right: { text: "The container and the migrations, but not the connection", why: "The slow parts run once. Each test still gets its own transaction, and rolling it back removes its rows." }
+      wrong:
+        - { text: "Only the container, since migrations change the database", why: "They change tables, not test data, and the result is the same each time. Running them 300 times only costs time." }
+        - { text: "All three, if each test deletes its own rows at the end", why: "A test that fails half-way leaves rows and an open transaction for the next one. A rollback can't be forgotten." }
+        - { text: "The container and the connection, but not the migrations", why: "It's the other way round. A shared connection shares its transaction, and the tables can stay." }
+    - name: "Tests that pass or fail by accident"
+      read: ["Pitfalls and interview traps"]
+      id: newest-first-with-equal-times
+      ask: "A test uses the rollback set-up. It adds three orders one after the other and expects them newest first. `created_at` is filled by `func.now()` in Postgres. The order in the answer is sometimes wrong. Why?"
+      right: { text: "All three have the same time, the start of the transaction", why: "`now()` in Postgres doesn't move inside a transaction. Give the test's rows their own times." }
+      wrong:
+        - { text: "All three get their time at the commit, which never comes", why: "The time is set at the `INSERT`. Without it, a column that needs a value would raise an error." }
+        - { text: "The three inserts take less time than the clock can measure", why: "Postgres stores microseconds, and each insert takes longer than that. Even a pause between them wouldn't help here." }
+        - { text: "The savepoints are released in reverse order, and the times with them", why: "Releasing a savepoint keeps its rows as they are. It doesn't change a value." }
+
+- topic: databases-and-sqlalchemy/migrations-with-alembic
+  steps:
+    - name: "Why create_all is not enough"
+      read: ["Overview"]
+      id: create-all-and-new-column
+      ask: "A small service has no Alembic. It calls `Base.metadata.create_all()` at each start. You add a column `phone` to the `Customer` model and deploy. The table already exists in production. What happens?"
+      right: { text: "Loading a customer fails, because the table has no such column", why: "`create_all` sees that the table exists and leaves it alone. The model then asks for a column that isn't there." }
+      wrong:
+        - { text: "The column is added, and it's empty for the existing customers", why: "That's what a migration does. `create_all` creates missing tables, but never changes one." }
+        - { text: "The start fails, because the model and the table are different", why: "`create_all` looks only for the table's name. The start works without an error, and the first query fails." }
+        - { text: "The table is created again with the new column, and its rows are lost", why: "It never drops anything. Your data is safe, but the column is missing." }
+    - name: "A chain of files and one row"
+      read: ["A chain of revisions", "The parts of a project"]
+      id: draft-drops-invoices
+      ask: "You run autogenerate after a small change to `Customer`. The draft also wants to drop the table `invoices`. The `Invoice` model is still in the code, in its own module. What is the likely cause?"
+      right: { text: "`env.py` doesn't import the module with `Invoice`", why: "Alembic compares only the models that Python has loaded. A table without a loaded model looks like one to remove." }
+      wrong:
+        - { text: "The database's `alembic_version` points to an old revision", why: "With pending files, autogenerate refuses to run. And it compares the real tables, not the files of the chain." }
+        - { text: "No relationship leads from `Customer` to `Invoice` any more", why: "Alembic looks at tables, not at relationships. A table that stands alone is fine." }
+        - { text: "The `invoices` table is still empty in this database", why: "Alembic doesn't look at rows. It compares tables, columns, indexes and constraints." }
+    - name: "All files, or none"
+      read: ["Transactions"]
+      id: third-file-fails
+      ask: "`alembic upgrade head` runs three new files against Postgres, with the default settings. The third one fails in the middle. What is the state of the database?"
+      right: { text: "As before the command: none of the three is applied", why: "All three ran in one transaction, and Postgres rolls schema changes back too." }
+      wrong:
+        - { text: "The first two are applied, the third is rolled back", why: "You get this with `transaction_per_migration=True`. By default, all files share one transaction." }
+        - { text: "The first two are applied, and half of the third", why: "That can happen on MySQL, which can't roll back schema changes. Postgres can." }
+        - { text: "All three are marked as applied, but the third is half done", why: "The version is written in the same transaction, so it's rolled back together with the tables." }
+    - name: "Read the draft"
+      read: ["What autogenerate sees and misses"]
+      id: new-enum-value-not-seen
+      ask: "`status` is a native Postgres enum. You add `REFUNDED` to the Python enum behind it. Autogenerate, with its default settings, gives an empty file, so you deploy without a migration. What happens?"
+      right: { text: "It works until somebody saves the first refund, which fails", why: "Postgres accepts only the values its type knows. You write this step by hand, with `ALTER TYPE ... ADD VALUE`." }
+      wrong:
+        - { text: "Nothing bad, because the enum's values are checked only in Python", why: "That's true for a plain text column. A native enum type has its own list of values in Postgres." }
+        - { text: "The API doesn't start, because the two lists of values differ", why: "SQLAlchemy doesn't compare the lists at the start. The difference shows with the first write." }
+        - { text: "Refunds are saved with an empty status, and a warning in the log", why: "Postgres doesn't replace an unknown value by an empty one. It refuses the statement." }
+    - name: "How a fast statement stops a site"
+      read: ["Locks: why a fast statement can stop the site"]
+      id: add-column-behind-a-report
+      ask: "Adding a nullable column to `orders` took 5 ms in staging. In production a report was reading the table, and for four minutes no request could read `orders`. How do you prevent this next time?"
+      right: { text: "Set a short `lock_timeout` in the migration, and try again if it fails", why: "The waiting `ALTER` made everybody behind it wait. If it gives up after 3 seconds, the requests go on." }
+      wrong:
+        - { text: "Add the column with `CONCURRENTLY`, so that it needs no lock", why: "`CONCURRENTLY` exists for indexes. For adding a column, there's no such option." }
+        - { text: "Put the column in its own file with its own transaction", why: "That frees the lock sooner once the change is done. Here, the time went into waiting for the lock." }
+        - { text: "Fill the column in batches, so that the table isn't rewritten", why: "This change rewrites nothing and is done in milliseconds. The long part was the wait behind the report." }
+    - name: "Old and new code on one database"
+      read: ["Expand and contract"]
+      quiz: "How do you rename a column on a live system?"
+    - name: "Migrations that only look successful"
+      read: ["Pitfalls and interview traps"]
+      quiz: "You need an index on a table with 200 million rows. How do you add it?"
+
+- topic: architecture-and-design-patterns/layered-and-clean-architecture
+  steps:
+    - name: "A place for each kind of code"
+      read: ["Overview"]
+      quiz: "How do you structure a FastAPI service?"
+    - name: "Four jobs, one request"
+      read: ["Four jobs", "One request through the layers"]
+      id: who-says-409
+      ask: "While booking, the domain finds that the class is full. The app should get a `409`. Who decides on this number?"
+      right: { text: "The router, when it catches the domain's `ClassFull` error", why: "The status code is HTTP, so it stays at the edge. A worker can catch the same error and do something else." }
+      wrong:
+        - { text: "The service, which raises `HTTPException(409)` to keep the router thin", why: "Then a worker or a command that calls the service has to handle a web error." }
+        - { text: "The domain, whose `ClassFull` error has the status code as a field", why: "The rule would then know about HTTP. The domain says what is wrong, not how the web calls it." }
+        - { text: "The repository, because it's the one that counts the places", why: "It loads and saves objects. Whether a class is full is a rule, and rules don't belong there." }
+    - name: "Which way the imports point"
+      read: ["The dependency rule"]
+      id: where-the-protocol-lives
+      ask: "`BookingService` imports `StripeClient` from `adapters/stripe.py`. You want clean architecture here. What does the service import afterwards?"
+      right: { text: "A `PaymentGateway` protocol that sits next to the service", why: "The service says what it needs, and the Stripe class fits it. The import now points towards the business code." }
+      wrong:
+        - { text: "A `PaymentGateway` protocol from `adapters/stripe.py`", why: "The service would still import an adapter module. The protocol belongs to the side that uses it." }
+        - { text: "A `get_payment_client()` function that chooses the class", why: "The service would still depend on the adapters, through the function. Something outside should pass the client in." }
+        - { text: "The same class, because Stripe is outside and may be imported", why: "It's the other way round. The outside may import the business code, but not the reverse." }
+    - name: "When a repository helps"
+      read: ["Repository: a collection with useful names"]
+      quiz: "The SQLAlchemy session is already a unit of work. Why write a repository or a UoW class?"
+    - name: "Who commits"
+      read: ["Unit of work: who commits"]
+      id: credit-gone-without-booking
+      ask: "A service calls `credits.take_one()` and then `bookings.add()`. Both repository methods commit. Sometimes a member loses a credit and has no booking. How do you repair it?"
+      right: { text: "Remove both commits, and let the service commit once at the end", why: "Now both changes are in one transaction. If the booking fails, the credit is still there." }
+      wrong:
+        - { text: "Swap the two calls, so that the credit is taken after the booking", why: "Then a failure leaves a booking that nobody paid for. The two can still be separated." }
+        - { text: "Keep the commits, and call `session.rollback()` if the booking fails", why: "A rollback can't undo what is already committed. The credit is gone at that point." }
+        - { text: "Keep the commits, and give the credit back if the booking fails", why: "The process can also die between the two, and then nobody gives it back. In one database, you don't need this." }
+    - name: "Models, and where a rule lives"
+      read: ["Domain model and ORM model", "Where does each rule go?"]
+      id: price-rule-needs-no-database
+      ask: "`Booking` is a SQLAlchemy model with a small method that calculates a late fee. A colleague wants a second, plain `Booking` class, \"because we can't test the fee without a database\". What do you say?"
+      right: { text: "Not needed: a test can create the model object in memory and call it", why: "A SQLAlchemy model is a normal Python class. Without a session, there's no database at all." }
+      wrong:
+        - { text: "Not needed: an SQLite database in memory is fast enough for this test", why: "The test needs no database of any kind. It creates an object and calls one method." }
+        - { text: "Good idea: a model object can be created only inside a session", why: "The session is needed to load and save. `Booking(...)` works without one." }
+        - { text: "Good idea: rules in an ORM class mix two layers, so they must move", why: "Rules as methods of the ORM model are a normal choice. Two classes cost a mapping for each field." }
+    - name: "When layers hurt"
+      read: ["Pitfalls and interview traps"]
+      id: payment-inside-the-lock
+      ask: "The service locks a class, charges the card, which takes three seconds, saves the booking and commits. Under load, everybody waits. Nobody may pay for a class that is full. What do you change?"
+      right: { text: "Save the booking as pending, commit, charge, and confirm it in a second transaction", why: "The place is taken before the payment, and no lock is held during the call. If the charge fails, you free the place." }
+      wrong:
+        - { text: "Charge the card first, then lock the class, save the booking and commit", why: "The lock is short now, but the class can fill up during the charge. Then someone has paid for nothing." }
+        - { text: "Keep the order of the steps, and raise the pool size for the waiting requests", why: "There are more connections, but all of them wait for the same locked row." }
+        - { text: "Keep the order of the steps, and await the charge with an async client", why: "The event loop is free during the charge. The lock and the connection are still held for three seconds." }

@@ -2,7 +2,7 @@
 import { code, points, quiz, steps } from 'virtual:drill';
 import { findPlatform } from '../content';
 import type { ChoiceQuestion, CodeQuestion, QuickQuestion } from '../content/quiz';
-import type { TopicStep } from '../content/steps';
+import { stepId, type TopicStep } from '../content/steps';
 import { ROUND, shuffle } from './drill';
 import { dueCards, forgetQuick, getDrill, getQuick } from './storage';
 import { WEAK_SHOWN, weakSections } from './weak';
@@ -10,18 +10,22 @@ import { WEAK_SHOWN, weakSections } from './weak';
 /** `mix` is the critical list with some code in between. */
 export type QuickSet = { kind: 'mix' | 'code' | 'due' | 'weak' } | { kind: 'section'; slug: string } | { kind: 'topic'; topic: string };
 
-/** Loads a list of a track once. A failed download must not stick: the next try should ask again. */
-function cached<T>(loaders: Record<string, () => Promise<{ default: unknown }>>, empty: T) {
+type Loader = () => Promise<{ default: unknown }>;
+
+/** Loads a list once. A failed download must not stick: the next try should ask again. */
+function once<T>(lists: Map<string, Promise<T>>, key: string, load: () => Promise<T>): Promise<T> {
+  let list = lists.get(key);
+  if (!list) {
+    list = load();
+    list.catch(() => lists.delete(key));
+    lists.set(key, list);
+  }
+  return list;
+}
+
+function cached<T>(loaders: Record<string, Loader>, empty: T) {
   const lists = new Map<string, Promise<T>>();
-  return (track: string): Promise<T> => {
-    let list = lists.get(track);
-    if (!list) {
-      list = Promise.resolve(loaders[track]?.()).then((module) => (module?.default as T | undefined) ?? empty);
-      list.catch(() => lists.delete(track));
-      lists.set(track, list);
-    }
-    return list;
-  };
+  return (track: string): Promise<T> => once(lists, track, async () => ((await loaders[track]?.())?.default as T | undefined) ?? empty);
 }
 
 export const loadQuiz = cached<ChoiceQuestion[]>(quiz, []);
@@ -29,20 +33,28 @@ export const loadCode = cached<CodeQuestion[]>(code, []);
 /** The points of a strong spoken answer, by the id of its question. */
 export const loadPoints = cached<Record<string, string[]>>(points, {});
 
-/** The short steps of a track's topics, by topic id. */
-export const loadSteps = cached<Record<string, TopicStep[]>>(steps, {});
+/** One loader per topic with short steps, for each track. */
+const stepLoaders = cached<Record<string, Loader>>(steps, {});
+const stepLists = new Map<string, Promise<TopicStep[]>>();
+
+/** The short steps of one topic, by its id. */
+export function loadSteps(topic: string): Promise<TopicStep[]> {
+  return once(stepLists, topic, async () => ((await (await stepLoaders(topic.split('/')[0]))[topic]?.())?.default as TopicStep[] | undefined) ?? []);
+}
 
 /** Code questions in a mixed round of ten. */
 const CODE_IN_MIX = 3;
 
 /** One round of up to ten. Earlier misses that are due come first, then new questions, the most important first. */
 export async function pickQuick(track: string, set: QuickSet, size = ROUND): Promise<QuickQuestion[]> {
-  const [choices, codes, parts] = await Promise.all([loadQuiz(track), loadCode(track), loadSteps(track)]);
-  const every: QuickQuestion[] = [...choices, ...codes];
   const state = getQuick();
+  // Only the topics whose own step questions the reader has answered: they alone can be due.
+  const answered = new Set(Object.entries(state.cards).flatMap(([id, card]) => (id.startsWith(stepId(track, '')) ? [card.topic] : [])));
+  const [choices, codes, ...parts] = await Promise.all([loadQuiz(track), loadCode(track), ...[...answered].map(loadSteps)]);
+  const every: QuickQuestion[] = [...choices, ...codes];
   // A question that was reworded or removed has a card that nothing can answer any more.
   // The questions of the short steps come back when they are due, but no other round asks them out of their place.
-  const stepped = Object.values(parts).flatMap((list) => list.map((step) => step.question));
+  const stepped = parts.flatMap((list) => list.map((step) => step.question));
   const known = new Map([...stepped, ...every].map((question) => [question.id, question]));
   const gone = Object.entries(state.cards).filter(([id, card]) => card.topic.startsWith(`${track}/`) && !known.has(id));
   if (gone.length) forgetQuick(gone.map(([id]) => id));

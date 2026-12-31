@@ -250,7 +250,8 @@ cases:                  # the two design cases asked most often, the likelier on
       wrong: [ ... ]                          # three
 ```
 
-- `read` names headings of the page, word for word but without backticks. A `##` heading brings everything under it. If you reword a heading, change it here too.
+- Every must-know topic has steps. A topic that joins the list in `_must-know.yaml` needs them too.
+- `read` names headings of the page, word for word but without backticks. A `##` heading brings everything under it. Text between a `##` heading and its first `###` comes with that `###`. If you reword a heading, change it here too.
 - The question is one from `_quiz.yaml` (by its critical question), one from `_code.yaml` (by its id), or a new one with an `id`. A new one follows the rules of the quiz. It comes back when it was missed, but it doesn't count for stars or readiness.
 - Four to ten steps, most of them 120 to 400 words. Together they read every teaching part, in the order of the page, from "Overview" to "Pitfalls and interview traps". Code examples are optional.
 - The critical questions, closed, and the recap follow the last step by themselves.

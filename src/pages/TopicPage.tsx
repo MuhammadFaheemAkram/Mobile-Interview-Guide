@@ -273,11 +273,11 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
     rememberTopic(platform.id, topic.id);
     // Follow-ups arrive with the text, so nothing moves later. Without them the page still opens.
     const next = topic.critical ? loadFollowUps(platform.id).catch(() => []) : [];
-    const parts: Promise<Record<string, TopicStep[]>> = topic.steps ? loadSteps(platform.id).catch(() => ({})) : Promise.resolve({});
+    const parts: Promise<TopicStep[]> = topic.steps ? loadSteps(topic.id).catch(() => []) : Promise.resolve([]);
     Promise.all([loadTopicBody(topic), next, parts]).then(
-      ([text, list, byTopic]) => {
+      ([text, list, own]) => {
         if (cancelled) return;
-        setSteps(byTopic[topic.id] ?? null);
+        setSteps(own.length ? own : null);
         setFollowUps(new Map(list.filter((item) => item.topic === topic.id).map((item) => [item.number, item.next])));
         setBody(text);
       },

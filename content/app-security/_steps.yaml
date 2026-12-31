@@ -47,6 +47,7 @@
         - { text: "Good as it is, because the loop looks at every row", why: "The rows are safe, but the list isn't right: the page was cut before the foreign rows were removed." }
         - { text: "Load 100 rows, and cut to 20 when the loop has finished", why: "A small customer may have no row among those 100 either. The total stays wrong as well." }
         - { text: "Answer `403` as soon as the loop has to remove a row", why: "The caller asked for a list, and did nothing wrong. Almost every call would fail." }
+
 - topic: login-and-identity/oauth-and-openid-connect
   steps:
     - name: "Permission isn't the same as login"
@@ -94,3 +95,1323 @@
     - name: "A check that compares nothing"
       read: ["Pitfalls and interview traps"]
       code: nothing-equals-nothing
+
+- topic: web-attacks-and-defences/injection
+  steps:
+    - name: "How a value becomes a command"
+      read: ["Overview", "One value, two readings"]
+      id: only-orders-of-shop-seven
+      ask: "A query is built as text: `WHERE shop = 7 AND status = '`, then a value from the caller. A colleague says: \"At worst, they see other orders of shop 7.\" Is that right?"
+      right: { text: "No, because an `OR` in the value can make the shop condition useless", why: "`AND` binds tighter than `OR`. The check for shop 7 is still in the text, and rows of every shop come back." }
+      wrong:
+        - { text: "Yes, because both conditions must be true for each row", why: "That's what you wrote. The value can end the quoted text and add a condition of its own, and then the logic is different." }
+        - { text: "Yes, as long as the database user has only the right to read", why: "Read-only stops changes. The rows of other shops are in the same table, and reading them is the harm here." }
+        - { text: "No, because the value can replace the 7 with another number", why: "The text before the value stays as it is. The value can only add to what follows, and that's enough." }
+    - name: "Why parameters stop it"
+      read: ["Why parameters work"]
+      quiz: "Why do bound parameters stop SQL injection?"
+    - name: "Names need a list, not a parameter"
+      read: ["Where a parameter can't go"]
+      quiz: "Users can sort a table by any column. How do you build that query safely?"
+    - name: "What an ORM leaves open"
+      read: ["ORMs move the hole, they don't close it"]
+      quiz: "Your team uses an ORM everywhere. Where would you still look for injection?"
+    - name: "The same mistake outside SQL"
+      read: ["The same mistake with other parsers"]
+      code: name-brings-its-own-role
+    - name: "Stored values and silent pages"
+      read: ["Second order: safe on the way in, dangerous later", "When the attacker sees nothing"]
+      id: nightly-job-reads-names
+      ask: "The sign-up saves a display name with a bound parameter. A nightly job reads the name back and joins it into the text of an `UPDATE`. Where does the fix belong?"
+      right: { text: "In the nightly job, which must bind the name too", why: "The harm happens where a value meets query text. Each query has to protect itself, wherever its values come from." }
+      wrong:
+        - { text: "In the sign-up, which must refuse names with a quote", why: "The sign-up is correct, and O'Brien is a real name. Old rows and imports would also stay dangerous." }
+        - { text: "Nowhere, because the sign-up already made the value clean", why: "A parameter changes nothing in a value. The database keeps exactly the text that it was given." }
+        - { text: "In the table, with a check that allows letters and spaces only", why: "Real names have quotes and hyphens. And the next column that the job reads would have the same problem." }
+    - name: "Answers that are only half right"
+      read: ["Pitfalls and interview traps"]
+      id: quotes-doubled-everywhere
+      ask: "A helper doubles every single quote in every value. One query is then built as `WHERE id = ` plus the value, with no quotes around it. What do you say in the review?"
+      right: { text: "It's open, because a value without any quote can add a condition", why: "Outside quotes there is nothing to break out of. Escaping quotes can't help there, and a parameter can." }
+      wrong:
+        - { text: "It's safe, because a value can't leave its place without a quote", why: "That's only true for a value between quotes. Here it stands directly in the query's logic." }
+        - { text: "It's safe, because the column `id` accepts nothing but numbers", why: "The column's type limits what is stored in it. The parser reads the query before any type is compared." }
+        - { text: "It's open, until the helper escapes the backslash as well", why: "Some databases need that inside quoted text. This value isn't in quotes, so no list of characters is long enough." }
+
+- topic: login-and-identity/sessions-and-tokens
+  steps:
+    - name: "Who remembers that you're logged in"
+      read: ["Overview", "Three places for the truth"]
+      quiz: "Server sessions or tokens: which do you choose?"
+    - name: "A session id worth nothing to a thief"
+      read: ["What a good session id looks like"]
+      id: slow-hash-for-session-ids
+      ask: "Your session ids have 256 random bits, and the table holds their SHA-256 hashes. A colleague wants Argon2id there, \"as for passwords\". What do you answer?"
+      right: { text: "SHA-256 is enough, because nobody can guess such an id", why: "A slow hash makes guessing expensive. With 256 random bits there's nothing to guess, and you'd pay the cost on each request." }
+      wrong:
+        - { text: "Argon2id is better, because SHA-256 can be computed too quickly", why: "Speed matters when people choose the value. Even billions of guesses a second get nowhere with 256 random bits." }
+        - { text: "SHA-256 is enough, but only with a random salt for each id", why: "A salt hides that two users have the same password. Random ids are never the same, so it adds nothing." }
+        - { text: "No hash is needed, because the ids are random and say nothing", why: "A raw id is an open door for anyone who reads the table or a backup. The hash is what closes it." }
+    - name: "A new id at login"
+      read: ["New id at every rise in power"]
+      id: basket-survives-the-login
+      ask: "A visitor fills a basket and then logs in. The basket is in the session, so the code keeps the session id and adds the user to the record. What do you change?"
+      right: { text: "Create a new id, move the basket to it and delete the old record", why: "If a stranger gave the visitor the old id, it now leads nowhere. The basket survives all the same." }
+      wrong:
+        - { text: "Nothing, because the id is long and random, so nobody can guess it", why: "In session fixation nobody guesses. The attacker planted the id before the login, so they know it already." }
+        - { text: "Keep the id, and send the cookie again with `HttpOnly` and `Secure`", why: "These flags protect the cookie from scripts and plain HTTP. They don't help if somebody already knows the id." }
+        - { text: "Keep the id, and tie the session to the visitor's IP address", why: "Phones change their address on every train ride, so honest users are thrown out. The known id stays." }
+    - name: "Two limits for every session"
+      read: ["Two clocks"]
+      id: thief-keeps-it-busy
+      ask: "Someone has a copy of a session cookie and sends a request with it every ten minutes, day and night. Nobody has noticed. Which setting ends this session?"
+      right: { text: "An absolute limit of 24 hours after the login", why: "It counts from the login, whatever happens in between. No amount of activity can move it." }
+      wrong:
+        - { text: "An idle limit of 30 minutes", why: "The thief's requests count as activity, so this clock starts again each time. It helps with a forgotten laptop." }
+        - { text: "A `Max-Age` of one hour on the cookie", why: "That tells a browser when to forget the cookie. A script with a copy doesn't obey it." }
+        - { text: "A session id with 256 random bits in place of 128", why: "A longer id is harder to guess. This one was copied, and a copy works at any length." }
+    - name: "Refresh tokens that work once"
+      read: ["Refresh tokens: one step back is allowed"]
+      quiz: "How does refresh token rotation detect a thief?"
+    - name: "What really ends a session"
+      read: ["Ending a session, and all of them"]
+      quiz: "What happens on the server when a user presses \"log out\"?"
+    - name: "When the browser's cookies are stolen"
+      read: ["Where the client keeps it", "When the cookie itself is stolen"]
+      id: cookie-file-was-copied
+      ask: "Malware copies the cookie file from a user's laptop. What can make the copied session cookie useless on the thief's computer after a few minutes?"
+      right: { text: "Renewing the cookie only with a signature from a key in the laptop's chip", why: "The file can be copied, the key can't. That's the idea of device-bound sessions: the copy runs out and can't be renewed." }
+      wrong:
+        - { text: "Asking for a passkey at the login, because it can't be phished", why: "A passkey protects the login. The cookie was made after the login, so the thief never meets it." }
+        - { text: "Setting `HttpOnly`, so that no program but the browser can read it", why: "`HttpOnly` hides the cookie from scripts in web pages. Malware reads the browser's files directly." }
+        - { text: "Encrypting the cookie's value, so that only the server understands it", why: "The thief doesn't need to understand it. They send the same bytes, and the server accepts them." }
+    - name: "Sessions that come back"
+      read: ["Pitfalls and interview traps"]
+      id: session-returns-after-logout
+      ask: "Each request loads the session record and saves it when it's done. \"Log out everywhere\" deletes all records of a user, but sometimes one is back a minute later, with the user in it. Why?"
+      right: { text: "A slow request saved its old copy after the records were deleted", why: "It had loaded the record before the logout. Save only if the record still exists, and it stays gone." }
+      wrong:
+        - { text: "A browser still had its cookie, and the server rebuilt the record", why: "The cookie holds only an id. Without a record the server doesn't know whose it was, so it can't fill in the user." }
+        - { text: "The idle limit wasn't over, so the store kept the record", why: "The limit removes records that nobody uses. An explicit delete doesn't wait for it." }
+        - { text: "The user's password was still the same, so the login stayed valid", why: "A password isn't checked again after the login. Without a record, there's no session, whatever the password is." }
+
+- topic: thinking-about-threats/threat-modelling
+  steps:
+    - name: "Four questions, three words"
+      read: ["Overview", "Four questions carry the whole method"]
+      id: which-line-is-a-threat
+      ask: "The team's list for a new export feature has four lines. Which one is a threat, and neither a weakness nor a control?"
+      right: { text: "A former employee downloads the customer list", why: "It says who does what harm. Now you can look for the weakness that allows it, and choose a control." }
+      wrong:
+        - { text: "The download link works without a login", why: "That's a vulnerability: the weak point that lets something bad happen. The bad event itself isn't named." }
+        - { text: "Every download is written to a log with a name", why: "That's a control: something that you do about a threat." }
+        - { text: "The export service runs with an old library", why: "That's a weakness too. The line doesn't say who could use it, or for what." }
+    - name: "Where you stop trusting"
+      read: ["Draw the data, then the trust boundaries"]
+      id: both-ends-are-ours
+      ask: "Your own app sends `is_adult: true` to your own API. A colleague says: \"Both ends are ours, so there's no trust boundary between them.\" What do you answer?"
+      right: { text: "There is one, because the phone's owner can change what the app sends", why: "The phone belongs to somebody else. The API has to treat the value as a claim and check it itself." }
+      wrong:
+        - { text: "There's none, because the app is signed with our own key", why: "The signature helps the phone's system. The API doesn't see it, and anyone can call the API without the app." }
+        - { text: "There was one, but TLS with a pinned certificate closes it", why: "That protects data on its way from strangers. The person holding the phone is at one end of the connection." }
+        - { text: "There's none, as long as the API accepts only logged-in users", why: "A login tells you who is calling. It doesn't make what they say about themselves true." }
+    - name: "Six questions for every arrow"
+      read: ["STRIDE stops you from skipping a kind of threat"]
+      quiz: "Explain STRIDE with an example for each letter."
+    - name: "Honest features, dishonest use"
+      read: ["Abuse cases find what STRIDE misses", "Rank, then choose one of four answers"]
+      id: passport-photos-in-storage
+      ask: "A hotel app stores passport photos, only to know that the guest is over 18. \"Somebody steals the photos\" is at the top of your list. Which answer removes the threat, and doesn't just reduce or move it?"
+      right: { text: "Keep the result of the age check, and delete the photo at once", why: "What you don't have can't be stolen from you. Removing a threat often means storing less." }
+      wrong:
+        - { text: "Encrypt each photo with a key from a separate key service", why: "That reduces the threat. Whoever can use the key, such as a broken service of yours, still gets the photos." }
+        - { text: "Let a specialised provider store the photos for you", why: "That moves it. The photos still exist, and your guests will still ask you what happened to them." }
+        - { text: "Delete the photos of all guests after 30 days", why: "That reduces it. There are fewer photos to steal, but the last month is always there." }
+    - name: "A checkout from start to end"
+      read: ["The checkout, worked through"]
+      quiz: "Threat model this: a mobile app sends an order to an API, and a payment provider reports the result with a webhook."
+    - name: "One hour, and when to repeat it"
+      read: ["An hour with a team is enough for one feature"]
+      id: which-change-needs-a-new-look
+      ask: "You modelled the booking system in spring. Four changes are planned for autumn. Which one makes you sit down with the drawing again?"
+      right: { text: "A partner hotel may read bookings through a new export", why: "That's a new arrow across a trust boundary. Nobody has asked yet who may read what along it." }
+      wrong:
+        - { text: "The booking API moves to a newer version of its web framework", why: "An update needs tests. The drawing stays the same: same callers, same data, same rights." }
+        - { text: "The booking screen gets a new layout with the same fields", why: "The same data goes the same way. Nothing new crosses a boundary." }
+        - { text: "The team splits the largest class of the API into four", why: "That changes the inside of one box. No arrow, no data and no kind of user is new." }
+    - name: "What makes a model weak"
+      read: ["Pitfalls and interview traps"]
+      id: refund-messages-in-a-queue
+      ask: "A queue between two of your own services carries \"refund approved\" messages. Nobody outside can reach it. Does it belong in the threat model?"
+      right: { text: "Yes, because one broken service could approve refunds through it", why: "Internal places are trusted by habit. Ask what a single broken part could reach, then limit who may write there." }
+      wrong:
+        - { text: "No, because both services belong to the same team", why: "Boundaries also run between things with different rights. A service that only sends emails shouldn't be able to pay out money." }
+        - { text: "Only if the messages travel without encryption", why: "Encryption hides the content on the way. A broken service that may write to the queue encrypts its false message too." }
+        - { text: "Only when a partner company can write to it as well", why: "A partner would be one more reason. A stolen staff laptop or a broken service of your own is already enough." }
+
+- topic: web-attacks-and-defences/xss-and-content-security-policy
+  steps:
+    - name: "When text runs as your code"
+      read: ["Overview", "What a foreign script can do"]
+      quiz: "Your session cookie is HttpOnly. Does XSS still matter?"
+    - name: "Three ways into the page"
+      read: ["Three ways in"]
+      quiz: "What is XSS, and what are its types?"
+    - name: "Each place has its own rule"
+      read: ["The place decides the encoding"]
+      quiz: "Is a React app safe from XSS?"
+    - name: "Letting users write bold text"
+      read: ["HTML that must stay HTML"]
+      id: links-added-after-cleaning
+      ask: "A page cleans each comment with DOMPurify. Then a small function replaces web addresses in the clean HTML with `<a>` tags and puts the result into the page. What's wrong?"
+      right: { text: "The function changes the HTML after the cleaning, so the result is unchecked", why: "An odd address can now add an attribute or a tag that nobody looks at. Do the replacing first, and clean last." }
+      wrong:
+        - { text: "The cleaning should happen once, when the comment is saved", why: "Then old rows and other apps that write to the table are missed. Cleaning belongs right before the page." }
+        - { text: "The library removes the new `<a>` tags, because links aren't allowed", why: "It ran before they existed, so it can't remove them. By default, DOMPurify also allows links." }
+        - { text: "The page should encode the comment, and then no cleaning is needed", why: "Encoding is right for plain text. Here, users would see the tags of their bold words." }
+    - name: "A policy for scripts"
+      read: ["What a policy adds"]
+      quiz: "What is a CSP nonce, and what must be true for it to protect you?"
+    - name: "Closing the dangerous functions"
+      read: ["Trusted Types: close the sinks"]
+      id: what-trusted-types-misses
+      ask: "Your pages now enforce Trusted Types, and your own policies are correct. There's no other CSP rule yet. Which mistake can still let a foreign script run?"
+      right: { text: "A server template prints a comment into the HTML without encoding it", why: "The script arrives with the page itself, and no JavaScript function is called. Trusted Types watches only the sinks." }
+      wrong:
+        - { text: "A widget writes the part after `#` into `innerHTML`", why: "`innerHTML` is a sink. The browser refuses the plain string there." }
+        - { text: "A library passes text from `postMessage` to `eval`", why: "`eval` turns text into code, so it's one of the guarded sinks. The plain string is refused." }
+        - { text: "An old banner calls `document.write` with a name from `localStorage`", why: "`document.write` is guarded as well, wherever the string came from." }
+    - name: "What a policy can't do for you"
+      read: ["Pitfalls and interview traps"]
+      id: blocked-script-in-the-report
+      ask: "A CSP report arrives: the browser blocked an inline script on the profile page. It came from a user's \"about me\" text. Nobody was harmed. What do you do?"
+      right: { text: "Fix the place where the page prints the text without encoding", why: "The policy was the second wall, and the first one has a hole. False forms and links still get through it." }
+      wrong:
+        - { text: "Close the report, because the policy did what it's there for", why: "It stopped this script. Other injected HTML, such as a false login form, isn't a script and isn't stopped." }
+        - { text: "Delete this text and block the account that wrote it", why: "The next account can write the same text. The page still prints what people type as HTML." }
+        - { text: "Allow the script by its hash, so that the reports stop", why: "Then a stranger's script is allowed to run. Hashes are for inline scripts that you wrote." }
+
+- topic: web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy
+  steps:
+    - name: "Two lines: origin and site"
+      read: ["Overview", "Origin and site are two different lines"]
+      quiz: "What is the difference between an origin and a site?"
+    - name: "Sending is allowed, reading isn't"
+      read: ["What the same-origin policy forbids", "CORS opens the door, it doesn't lock it"]
+      quiz: "What does CORS do, and what doesn't it do?"
+    - name: "Why forged requests work"
+      read: ["Cookies go along by themselves"]
+      quiz: "Explain a CSRF attack and two ways to stop it."
+    - name: "The flags of a session cookie"
+      read: ["The other flags"]
+      quiz: "Walk me through the flags you'd set on a session cookie."
+    - name: "Three ways to stop a forgery"
+      read: ["How a forged request is stopped"]
+      id: cancel-with-a-get
+      ask: "`GET /plan/cancel` ends a subscription at once. The session cookie has `SameSite=Lax`, and the only button is on your own settings page. What can still happen?"
+      right: { text: "A link on a foreign page ends the plan of a user who clicks it", why: "`Lax` sends the cookie when the user follows a link. Make it a `POST`, and check who started the request." }
+      wrong:
+        - { text: "A `fetch` on a foreign page ends the plan without any click", why: "A `fetch` doesn't open a page, so `Lax` leaves the cookie out. The server sees a visitor without a login." }
+        - { text: "Nothing, because `Lax` keeps the cookie out of all foreign requests", why: "That's `Strict`. `Lax` makes an exception for a top-level `GET`, so that links from emails work." }
+        - { text: "Nothing in Chrome, but Safari sends the cookie with every request", why: "Browsers differ only when the value is missing. Here you wrote `Lax`, and Safari follows it." }
+    - name: "The form that everybody forgets"
+      read: ["Pitfalls and interview traps"]
+      id: card-in-a-strangers-account
+      ask: "Ana saves her card on your site's own page. Later the card is in a stranger's account: without noticing, she had been signed in there by another website. Which protection was missing?"
+      right: { text: "A CSRF check on the login form", why: "A foreign page sent the login with the stranger's own password. A login changes who the browser is, so protect it too." }
+      wrong:
+        - { text: "A CSRF check on the form that saves the card", why: "Ana sent that form herself, from your own page. The check would have passed." }
+        - { text: "`HttpOnly` on the session cookie", why: "No script read a cookie here. The browser got a fresh and correct one, for the wrong account." }
+        - { text: "A `Content-Type` check on the route that saves the card", why: "Your own page sent the card in the usual format. The mistake happened earlier, when the account changed." }
+
+- topic: login-and-identity/jwt-in-depth
+  steps:
+    - name: "What a signature proves"
+      read: ["Overview", "What the signature proves"]
+      id: what-a-valid-token-says
+      ask: "The orders API gets an access token for Ana. The signature, the issuer, the audience and the expiry are all right. What does the API know for sure?"
+      right: { text: "The login service issued it for this API", why: "That's all a signed text can say. Who sends it, and whether Ana is still allowed in, are other questions." }
+      wrong:
+        - { text: "The request comes from Ana's own device", why: "A bearer token works for whoever holds a copy. Proof of the sender needs a key on the device, as in DPoP." }
+        - { text: "Ana's account is active at this moment", why: "The token tells you about the moment it was made. A block one minute later isn't in it." }
+        - { text: "Nobody has read the token's content on its way", why: "The parts are only encoded, not encrypted. The signature shows changes, and it doesn't hide anything." }
+    - name: "One secret or a pair of keys"
+      read: ["Choosing an algorithm"]
+      id: twelve-services-one-secret
+      ask: "Twelve services check tokens with the same HS256 secret. Someone breaks into the smallest one, which only resizes pictures, and reads its settings. What can they do now?"
+      right: { text: "Create tokens for any user, and all twelve accept them", why: "With HS256, checking and signing need the same secret. With ES256, this service would hold only a public key." }
+      wrong:
+        - { text: "Check tokens, but not create any, as only the login service signs", why: "That would be true with a key pair. An HS256 secret does both jobs, wherever it's stored." }
+        - { text: "Create tokens, but only with the picture service as the audience", why: "They write the content themselves, the audience included. The secret isn't tied to one service." }
+        - { text: "Read the content of tokens, which was hidden from them before", why: "Anyone with a copy of a token can read it. The secret is for signing, and it hides nothing." }
+    - name: "Five checks before you read it"
+      read: ["The checks, in order"]
+      quiz: "Walk me through how your API checks an incoming JWT."
+    - name: "When the token picks the algorithm"
+      read: ["Algorithm confusion"]
+      quiz: "Explain the JWT algorithm confusion attack. How do you prevent it?"
+    - name: "Changing a key without errors"
+      read: ["Key sets, and changing a key"]
+      id: signing-key-has-leaked
+      ask: "The private signing key was in a public repository for an hour. The new key is ready. A colleague starts the usual plan: publish, wait, sign, wait, remove the old key. What do you say?"
+      right: { text: "Take the old key out now, even if everybody has to refresh", why: "Until it's gone, a finder can sign tokens for any user. Caches trust it for some minutes more, so plan for that too." }
+      wrong:
+        - { text: "Keep to the plan, because a quick change makes requests fail", why: "That's right for a normal change. After a leak you want tokens from the old key to fail." }
+        - { text: "Shorten the life of tokens first, so that false ones end soon", why: "Whoever has the key writes the expiry themselves. Your setting counts only for tokens that you make." }
+        - { text: "Publish the old key under a new `kid`, so that old tokens fail", why: "The name changes, and the key is still trusted. A finder simply writes the new `kid` into the header." }
+    - name: "Taking a token back"
+      read: ["Taking a token back", "When a random string is better"]
+      quiz: "Your API accepts JWT access tokens. A user is blocked: how long can they still call it, and how do you shorten that?"
+    - name: "Don't believe the header"
+      read: ["Pitfalls and interview traps"]
+      id: partner-sends-the-key-address
+      ask: "A partner signs its tokens and changes keys often. It asks your API to load the key from the address in each token's `jku` header. What do you answer?"
+      right: { text: "No, we write the address of your keys into our own settings", why: "The partner can still change keys behind that address. A stranger can't point your server to a key of their own." }
+      wrong:
+        - { text: "Yes, if the address uses HTTPS and the certificate is valid", why: "Anyone can have an HTTPS address with a valid certificate. It proves who runs that host, not that it's your partner." }
+        - { text: "Yes, if the token's signature fits the key that we find there", why: "An attacker signs with their own key and points to it, so it always fits. The token would vouch for itself." }
+        - { text: "No, please put the public key itself into the token's header", why: "That's the same mistake without the download. The sender would still choose the key that checks them." }
+
+- topic: mobile-security/storing-data-on-the-phone
+  steps:
+    - name: "Deleted, and still on the phone"
+      read: ["Overview"]
+      quiz: "How do you make sure sign-out really removes the user's data?"
+    - name: "What a locked phone still gives away"
+      read: ["First ask what state the phone is in"]
+      id: stolen-on-the-tram
+      ask: "A phone is taken out of a pocket on the tram. Its owner had read a message ten minutes before, and now it's locked. Your app uses default files. How well does the system's encryption protect them?"
+      right: { text: "Hardly, because their keys stay in memory after the first unlock", why: "Background work needs these files. Give the worst data a stricter class, so that it closes with the screen." }
+      wrong:
+        - { text: "Fully, because locking the screen removes the keys from memory", why: "That happens only for data with a stricter class. Default files stay open until the phone restarts." }
+        - { text: "Not at all, because neither system encrypts the files of apps by default", why: "Both do. After a restart and before the first unlock, almost nothing of yours can be read." }
+        - { text: "Fully, because the sandbox closes when the app isn't running", why: "The sandbox keeps other apps out, running or not. It isn't a lock against somebody who reads the storage." }
+    - name: "Copies you didn't make"
+      read: ["The places where copies appear"]
+      id: answer-in-the-caches-folder
+      ask: "Your iPhone app loads account statements and never writes them to a file. A tester finds a complete server answer in the app's caches folder. What do you change?"
+      right: { text: "Let the server send `no-store`, and use an ephemeral session", why: "A default `URLSession` may keep answers on disk by itself. The header and an ephemeral session both tell it not to." }
+      wrong:
+        - { text: "Mark the caches folder with `isExcludedFromBackup`", why: "iOS doesn't back up this folder anyway. The answer would still be lying on the phone." }
+        - { text: "Cover the screen when the scene stops being active", why: "That hides the picture in the app switcher. The tester found the text of an answer, not a picture." }
+        - { text: "Release the answer from memory when the screen closes", why: "The copy on disk doesn't depend on your object. The network layer wrote it by itself when the answer came in." }
+    - name: "One keeps secrets, one keeps keys"
+      read: ["One stores secrets, the other stores keys"]
+      quiz: "What does a rooted or jailbroken phone change?"
+    - name: "When it opens, and whether it moves"
+      read: ["Two choices for every secret"]
+      quiz: "Where do you store a refresh token on iOS and on Android?"
+    - name: "A lock for the whole database"
+      read: ["When the whole database needs its own lock"]
+      quiz: "When would you encrypt the local database, and where does the key come from?"
+    - name: "Backups, and what plugins decide for you"
+      read: ["Backups and new phones", "What Flutter and React Native change"]
+      code: one-key-on-two-phones
+    - name: "A failed read isn't a sign-out"
+      read: ["Pitfalls and interview traps"]
+      id: any-error-ends-the-session
+      ask: "Now and then, users of your iPhone app are signed out although they did nothing. If a Keychain read doesn't succeed, for whatever reason, the code deletes the session. What do you change?"
+      right: { text: "Delete it only if the item isn't there, and wait if the phone is locked", why: "`errSecInteractionNotAllowed` means \"not now\". The item is fine, and the next read after an unlock works." }
+      wrong:
+        - { text: "Read the item three times in a row, and delete the session after that", why: "A phone that is locked now is still locked a moment later. All three reads fail for the same reason." }
+        - { text: "Keep a second copy of the token in `UserDefaults` for such moments", why: "That's a readable file that also goes into backups. A secret needs one protected place, not a spare copy." }
+        - { text: "Store the token again after each failed read, and then go on", why: "If you couldn't read it, you have nothing to store. An item that is only locked needs no repair either." }
+
+- topic: mobile-security/reverse-engineering-and-tampering
+  steps:
+    - name: "What strangers read in your app"
+      read: ["Overview", "What is in an app file"]
+      id: gift-cards-before-launch
+      ask: "A blogger shows pictures of your unannounced gift cards. They come from your iPhone app in the App Store, where the feature is off. The server never mentioned it. How did the blogger get them?"
+      right: { text: "Images and JSON files in the package can be read as they are", why: "The App Store encrypts the program code only. Leave files for a secret feature out until you announce it." }
+      wrong:
+        - { text: "The App Store encrypts an app only if its developer asks for it", why: "It encrypts the code of every app. Pictures and other files in the package were never part of that." }
+        - { text: "The blogger signed the app again, and that decrypts the package", why: "A new signature decrypts nothing. For pictures there's no encryption that somebody would have to break." }
+        - { text: "The release build still had its debug symbols, pictures included", why: "Debug symbols hold names and line numbers of code. Pictures lie in the package in every build." }
+    - name: "What obfuscation hides"
+      read: ["See it on your own build", "What obfuscation is worth"]
+      id: name-gone-text-stays
+      ask: "Your Android code has a class `FraudRules` that uses the text `limit-500-review`. You turn on R8 with obfuscation, and no rule keeps the class. What does a stranger still find in the app file?"
+      right: { text: "The text, but no longer the class name", why: "Renaming changes names, not values. The app needs the text while it runs, so it has to be in the file." }
+      wrong:
+        - { text: "The class name, but no longer the text", why: "It's the other way round. The class gets a short, empty name, and the text stays as you wrote it." }
+        - { text: "Neither, because R8 scrambles both", why: "R8 doesn't encrypt text. Some commercial tools do, and then the app decrypts it when it runs." }
+        - { text: "Both, because R8 only removes unused code", why: "Removing unused code is one of its jobs. With obfuscation on, it also renames classes and methods." }
+    - name: "Secrets don't belong in an app"
+      read: ["Secrets: hide, or remove"]
+      quiz: "How do you protect an API key in a mobile app?"
+    - name: "Checks on somebody else's phone"
+      read: ["Tampering: what signing does and doesn't stop", "Root and jailbreak checks"]
+      quiz: "Would you block rooted or jailbroken phones?"
+    - name: "A statement that your server checks"
+      read: ["Attestation: a statement you can check elsewhere"]
+      quiz: "Explain App Attest from the first launch to a protected request."
+    - name: "One proof for one request"
+      read: ["The statement must belong to this request", "What the server decides"]
+      id: one-proof-four-thousand-coupons
+      ask: "One real iPhone signs one App Attest assertion, and a script sends it along with 4,000 different coupon requests. Your server finds the signature and the App ID correct each time. Which check is missing?"
+      right: { text: "That the signature covers this body and a challenge used only once", why: "A genuine statement about another request proves nothing about this one. The counter must also grow each time." }
+      wrong:
+        - { text: "That the phone isn't jailbroken when it signs the assertion", why: "It's a real phone, and it may be a perfectly normal one. The trick is that its one answer is used again." }
+        - { text: "That Apple still knows the key, asked again for each request", why: "The key is genuine, so this wouldn't help. After the registration, your server checks each signature without Apple." }
+        - { text: "That the assertion was sent through a pinned connection", why: "Pinning protects honest users from a stranger in the network. Here the sender controls their own connection." }
+    - name: "Turning it on without angry users"
+      read: ["Rolling it out without hurting users"]
+      id: old-phones-cant-book
+      ask: "On Monday your clinic app starts to refuse bookings when the attestation fails. By noon, hundreds of patients with older phones can't book. What should have come first?"
+      right: { text: "Two weeks of collecting results, with nobody blocked", why: "Then you know how often honest phones fail, by model and version, and which actions are worth the trouble." }
+      wrong:
+        - { text: "A demand for the strongest verdict, so that results are clearer", why: "Even more honest phones fail that one, for example those without recent security patches." }
+        - { text: "A loop in the app that asks again until the attestation succeeds", why: "An old phone fails each time. You only add waiting, and more load on the vendor's service." }
+        - { text: "A list of all the phone models that you'll let through unchecked", why: "Without measuring, you don't know which models belong on it. And anyone can claim to be such a model." }
+    - name: "Promises that these tools don't make"
+      read: ["Pitfalls and interview traps"]
+      id: competitor-describes-the-api
+      ask: "Your app pins its server certificate correctly. Even so, a competitor knows every request of your private API. How is that possible?"
+      right: { text: "They ran the app on their own phone and changed the pinning check", why: "The check is code on a phone that they control. Pinning protects your users from others, not your API from them." }
+      wrong:
+        - { text: "They read the traffic of your users in a public Wi-Fi network", why: "That's exactly what TLS prevents, and pinning makes it even harder. Nobody in the network sees the requests." }
+        - { text: "They copied your certificate, which is public, onto their own server", why: "The certificate is public, but its private key isn't. Without that key, their server can't finish the connection." }
+        - { text: "They asked a certificate authority for a second certificate", why: "An authority shouldn't give them one. If it did, the pin would refuse it, because the key is a different one." }
+
+- topic: design-cases/secure-design-framework
+  steps:
+    - name: "How many doors does it open?"
+      read: ["Overview", "The clock"]
+      id: laptop-with-the-customer-list
+      ask: "Any of your 300 sales people can open all 50,000 customers. A laptop is stolen while its owner is logged in. Which design would have made the loss much smaller?"
+      right: { text: "Each person can open only the customers that they work with", why: "The open session now reaches perhaps 160 customers. What one stolen thing can reach is a design decision." }
+      wrong:
+        - { text: "Each login needs a second factor from the person's phone", why: "The thief doesn't have to log in. The session is open, and the second factor was asked for long ago." }
+        - { text: "The customer table is encrypted on the disk of the database", why: "The database decrypts for the API, and the API answers an open session. That helps against a stolen disk." }
+        - { text: "All connections use TLS with a certificate that the app pins", why: "That stops somebody on the network. The thief sits at an honest end of the connection." }
+    - name: "What is worth stealing"
+      read: ["Step 1: What is worth stealing"]
+      id: worst-pair-in-the-gym-app
+      ask: "You design an app for a gym, and members book classes in it. The owner fears one headline: \"Burglars used our app\". Which data do you keep apart, and join only for people who need both?"
+      right: { text: "Home addresses and class times, because they show when nobody is at home", why: "Each of the two is fairly harmless alone. The combination is the asset, and that's a hint for the design." }
+      wrong:
+        - { text: "Names and profile pictures, because they show who the members are", why: "That's private, and it can be misused. It tells a burglar neither where to go nor when." }
+        - { text: "Emails and password hashes, because they lead into the accounts", why: "They need protection in every app. For this headline, ask which data a burglar can use directly." }
+        - { text: "Card digits and invoices, because they show who has money", why: "It may show who is worth a visit. An address and a safe time are what makes the visit possible." }
+    - name: "Where attackers begin"
+      read: ["Step 2: Where attackers start"]
+      quiz: "The interviewer says: \"Assume the attacker already has a valid login.\" What changes?"
+    - name: "Arrows, limits, and one line per threat"
+      read: ["Step 3: The drawing, with boundaries", "Step 4: One line per threat"]
+      id: cleaning-company-loses-its-key
+      ask: "A cleaning company's server asks your hotel API which rooms are empty. Its key is stolen. What decides how much the thief can read?"
+      right: { text: "What this caller is allowed to ask for at most", why: "If the key can read only room numbers and times, no guest is named. Write this limit beside the arrow in your drawing." }
+      wrong:
+        - { text: "How long and how random the key is", why: "That decides whether somebody can guess it. This key was stolen, so its quality no longer matters." }
+        - { text: "Whether the calls between the servers use TLS", why: "TLS protects the key on its way. The thief already has it, and uses TLS like everybody else." }
+        - { text: "Whether the guest table is encrypted at rest", why: "The API decrypts for every caller that it accepts. A stolen key looks like the real company." }
+    - name: "One decision, thought through"
+      read: ["Step 5: Two deep decisions"]
+      id: visit-moves-to-ben
+      ask: "At 8:50 the office gives Ana's 9:00 visit to Ben, same company. The server checks the door code rule at each read, and no code is stored on a phone. What happens after that?"
+      right: { text: "Ben can see the code, and Ana is refused at her next read", why: "The rule looks at the visit as it is now. No session has to end, and no list has to be cleaned up." }
+      wrong:
+        - { text: "Ben can see the code, and Ana too, until 15 minutes after the visit", why: "The time window is only one of the conditions. The visit's carer must also match, and that's Ben now." }
+        - { text: "Ben can see the code only after he has logged in again", why: "That would be so if the rights were written into his token at login. Here they are read from the visit." }
+        - { text: "Ben is refused, because the visit was planned for somebody else", why: "The rule doesn't know the history. It compares the user with the carer who is assigned now." }
+    - name: "How would you know?"
+      read: ["Step 6: Notice, stop, leave"]
+      id: green-dashboard-stolen-session
+      ask: "In one evening, a stolen session opened 600 patient files, one after another. Its user had the right to open each of them. Which number would have shown it?"
+      right: { text: "Files opened per person, compared with a normal day", why: "Every request was allowed and got a clean 200. Only the amount is strange, and only for this one person." }
+      wrong:
+        - { text: "Failed logins per hour, across the whole site", why: "The session was already open, so nobody tried to log in. This number finds leaked passwords being tried." }
+        - { text: "The share of `403` answers for each route", why: "This shows somebody who asks for things they may not have. Here, nothing was refused." }
+        - { text: "Requests per second for the whole service", why: "600 requests in an evening disappear among all the others. The total hides what one person does." }
+    - name: "Sounding senior"
+      read: ["Decisions you'll be asked to defend", "What each level sounds like"]
+      id: better-answer-about-a-stolen-account
+      ask: "\"What if a stranger gets into a support agent's account?\" A candidate answers: \"We have a second factor, and the data is encrypted.\" What does this answer need most to sound senior?"
+      right: { text: "What that account can reach, how you'd notice, and who closes it", why: "It counts the loss and says how it stops. A list of features leaves the interviewer to work that out." }
+      wrong:
+        - { text: "Which second factor it is, which cipher, and where the keys are", why: "More detail about the same two features. The stranger is already in, and the API decrypts for this account." }
+        - { text: "That there are also a firewall, pinning and a yearly security test", why: "That's a longer list of controls. None of them says what the stranger can do with the account." }
+        - { text: "That all agents get a training on false emails twice a year", why: "It makes the case rarer. The question starts after it has happened, so the design has to answer for that day." }
+    - name: "Too strict to be safe"
+      read: ["Pitfalls and interview traps"]
+      id: one-login-for-the-ward
+      ask: "Nurses must type a long password for each note they open. Two weeks later, the whole ward uses one login that is never closed. What do you change in the design?"
+      right: { text: "Make the safe way quick, such as a badge and a short code", why: "People in a hurry take the fast way. If that's also the safe way, each nurse has their own login again." }
+      wrong:
+        - { text: "Close each session after two minutes without activity", why: "That makes the safe way even slower. The ward will find something that keeps the session awake." }
+        - { text: "Keep the password rule, block the shared login, and repeat the training", why: "The reason for the shared login is still there, so another way round will follow within days." }
+        - { text: "Give up on personal logins, since nurses are trusted staff", why: "Then the log can't say who read what, and one curious person stays invisible. The checks aren't the problem, their speed is." }
+
+- topic: login-and-identity/passwords-and-passkeys
+  steps:
+    - name: "What a slow hash buys"
+      read: ["Overview", "What a slow hash buys"]
+      quiz: "How do you store passwords, and why not SHA-256?"
+    - name: "The hash costs you something too"
+      read: ["Which algorithm and which numbers"]
+      id: login-servers-out-of-memory
+      ask: "Your login servers use Argon2id with 64 MiB. On Monday at nine, 200 people log in at the same moment, and the servers run out of memory. What do you change first?"
+      right: { text: "Let only about one hash per core run at once, and queue the rest", why: "More at once doesn't finish sooner, it only takes more memory. The queue also protects you from floods of wrong passwords." }
+      wrong:
+        - { text: "Run more hashes in parallel, so that the crowd is gone sooner", why: "The cores are the limit. In the test above, 40 at once were slower than 4, with far more memory." }
+        - { text: "Use a fast hash such as SHA-256 while the servers are busy", why: "Then a stolen table holds fast hashes, and common passwords fall in seconds. The slow hash is the protection." }
+        - { text: "Lock accounts after five attempts, so that fewer hashes are needed", why: "These are honest people with one attempt each. Locking also lets others shut your customers out on purpose." }
+    - name: "Rules that help, and rules that hurt"
+      read: ["The rules users should meet"]
+      id: rule-in-place-of-the-mix
+      ask: "A login has no second factor. Its rule: 8 characters with a capital, a digit and a symbol, and a new password every 90 days. Which rule do you propose in its place?"
+      right: { text: "15 characters or more, compared with a list of leaked passwords", why: "Length makes guessing hard, and the list stops long but common ones. A change is needed only when a password has leaked." }
+      wrong:
+        - { text: "12 characters with the same mix, and a new password once a year", why: "People meet a mix in the same few ways, with a capital first and a symbol last. A date alone is no reason to change." }
+        - { text: "The same mix and dates, but none of the last ten passwords again", why: "Then people count upwards, `Berlin-1`, `Berlin-2`. The new password can be guessed from the old one." }
+        - { text: "8 characters of any kind, and two secret questions for new devices", why: "8 is enough only if a real second factor always follows. The answers to such questions can often be found or guessed." }
+    - name: "The right password, the wrong person"
+      read: ["Credential stuffing: the right password, the wrong person"]
+      quiz: "What is credential stuffing, and why don't limits per IP address stop it?"
+    - name: "What a passkey signs"
+      read: ["What a passkey signs"]
+      quiz: "Explain to a product manager what a passkey is."
+    - name: "The weakest way in"
+      read: ["Synced, exported, lost", "Recovery is the weak door"]
+      id: accounts-with-passkeys-still-stolen
+      ask: "Half of your users have added a passkey. Accounts are still taken over with passwords that leaked elsewhere, and some of these accounts have a passkey. Why?"
+      right: { text: "Their password still works, and the attacker simply uses that", why: "An account is as strong as its weakest open door. Be suspicious of a password from a new device, and let users remove it." }
+      wrong:
+        - { text: "Their passkeys are synced, so they leaked together with the passwords", why: "The other site only had public keys, if any. The synced private keys are in the user's own account, encrypted." }
+        - { text: "Their passkeys report a counter of 0, so copies weren't noticed", why: "Synced passkeys normally report 0. It's no sign of an attack, and these logins used a password." }
+        - { text: "Their passkeys were used on a fake page that looked like yours", why: "A browser doesn't offer the passkey on another domain. That's what makes passkeys strong against phishing." }
+    - name: "Details that undo a good login"
+      read: ["Pitfalls and interview traps"]
+      id: challenge-comes-back-from-the-client
+      ask: "To stay without state, a server gives the browser a random passkey challenge. Later it takes the expected challenge from the same request as the signature. The library says \"valid\". What's wrong?"
+      right: { text: "An old recorded answer passes again, at any time", why: "Whoever sends the request supplies both values, so they always match. Keep the challenge on the server, and delete it at first use." }
+      wrong:
+        - { text: "A passkey that was made for another domain passes too", why: "The origin and the `rpId` are checked on their own, against your fixed values. The challenge doesn't change that." }
+        - { text: "Nothing, because the challenge is part of the signed data", why: "That shows which challenge was signed. It doesn't show that your server chose it just now." }
+        - { text: "Nothing, as long as the challenge has at least 16 random bytes", why: "Length stops guessing. An attacker with an old answer doesn't guess, they send the old challenge along with it." }
+
+- topic: mobile-security/login-on-mobile
+  steps:
+    - name: "Why the login opens in the browser"
+      read: ["Overview", "Why the browser, and not your own web view"]
+      quiz: "Why shouldn't an app show the login page in a web view?"
+    - name: "The way back into the app"
+      read: ["The way back is the weak point"]
+      id: another-app-uses-our-client-id
+      ask: "Another app on the phone starts a login with your client id and its own PKCE verifier. The browser still has the user's session, and the server doesn't ask. What keeps the code away from that app?"
+      right: { text: "An https redirect that only the app named by your domain receives", why: "The system checks your association file. So the code goes to your app, whoever started the flow." }
+      wrong:
+        - { text: "A PKCE challenge that is made with SHA-256 and not sent as plain text", why: "The other app does PKCE correctly, with its own verifier. PKCE shows only that one party began and ended the flow." }
+        - { text: "A random `state` that your app compares when the answer comes in", why: "Your app isn't part of this flow, so its check never runs. The other app gets the answer it asked for." }
+        - { text: "A client secret in the app, which the server wants with the code", why: "A secret inside an app can be read by anyone who has the app, just like the client id." }
+    - name: "No random sign-outs"
+      read: ["Staying signed in without random sign-outs"]
+      id: three-minutes-of-503
+      ask: "For three minutes the token endpoint answers every refresh with `503`. It changes and revokes nothing. Afterwards, 8,000 people have to sign in again. What did the app do wrong?"
+      right: { text: "It took every failed refresh as the end of the session", why: "Only a clear \"invalid\" from the token endpoint means that. After a `503` or a timeout, keep the token and try later." }
+      wrong:
+        - { text: "It sent the same refresh token twice, and that looks like a theft", why: "Trying again is fine here. The server changed nothing in this time, so the old token was still the current one." }
+        - { text: "It saved the new refresh token too late, after the access token", why: "There was no new refresh token in a `503`. This order matters when a refresh succeeds." }
+        - { text: "It kept the access token in memory, where it was lost", why: "Memory is the right place for it. With the refresh token, the app gets a new one when the server is back." }
+    - name: "What a fingerprint proves"
+      read: ["What a fingerprint proves"]
+      quiz: "How do you prove to the server that the user approved a payment on their own phone?"
+    - name: "Passkeys inside an app"
+      read: ["Passkeys inside an app"]
+      id: android-origin-is-refused
+      ask: "Signing in with a passkey works on your website and in your iPhone app. In the Android app the phone signs, but your server refuses the answer because of its origin. What do you add?"
+      right: { text: "The hash of the Android app's signing certificate, to the allowed origins", why: "Android apps don't send your web address. They name themselves by the certificate that signed the app." }
+      wrong:
+        - { text: "The `webcredentials:` entry for your domain, to the app's settings", why: "That's the link for iPhone apps, and it works already. Android uses `assetlinks.json` for it." }
+        - { text: "A second passkey for each user, because one works on one system only", why: "A passkey belongs to your domain, not to a system. The phone did sign, so it had the right one." }
+        - { text: "The web address of your site, to the headers that the app sends", why: "The server reads the origin from the signed data. A header from the app can't change it." }
+    - name: "Sign-out that really signs out"
+      read: ["Sign-out is a server operation"]
+      id: brother-lands-in-the-account
+      ask: "Ana signs out. The app deletes all its data, and your API ends her refresh token. Her brother taps \"Sign in\", the system browser opens, and he's in Ana's account without a password. What was forgotten?"
+      right: { text: "Her session at the login server, kept by the browser", why: "The browser still had its cookie, so the login server recognised Ana. Sign-out has to end this session as well." }
+      wrong:
+        - { text: "Her access token, which is valid for some minutes more", why: "The app had deleted it, and the brother went through a new login. That login gave him new tokens." }
+        - { text: "The push token that ties this phone to her account", why: "It should go too, or he sees her notifications. It can't sign anybody in." }
+        - { text: "The saved fingerprints, which now include his finger", why: "No fingerprint was asked for. The browser's session was enough." }
+    - name: "Promises a phone never gave"
+      read: ["Pitfalls and interview traps"]
+      id: only-from-the-registered-phone
+      ask: "A rule says: large transfers only from the one phone that the customer registered in the branch. How does the server recognise this phone?"
+      right: { text: "By a signature from a key made in this phone's hardware at registration", why: "That key can't be copied or moved. A second phone can sign in, but it can't produce this signature." }
+      wrong:
+        - { text: "By a sign-in with the passkey, whose private key never leaves the phone", why: "Most passkeys are synced to the user's other devices. They prove the account's owner, not one phone." }
+        - { text: "By a successful Face ID check that the app reports with the transfer", why: "It says that an enrolled face was there, on some phone. Changed code can also report it without any check." }
+        - { text: "By a random install id that the app saves and sends with each request", why: "An id is only text. It can be copied to another phone, or move there with a backup." }
+
+- topic: web-attacks-and-defences/ssrf-files-and-deserialisation
+  steps:
+    - name: "When your server makes the call"
+      read: ["Overview", "SSRF: borrowing your server's position"]
+      id: who-opens-the-address
+      ask: "Four features take something from strangers. In which one can a stranger choose an address that your server calls?"
+      right: { text: "Uploaded Word files are turned into PDFs on the server", why: "Such a file can link to a picture, and the converter fetches it from inside your network. No field is called \"URL\"." }
+      wrong:
+        - { text: "A profile page shows an `<img>` with an address that the user typed", why: "The visitor's browser loads that picture. Your server only prints the address." }
+        - { text: "The login redirects to the page named in its `next` parameter", why: "That can be an open redirect, which is a different bug. The browser follows it, not your server." }
+        - { text: "A search sends the typed words to the database as a parameter", why: "The database gets a value and compares it. Nobody opens a connection to an address in it." }
+    - name: "The address that gives out credentials"
+      read: ["The metadata address"]
+      quiz: "What is SSRF, and why is it worse in the cloud?"
+    - name: "Check where you really connect"
+      read: ["Why checking the URL text fails"]
+      quiz: "You validate the URL and refuse private addresses. How can the check still fail?"
+    - name: "Three questions about an upload"
+      read: ["Files: three different questions"]
+      id: upload-served-from-the-app
+      ask: "Users can upload any file. You save it under a random name in a storage bucket, where nothing is run. You serve it from `app.example.com` with the type that the uploader gave. What's still open?"
+      right: { text: "An HTML file with a script runs with your app's origin", why: "That's stored XSS through a file. Serve uploads from a separate domain, and don't trust the sender's type." }
+      wrong:
+        - { text: "A file name with `../` can write outside of the folder", why: "The client's name is never used for storing. The random name closed this one." }
+        - { text: "A PHP file can be started by opening its address", why: "Nothing is run in the bucket. That danger belongs to upload folders inside a web server's script directory." }
+        - { text: "Nothing, because nobody can guess the random names", why: "The uploader knows the address and can send it to others. Then the file opens in their browser." }
+    - name: "Small files that grow"
+      read: ["Archives, XML and pictures: small in, large out"]
+      id: tiny-picture-stops-the-service
+      ask: "Your thumbnail service refuses uploads over 5 MB. Then a PNG of 40 KB makes it run out of memory. Which check prevents that?"
+      right: { text: "Width times height from the file's header, before you decode it", why: "Memory depends on the number of pixels, not on the size of the file. One colour compresses to almost nothing." }
+      wrong:
+        - { text: "A lower limit for uploads, such as 1 MB, on the server", why: "40 KB would still pass. The size of a compressed file says little about the size of its content." }
+        - { text: "The type from the file's first bytes, compared with a list", why: "It's a real PNG, so it passes. The problem is how big the picture is, not what it is." }
+        - { text: "The width and height of the thumbnail, before you save it", why: "By then the whole picture has been unpacked in memory. The check has to come before the decoding." }
+    - name: "When data names code"
+      read: ["Deserialisation: when data names code"]
+      quiz: "What is unsafe deserialisation, and how do you get rid of it in an old Java system?"
+    - name: "A valid picture isn't a safe file"
+      read: ["Pitfalls and interview traps"]
+      id: opened-fine-stored-as-it-came
+      ask: "A service opens each uploaded photo with an image library. If that works, it stores the file exactly as it came. A reviewer worries about what may be hidden behind the picture data. What removes it?"
+      right: { text: "Storing a new picture, written from the decoded pixels", why: "Only the pixels survive. Whatever else was in the file isn't part of the new one." }
+      wrong:
+        - { text: "Checking that the first bytes belong to a known picture format", why: "They do, because it is a valid picture. The first bytes say nothing about the rest of the file." }
+        - { text: "Comparing the file's extension with what the library found", why: "Both can say \"PNG\" and be right. The extra data stays in the file." }
+        - { text: "Storing the file under a random name with the extension `.png`", why: "That protects your folders and hides the old name. The content is still the same, byte for byte." }
+
+- topic: cryptography/hashing-encryption-and-signatures
+  steps:
+    - name: "Choose the tool from the job"
+      read: ["Overview", "Start from the job"]
+      quiz: "What is the difference between hashing, encryption and signing?"
+    - name: "What a hash can't prove"
+      read: ["A hash has no key, so it proves no sender"]
+      id: hash-beside-the-file
+      ask: "A download page shows the SHA-256 of an installer. The page and the installer are on the same server. You download it, and the two values are equal. What do you know now?"
+      right: { text: "The file arrived just as it lies on that server", why: "The hash finds damage on the way. If somebody replaced the file on the server, they could replace the hash as well." }
+      wrong:
+        - { text: "The file is the one that the maker of the software built", why: "Only a signature by the maker, or a hash that reached you by a safer way, can show that." }
+        - { text: "Nobody has changed the file since it was published", why: "Whoever can change the file on this server can also write the new hash on the page." }
+        - { text: "Nothing, since two different files often have the same SHA-256", why: "Nobody has ever found two such files for SHA-256. That problem belongs to MD5 and SHA-1." }
+    - name: "A fingerprint with a key"
+      read: ["HMAC: a fingerprint with a key"]
+      quiz: "A privacy document says that phone numbers are anonymised because we store only their SHA-256. Do you agree?"
+    - name: "Encryption that notices changes"
+      read: ["AEAD: encryption that notices changes"]
+      id: yesterdays-open-command
+      ask: "A garage door gets its commands encrypted with AES-GCM, each with a new nonce. Somebody records the command \"open\" and sends the same bytes a day later. The door opens. What was missing?"
+      right: { text: "A counter in the message that the door remembers", why: "The old message is complete and its tag is correct. Only the door can notice that it has seen this number before." }
+      wrong:
+        - { text: "The id of the door as associated data", why: "That stops a command for one door from working at another. Here it's the same door." }
+        - { text: "A longer tag, so that a copied message fails", why: "The tag shows that nothing was changed, and nothing was. A copy has a valid tag of any length." }
+        - { text: "A random nonce in place of one that can be guessed", why: "The nonce travels with the message, so the copy brings the right one along. It may be public." }
+    - name: "The number that must never repeat"
+      read: ["The nonce: public, and never twice"]
+      quiz: "What is a nonce, and what happens if you use it twice?"
+    - name: "Two keys, two separate uses"
+      read: ["Two keys: signatures and key exchange"]
+      code: a-no-that-nobody-hears
+    - name: "Where good keys come from"
+      read: ["Randomness and one key per job"]
+      id: passphrase-to-key
+      ask: "An admin types a passphrase, and a tool turns it into the AES key for a backup. Today it takes the plain SHA-256 of the passphrase. The backup file may get stolen. What should the tool use?"
+      right: { text: "Argon2id, with a random salt stored beside the backup", why: "Each guess now costs real time and memory. People choose passphrases that a fast function lets a thief guess." }
+      wrong:
+        - { text: "HKDF, with a label for the job and a random salt", why: "HKDF is fast on purpose. It's right for deriving keys from a random key, and it doesn't slow down guessing." }
+        - { text: "SHA-256, with a random salt stored beside the backup", why: "A salt stops tables made in advance. Billions of guesses against this one file stay cheap." }
+        - { text: "HMAC-SHA-256, with a secret key built into the tool", why: "Everybody who has the tool has that key too. After that, guessing is as fast as before." }
+    - name: "Mistakes that still look encrypted"
+      read: ["Pitfalls and interview traps"]
+      id: update-installed-piece-by-piece
+      ask: "A device downloads a 2 GB update, encrypted as one AES-GCM message. To save memory, it decrypts and installs piece by piece. The tag comes at the very end. What do you change?"
+      right: { text: "Split the update into chunks, and check each chunk's tag before using it", why: "Then nothing unchecked is ever installed. Take a library made for this, because it also notices missing or swapped chunks." }
+      wrong:
+        - { text: "Check the tag at the end, and roll the installation back if it's wrong", why: "By then the device has already worked with false data, and that data may have changed the rollback too." }
+        - { text: "Use ChaCha20-Poly1305, since a stream cipher can check while it reads", why: "It also has one tag for the whole message, and that tag is checked at the end." }
+        - { text: "Compare the length of the file with the announced one before the first piece", why: "A changed file can have the same length. Length says nothing about the content." }
+
+- topic: secure-delivery/secure-code-review
+  steps:
+    - name: "One moved line opens the door"
+      read: ["Overview"]
+      id: test-for-a-moved-decorator
+      ask: "You want a test that turns red when somebody makes the salary mistake again: `@staff_only` above `@app.get`. Which one does it?"
+      right: { text: "Request `/salaries` without a login, and expect a refusal", why: "This goes the way of a real caller. Flask answers with the bare function, so the test sees `200`." }
+      wrong:
+        - { text: "Request `/salaries` as staff, and expect the list", why: "Staff get the list in both versions. A test of the allowed path never notices a missing check." }
+        - { text: "Call `salaries()` in Python as a stranger, and expect a refusal", why: "The name `salaries` is still the guarded version, so this stays green. The route uses the other one." }
+        - { text: "Look up the route in Flask's list, and expect it to exist", why: "The route exists before and after. The list doesn't tell you whether a guard is in front." }
+    - name: "Draw a map before you read"
+      read: ["Start with the map, not with line 1"]
+      id: where-to-begin-a-review
+      ask: "A change has 900 lines: 800 give the settings page a new look, 60 are tests, and 40 receive messages from a payment provider. You have fifteen minutes. Where do you begin?"
+      right: { text: "At the message handler, and then inwards to what it can change", why: "It's a new door, and money is behind it. Most of the other lines can be read quickly." }
+      wrong:
+        - { text: "At the settings page, because most lines mean most mistakes", why: "Risk doesn't follow the number of lines. A new look rarely lets anybody in." }
+        - { text: "At the tests, because they show what the code has to refuse", why: "They show what the author thought of. The hole is usually something that they didn't think of." }
+        - { text: "At the first file, because the order tells the author's story", why: "Files are sorted by name. And the author's story has nothing to say about the hole." }
+    - name: "Follow the identity and the data"
+      read: ["Two threads to follow"]
+      id: name-from-our-own-table
+      ask: "A nightly job puts customers' display names into a shell command that makes a PDF. The author says: \"No request reaches this job. The names come from our own table.\" What do you answer?"
+      right: { text: "Customers typed those names, so the command gets outside input", why: "The table only delays it. At the shell, ask what the worst name could do, and pass it as an argument without a shell." }
+      wrong:
+        - { text: "Fine, as long as only the job's own account can write that table", why: "The app writes there for every customer who changes a name. The value is still chosen by a stranger." }
+        - { text: "Fine, as long as the sign-up form checks the length of a name", why: "A short name can still hold signs that a shell acts on. The form doesn't know every later use." }
+        - { text: "The job should run by day, when somebody can watch its output", why: "Watching doesn't stop the command. The value has to be harmless at the place where it acts." }
+    - name: "Read what was deleted"
+      read: ["Read the red lines"]
+      quiz: "How do you review a pull request for security?"
+    - name: "Look for the line that isn't there"
+      read: ["Ask what isn't there", "What tools see and what they don't"]
+      quiz: "A scanner reports nothing on a change. Can you skip the security review?"
+    - name: "Decide where to slow down"
+      read: ["When to slow down"]
+      id: which-change-goes-slow
+      ask: "Four pull requests are waiting, and you have time to read one of them slowly, for security. Which one?"
+      right: { text: "Two lines in the lock file, in a change of help texts", why: "The lock file decides whose code you ship, and a text change has no reason to touch it. What is touched counts, not the size." }
+      wrong:
+        - { text: "600 lines of new colours, by somebody who started on Monday", why: "Size and a new colleague feel risky. Colours don't touch login, data or the build." }
+        - { text: "250 lines of extra tests for the date functions", why: "Tests of a pure function don't reach a user. A normal review is enough." }
+        - { text: "90 lines that make sorting faster in a staff table", why: "It works on data that the staff already see. That's a job for a performance review." }
+    - name: "A real diff, door by door"
+      read: ["The change", "Doors, identity, data"]
+      id: only-the-first-door-repaired
+      ask: "The author repairs only `invite`: it now uses `own_patient` and a token from `secrets`. A relative used the link, and then forwards the mail to a stranger with an account. What happens when the stranger opens it?"
+      right: { text: "They get in, since `accept` checks only that the token exists", why: "The invite isn't bound to one address, never expires and isn't used up. Each door needs its own look." }
+      wrong:
+        - { text: "They get `404`, since the relative has already used the invite", why: "Nothing marks the invite as used. The row stays, so the token works again and again." }
+        - { text: "They get `404`, since the invite holds the relative's address", why: "The address is stored, but `accept` never compares it with the account that is logged in." }
+        - { text: "They get `404` on the visits, since `own_patient` guards them", why: "The visits now use `can_read`, and that lets in everybody who is in `members`." }
+    - name: "Rank it, say it, close it"
+      read: ["The findings in order", "The comment", "The repaired version", "Tests that keep it closed"]
+      id: one-voucher-two-requests
+      ask: "A voucher route reads the voucher from Postgres, checks that it's unused, and then marks it as used. Two requests at the same moment both succeed. How do you repair it?"
+      right: { text: "Mark it in one statement that finds only an unused voucher", why: "The database lets one of the two win. The other finds no row and gets a refusal." }
+      wrong:
+        - { text: "Put both steps into one transaction, at the default level", why: "Both transactions can still read \"unused\" before either of them writes." }
+        - { text: "Read the voucher a second time, just before the update", why: "The gap gets smaller, and it's still there. Two requests can fall into it together." }
+        - { text: "Switch the button off in the app after the first tap", why: "Good for honest users. Somebody who sends two requests by hand never sees the button." }
+    - name: "Habits that miss the hole"
+      read: ["Pitfalls and interview traps"]
+      id: fourth-time-the-same-bug
+      ask: "For the fourth time this year you find a query without an owner check, each time by a different author. What makes this mistake impossible, and not only rarer?"
+      right: { text: "A query helper that can't be called without a user", why: "The lazy way is now the right way. An author who forgets the owner gets an error, not a hole." }
+      wrong:
+        - { text: "A training day about access checks, with these four as examples", why: "People know the rule and still forget it on a busy day. Training makes it rarer." }
+        - { text: "A second reviewer for each change that contains a query", why: "Two people can miss the same absent line. It also makes every change slower." }
+        - { text: "A line \"owner checked?\" in the pull request template", why: "After some weeks everybody ticks it without looking. Nothing stops a query that has no owner." }
+
+- topic: thinking-about-threats/secure-design-principles
+  steps:
+    - name: "A yes with a good reason"
+      read: ["Overview"]
+      id: outage-that-looks-healthy
+      ask: "A video service checks each play with a licence service. If that service can't be reached, the code allows the play. Tonight the licence service is down for an hour. What does the video service's own chart of 4xx and 5xx answers show?"
+      right: { text: "Fewer than usual, because nobody is refused any more", why: "The code turns each failed check into a success. Such an outage looks like a good evening, so nobody is called." }
+      wrong:
+        - { text: "Many 5xx errors, because each check now ends in an exception", why: "The exception is caught and becomes a yes. The caller never sees an error." }
+        - { text: "Many 403 errors, because no licence can be confirmed now", why: "That would be the picture if the code said no. This code says yes when it doesn't know." }
+        - { text: "The same as every evening, because licences are cached", why: "There's no cache in this story. The usual refusals of people without a licence are missing." }
+    - name: "Limit the damage of a break-in"
+      read: ["Least privilege limits the damage"]
+      quiz: "What is least privilege? Give an example from an API you could build."
+    - name: "A missing rule and a broken check"
+      read: ["Deny by default handles the case you forgot", "Fail closed is for the moment the check breaks"]
+      quiz: "What is the difference between \"deny by default\" and \"fail closed\"?"
+    - name: "Every time, on every path"
+      read: ["Complete mediation: every time, on every path"]
+      id: signed-link-after-the-last-day
+      ask: "Reports are opened with signed links that work for 7 days without a login. You promised a customer that access ends one hour after somebody leaves. A leaver's account was closed at once, but he still opens reports. What do you change?"
+      right: { text: "Let the links end after one hour at most", why: "A signed link is a yes from the past, and nobody asks again. Its lifetime is the longest delay." }
+      wrong:
+        - { text: "Delete the leaver's account completely, and don't just close it", why: "The link works without a login, so it doesn't notice that the account is gone." }
+        - { text: "Use longer signatures that can't be guessed", why: "Nobody guessed anything. The leaver has a real link with a valid signature." }
+        - { text: "Hide the reports page from people who have left", why: "The page isn't needed any more. The link in the mail or the browser history goes straight to the file." }
+    - name: "Layers that fail for different reasons"
+      read: ["Defence in depth means layers that fail for different reasons"]
+      id: a-real-second-layer
+      ask: "Users upload pictures. A pattern in the API decides which files are pictures. You want a second layer for the day when this pattern is wrong and lets an HTML page through. What do you add?"
+      right: { text: "Serve all uploads from a domain that has no login cookies", why: "Even if a page with a script gets through, it runs where there's no session to steal. This layer doesn't need the pattern." }
+      wrong:
+        - { text: "Run the same pattern again in the job that makes thumbnails", why: "The job makes the same mistake with the same file. Two layers that fail together are one." }
+        - { text: "Put the pattern into the app too, before the upload starts", why: "It has the same fault there. And a request sent by hand never passes the app." }
+        - { text: "Move the pattern into a library that all services share", why: "That's good for repairs. It's still one check, and one mistake now reaches everybody." }
+    - name: "Two people, and a safe lazy path"
+      read: ["Separation of duties needs a second person", "Secure defaults and simple mechanisms help the tired engineer"]
+      id: helper-that-shares-with-everyone
+      ask: "Your helper `share(file)` makes a public link unless the caller adds `private=True`. Three teams forgot it. What do you change so that forgetting does no harm?"
+      right: { text: "Links are private, and a caller must write `public=True` to open one", why: "The lazy call is now the safe one. And you can find every public link with a search in the code." }
+      wrong:
+        - { text: "`private=True` goes into the first example of the documentation", why: "Someone who types the call from memory doesn't look there. Forgetting still makes a public link." }
+        - { text: "Each public link writes a warning with the caller's name to the log", why: "The file is open before anybody reads the log. It helps you to count, not to prevent." }
+        - { text: "A script looks for public links each week and tells their owners", why: "That shortens the time, and a file can be copied on the first day." }
+    - name: "The client suggests, the server decides"
+      read: ["Never trust the client"]
+      quiz: "\"Never trust the client\": what does that mean for an app that your own team wrote?"
+    - name: "Where the principles get misused"
+      read: ["Pitfalls and interview traps"]
+      id: right-from-a-finished-project
+      ask: "In March a contractor needed the customer export for two weeks, and two managers approved it. In December his account is stolen, and the thief exports all customers. What would have prevented this export?"
+      right: { text: "An end date on the right, set when it was given", why: "The need ended in March and the right didn't. Rights grow by themselves and never shrink by themselves." }
+      wrong:
+        - { text: "Deny by default on the export route", why: "The route may well have it. A rule allowed this account, and nobody had taken the rule away." }
+        - { text: "A third manager who has to approve the right", why: "The approval in March was correct. The problem is that it still counted in December." }
+        - { text: "Failing closed when the permission service is down", why: "The service was up and gave its answer: this account may export." }
+
+- topic: mobile-security/network-security-and-pinning
+  steps:
+    - name: "Encrypted, but to whom?"
+      read: ["Overview"]
+      id: prove-that-the-app-refuses
+      ask: "You take over an app. All its addresses start with `https`, and it has worked for two years. What shows you that it really checks the server's certificate?"
+      right: { text: "The app refuses a test server with a home-made certificate", why: "A safe and an unsafe app behave the same with a good server. You need a server that must be refused." }
+      wrong:
+        - { text: "A recording of its traffic shows nothing readable", why: "An app that accepts any certificate also encrypts. The recording doesn't show who holds the other end." }
+        - { text: "An online test gives your server's TLS setup the best grade", why: "That tests the server. The check that may be missing is in the app." }
+        - { text: "Two years without a single certificate error in the logs", why: "An app that accepts everything never has such an error. The silence fits both cases." }
+    - name: "What TLS hides, and what it doesn't"
+      read: ["Two checks, and what stays visible"]
+      id: what-the-hotel-learns
+      ask: "A guest uses a divorce lawyer's app in a hotel. The app uses TLS correctly, without Encrypted Client Hello. The hotel records all traffic on its Wi-Fi. What does it learn?"
+      right: { text: "That this phone talks to the lawyer's server, and when", why: "Host name, IP address, time and amount stay visible. For some apps the name alone says a lot." }
+      wrong:
+        - { text: "Which pages of the app were opened, but not their text", why: "Paths are part of the encrypted request. Only the host name is usually visible." }
+        - { text: "Nothing about the lawyer, since the traffic is encrypted", why: "The content is hidden, but the phone usually sends the server's name openly at the start." }
+        - { text: "Everything, if the hotel has a valid certificate of its own", why: "That certificate is for the hotel's name. The app would refuse it for the lawyer's host." }
+    - name: "Whose certificates the phone trusts"
+      read: ["Whose certificates does the phone trust?"]
+      quiz: "A user installs a root certificate on their phone. What happens to your app on iOS and on Android?"
+    - name: "Which code follows the rules files"
+      read: ["The rules files"]
+      id: proxy-that-saw-nothing
+      ask: "A tester sets a proxy in the phone's Wi-Fi settings and uses your Flutter app, which sends its calls with Dart's `HttpClient`. The app works, and the proxy shows none of its calls. The report says \"safe\". What do you reply?"
+      right: { text: "Dart went past the proxy, so its traffic wasn't tested", why: "Dart ignores the phone's proxy setting. An empty list means that the tester looked in the wrong place." }
+      wrong:
+        - { text: "Right: the pins in the XML file made the app refuse the proxy", why: "Dart's client doesn't read that file. And an app that refuses the proxy wouldn't work." }
+        - { text: "Right: the system hides an app's calls from every proxy by default", why: "Android and iOS send the calls of their own network code through the proxy that is set." }
+        - { text: "The proxy's certificate must be installed first, then the calls show", why: "Without it, you'd see failed connections in the proxy and errors in the app. Here there was nothing." }
+    - name: "Against whom a pin helps"
+      read: ["What pinning adds, and against whom"]
+      id: who-does-a-pin-stop
+      ask: "Your iPhone app checks certificates in the normal way. Now somebody proposes a pin. Which of these attackers would the pin stop, although the normal check doesn't?"
+      right: { text: "A fake helpdesk that talks a user into trusting its root certificate", why: "After that, the normal check accepts the helpdesk's server. The pin still asks for your own key." }
+      wrong:
+        - { text: "A stranger on the same Wi-Fi with a certificate made at home", why: "The normal check already refuses it, because no trusted root signed it." }
+        - { text: "A competitor whose script reads all prices from your API", why: "The script doesn't run your app, so it never meets the pin." }
+        - { text: "A researcher who studies the app's calls on her own phone", why: "The owner of a phone can remove the pin with a tool. It only takes a little longer." }
+    - name: "Should you pin at all?"
+      read: ["So should you pin in 2026?"]
+      quiz: "Would you use pinning in a banking app today?"
+    - name: "Change a key without an outage"
+      read: ["How a key changes without an outage"]
+      quiz: "It's 00:10. All requests from your apps fail, the website works, and the servers show no errors. What do you do?"
+    - name: "Old advice you'll still hear"
+      read: ["Pitfalls and interview traps"]
+      id: pins-past-their-date
+      ask: "An old version of your Android app has a `pin-set` that expired last month. Your server now has a key that isn't in it, with a valid public certificate. What does this app do?"
+      right: { text: "It connects, with the normal certificate check only", why: "After the date Android ignores the pins, and the usual rules still count. That's why an expiry belongs in every `pin-set`." }
+      wrong:
+        - { text: "It refuses until the user installs an update", why: "That's what happens before the date, or without one. The expiry is there to prevent it." }
+        - { text: "It connects, and accepts any certificate from now on", why: "Only the extra rule ends. A certificate for another name or from an unknown root is still refused." }
+        - { text: "It asks the user whether to trust the new key", why: "Neither platform asks this in an app. A failed check is an error for your code." }
+
+- topic: mobile-security/webviews-deep-links-and-ipc
+  steps:
+    - name: "Three doors, and who can knock"
+      read: ["Overview", "Three doors, and who can knock"]
+      id: upload-for-a-stranger
+      ask: "Your app may read the user's photos. Another app on the phone may not. It starts your exported screen with \"upload the newest photo to this address\", and your app does it. What went wrong?"
+      right: { text: "Your app used its own rights for a caller that doesn't have them", why: "This is the confused deputy. Ask who is calling and what this caller may have, or make the door harmless for all." }
+      wrong:
+        - { text: "Android let an app without the permission open a photo", why: "The other app never opened one. Your app did, and it had the permission." }
+        - { text: "The user gave your app access to all photos, not to a few", why: "Less access makes the damage smaller. The caller could still ask for each photo that you may read." }
+        - { text: "The address wasn't checked for `https` before the upload", why: "The photo would then go to the stranger over a safe connection. It would still go to the stranger." }
+    - name: "A bridge is an API"
+      read: ["WebViews: the bridge is an API"]
+      quiz: "What can go wrong with a WebView that has a JavaScript bridge?"
+    - name: "When the script runs in your own page"
+      read: ["A bridge can't tell your script from an injected one"]
+      id: injected-script-wants-to-pay
+      ask: "Your own page in a WebView has a bridge with `pay(amount, to)`. The origin check is exact. Somebody finds a way to inject a script into this page. What still protects the user's money?"
+      right: { text: "A native screen on which the user must confirm the payment", why: "A page can call the bridge, but it can't tap a native button. The user sees the amount and the receiver." }
+      wrong:
+        - { text: "The origin check, since the script came from another server", why: "An injected script runs as part of your page and has its origin. The check says yes." }
+        - { text: "A check of `isMainFrame`, since injected scripts run in an iframe", why: "This script runs in the page itself, so the call comes from the main frame." }
+        - { text: "An `HttpOnly` session cookie, since the script can't read it", why: "It protects the cookie from being copied. The script doesn't need it to call `pay`." }
+    - name: "Where a page may go"
+      read: ["Where a page may go"]
+      id: address-that-skips-the-check
+      ask: "Your Android app checks each address in `shouldOverrideUrlLoading`, by exact host. A push message holds an address, and the app gives it to `loadUrl`. A foreign page appears next to your bridge. Why?"
+      right: { text: "That callback isn't called for an address you load yourself", why: "Check before each `loadUrl` too. And the origin check in the bridge has to hold in any case." }
+      wrong:
+        - { text: "That callback runs only after the page has been shown", why: "It runs before a navigation and can stop it. It just isn't asked in every case." }
+        - { text: "An address from a push message counts as the app's own", why: "Android knows nothing about where the text came from. Your code decided to load it." }
+        - { text: "An exact match accepts subdomains that you don't own", why: "An exact match accepts only the hosts on the list. `endsWith` is the check with such gaps." }
+    - name: "Links that aren't yours"
+      read: ["Links: hijacking and forged requests"]
+      quiz: "How do you secure deep links in a mobile app?"
+    - name: "Android components are doors"
+      read: ["Android: components are doors"]
+      quiz: "What is an exported component on Android, and how do you decide whether one should exist?"
+    - name: "The doors of an iOS app"
+      read: ["iOS: fewer doors, but not zero"]
+      id: balance-on-a-locked-phone
+      ask: "Your bank app asks for Face ID when it opens. Its own App Intent, \"Read my balance\", uses a default file and default settings. Siri works on the lock screen. A finder asks the locked phone for the balance. What happens?"
+      right: { text: "It reads the balance aloud, and asks for nothing", why: "By default such an intent runs without authentication, also on a locked phone, and never meets your Face ID screen. Set `authenticationPolicy`." }
+      wrong:
+        - { text: "It asks for Face ID, as the phone is locked", why: "It would with a stricter `authenticationPolicy`. The default runs on a locked phone." }
+        - { text: "It opens the app, which asks for Face ID", why: "An intent can answer in the background without the app's screens. Your check at the start isn't in its way." }
+        - { text: "It waits, and runs after the next unlock", why: "Nothing holds it back by default. Your code has to say that this intent needs an unlocked phone." }
+    - name: "Doors you thought were shut"
+      read: ["Pitfalls and interview traps"]
+      code: broadcast-from-a-stranger
+
+- topic: authorisation/roles-attributes-and-relationships
+  steps:
+    - name: "Three questions in one role name"
+      read: ["Overview", "One question with four parts"]
+      id: area-in-a-role-name
+      ask: "A delivery company has the roles `courier_north`, `courier_south` and 30 more like them. A courier may open the parcels of their own area. What do you do with the area?"
+      right: { text: "Store which courier works in which area, and compare it with the parcel", why: "The area is a link between a person and some parcels. One role `courier` is then enough, and a new area is one new row." }
+      wrong:
+        - { text: "Keep it in the role, and let a script create the roles for new areas", why: "The script saves typing. The list still grows with each area, and nobody can check it any more." }
+        - { text: "Move it into permissions such as `parcel:north:read`, with one role", why: "Now the permissions multiply in place of the roles. The fact about the person is still hidden in a name." }
+        - { text: "Let the app send the area with each request, and filter by that", why: "The caller would choose their own area. The fact has to come from your side." }
+    - name: "What a role can and can't say"
+      read: ["Roles: easy to explain, easy to explode"]
+      id: another-role-may-approve
+      ask: "In 25 places the code asks `user.role == \"manager\"`: for holidays, budgets, contracts. The new role `team_lead` may approve holidays only. Which change also saves work for the next role?"
+      right: { text: "Ask for a permission such as `holiday:approve`", why: "The code names the action, and one table says which role has it. The next role is a new row." }
+      wrong:
+        - { text: "Compare with one shared list of leading roles", why: "The 25 places ask about different actions. A shared list would give team leads budgets and contracts too." }
+        - { text: "Let `team_lead` inherit from `manager`", why: "Then a team lead may do all that a manager may. You wanted holidays only." }
+        - { text: "Add `team_lead` in the places about holidays", why: "It works today. For the next role, somebody has to search through all 25 places again." }
+    - name: "Rules that compare facts"
+      read: ["Attributes: rules over facts"]
+      id: nobody-approves-their-own
+      ask: "Everybody in finance may enter expense reports and approve them. Nobody may approve their own. Finance people travel too, so they enter reports of their own. How do you express this?"
+      right: { text: "A rule that compares the author of the report with the caller", why: "The answer depends on who created this one report. A role doesn't know that, and an attribute of the report does." }
+      wrong:
+        - { text: "Two roles, `enter` and `approve`, and nobody gets both of them", why: "Then the people who approve could never enter their own travel costs, and they have to." }
+        - { text: "No \"Approve\" button beside a report that the user has entered", why: "That's friendly. A request sent without the page would still be accepted." }
+        - { text: "An extra role for the head of finance, who approves every report", why: "The head of finance travels too, and could then approve their own report." }
+    - name: "Access as a path between things"
+      read: ["Relationships: access is a path"]
+      quiz: "Explain RBAC, ABAC and ReBAC with one example each."
+    - name: "Where the check has to stand"
+      read: ["Where the check stands"]
+      quiz: "Where should an authorisation check live: gateway, middleware, service or database?"
+    - name: "What a policy engine is worth"
+      read: ["What a policy engine gives you"]
+      id: removed-but-still-inside
+      ask: "Project members are in your database, and OpenFGA answers who may open a project. On Monday you delete Ben from the members table. On Friday he still opens the project. What is missing?"
+      right: { text: "Code that also deletes Ben's link in OpenFGA", why: "The engine is a second copy of the truth. It knows only the links that your service writes and deletes there." }
+      wrong:
+        - { text: "A rule in OpenFGA that refuses all former members", why: "For OpenFGA, Ben isn't a former member. It still has the link that makes him a current one." }
+        - { text: "A shorter lifetime for the login token that Ben uses", why: "The token says who he is, and he's still Ben. The engine then answers yes." }
+        - { text: "A restart, so that OpenFGA reads the members table again", why: "It never reads your tables. It has its own store of links, and that survives a restart." }
+    - name: "When an old answer is too old"
+      read: ["Old answers: caches and the revoked member"]
+      id: admin-until-the-token-ends
+      ask: "Roles are inside the access token, which lives for an hour. If you take somebody's admin role away, the customer export must be closed to them at once. Other pages may lag. What do you do?"
+      right: { text: "The export reads the current role from the database", why: "One sensitive route pays for a fresh answer, and the rest stays fast. Decide it per action." }
+      wrong:
+        - { text: "Taking the role away also deletes the person's refresh token", why: "That stops new tokens. The access token that they already have still says \"admin\" for up to an hour." }
+        - { text: "The app signs the person out when it learns of the change", why: "A copy of the token works without the app. And until it learns of it, nothing happens." }
+        - { text: "The export checks the token's signature and expiry again", why: "Both are fine. The token was correct when it was made, and only its content is out of date." }
+    - name: "The fact that didn't arrive"
+      read: ["Pitfalls and interview traps"]
+      id: rule-without-its-fact
+      ask: "In OPA, `default allow := false`. One rule allows nurses to write if `not input.record.locked`. One day the service forgets to send the field `locked`. The record is locked. What does OPA say?"
+      right: { text: "Yes: the ban is unknown, so `not` is true and the rule matches", why: "The default counts only when no rule matches. Ask for `input.record.locked == false`, and a missing field gives no." }
+      wrong:
+        - { text: "No: a missing fact means that the rule can't match, so the default counts", why: "That's true for a rule that needs the field. Here `not` turns the missing value into a yes." }
+        - { text: "No: OPA stops with an error, because the input is incomplete", why: "OPA treats a missing field as undefined and goes on. It reports nothing without a schema or a check of your own." }
+        - { text: "No: OPA loads the record itself when the input lacks a field", why: "OPA works with the facts that you hand over. It doesn't know your database." }
+
+- topic: api-security/rate-limits-and-abuse
+  steps:
+    - name: "Limits that worked, and a big bill"
+      read: ["Overview"]
+      quiz: "Finance reports a text message bill five times higher than normal. How do you find out what happened, and what do you change?"
+    - name: "Four jobs with one name"
+      read: ["Four jobs that people call \"rate limiting\""]
+      id: exports-that-stop-the-server
+      ask: "Each customer may make 100 calls a minute, and all of them stay below that. On Monday morning 60 customers each start one large export, and the server runs out of memory. Which limit is missing?"
+      right: { text: "A cap on exports that run at the same time", why: "This is about staying alive, so count the work in progress. When the cap is reached, the next one waits." }
+      wrong:
+        - { text: "A lower number of calls per customer and minute", why: "Each of them made one call. No limit per customer notices 60 different customers." }
+        - { text: "A daily budget of exports for each customer", why: "One a day is within every budget. A budget protects money or stock, not memory at nine o'clock." }
+        - { text: "A sliding window in place of a fixed one", why: "That's about how calls are counted at the edge of a minute. One call each stays one call." }
+    - name: "Choose what to count"
+      read: ["What to count, and how cheap it is to change"]
+      quiz: "How do you protect a login endpoint against password guessing?"
+    - name: "What each layer can know"
+      read: ["Layers, from cheap to clever"]
+      id: rule-for-new-accounts
+      ask: "\"An account that is younger than a day may reserve two concert tickets at most.\" Your CDN can count requests by address, path and cookie. Where does this rule go?"
+      right: { text: "Into your service, beside the code that reserves", why: "Only your code knows the age of the account and what it has reserved. The CDN stops floods before that." }
+      wrong:
+        - { text: "Into the CDN, so that a refused request costs you nothing", why: "Cheap, but the CDN can't see how old an account is, or how many tickets are in one request." }
+        - { text: "Into the CDN, with the session cookie as the thing to count", why: "Then it counts requests per session. A new login gives a new cookie, and the count starts again." }
+        - { text: "Into the app, which knows when the user signed up", why: "That's good for a clear message. A script that sends requests by itself never opens the app." }
+    - name: "What your answer tells the attacker"
+      read: ["The answer is part of the defence"]
+      id: bidders-locked-out
+      ask: "An auction site locks an account for a day after five wrong passwords. Just before an auction ends, somebody types five wrong passwords for each of the other bidders. What is a better rule?"
+      right: { text: "Slow the tries down, and ask for a second factor", why: "Guessing stays too slow to pay off, and the owner still gets in. A lock is a weapon for anyone who knows a name." }
+      wrong:
+        - { text: "Lock the account for an hour, and not for a day", why: "An hour is enough to miss the end of an auction, and the five tries can be repeated." }
+        - { text: "Lock the address of the caller, and not the account", why: "An attacker with many addresses can then go on guessing at one account without any limit." }
+        - { text: "Lock the account only after fifty wrong passwords", why: "A script types fifty as easily as five. The bidders are locked out a few seconds later." }
+    - name: "A budget for what costs money"
+      read: ["Tokens for the speed, budgets for the money"]
+      quiz: "An endpoint calls a paid model API. How do you limit it?"
+    - name: "Make abuse more expensive"
+      read: ["Raising the price"]
+      id: first-day-of-attestation
+      ask: "Your sign-up now receives a signed statement from App Attest or Play Integrity. On the first day, 4% of the calls come without a valid one. What does the server do with them?"
+      right: { text: "It lets them in and records the result, beside other signals", why: "First find out who the 4% are. Old phones and phones without Google services fail too, and those are customers." }
+      wrong:
+        - { text: "It refuses them, because every real phone can prove itself", why: "Old devices and phones without Google services can't. You'd turn honest people away on day one." }
+        - { text: "It refuses them, and lets in the other 96% without more checks", why: "A drawer of real phones passes as well. The statement is one signal, not proof of a good user." }
+        - { text: "It lets them in, and ignores the result until every phone passes", why: "Some honest phones will never pass. Without the results, you don't learn who fails, and you can't decide what to do." }
+    - name: "Limits that are easy to walk around"
+      read: ["Pitfalls and interview traps"]
+      id: guesses-on-another-route
+      ask: "`/v2/login` has a good limit on guesses. An attacker guesses passwords through the old `/v1/login`, which you had forgotten. How do you make sure that the next forgotten route is covered too?"
+      right: { text: "Count in the function that checks the password", why: "Every route that can answer \"is this the password?\" has to call it. Nobody needs a complete list of routes." }
+      wrong:
+        - { text: "Switch `/v1/login` off, and give `/v2/login` a lower limit", why: "That closes this one. The password reset or a GraphQL call may still answer the same question." }
+        - { text: "Set the same limit at the CDN for all paths with `login`", why: "It covers the names that you thought of. The next route may be called `/session`." }
+        - { text: "Count per address over all routes, a hundred calls a minute", why: "That still allows 144,000 guesses a day from one address, and attackers have many addresses." }
+
+- topic: secure-delivery/dependencies-and-supply-chain
+  steps:
+    - name: "A known hole or a bad package"
+      read: ["Overview", "Three lines, 151 packages"]
+      quiz: "What is the difference between a vulnerable and a malicious package, and why does it matter?"
+    - name: "What a lock file promises"
+      read: ["What a lock file promises"]
+      quiz: "What does a lock file protect you from, and what not?"
+    - name: "How bad code gets in"
+      read: ["How bad code gets in"]
+      code: the-stranger-has-a-newer-one
+    - name: "Do we need it at all?"
+      read: ["Choosing one"]
+      id: package-for-thirty-lines
+      ask: "You need to cut a text after a number of characters, at the end of a word. A popular package does it. It brings nine others, and its only maintainer hasn't released anything for three years. What do you do?"
+      right: { text: "Write the thirty lines yourself, with some tests", why: "You understand them, and there's nobody new to trust. The cheapest dependency to secure is the one you didn't add." }
+      wrong:
+        - { text: "Take it, and pin the exact version of all ten packages", why: "Pins keep a bad version out until you update. If a hole is found, nobody is there to repair it." }
+        - { text: "Take it, because a popular package is read by many people", why: "Popular means installed often, not read often. The nine others come along unread as well." }
+        - { text: "Copy all ten packages into your repository", why: "Now their code is yours to maintain, and scanners may not recognise it any more." }
+    - name: "Which finding comes first"
+      read: ["From a list of findings to two decisions"]
+      id: which-finding-today
+      ask: "Your scanner shows four findings in one Node service. Which one do you repair today?"
+      right: { text: "CVSS 7.5, in the parser for request bodies, listed in KEV", why: "Attackers use it now, and any request reaches it. A lower score doesn't make up for that." }
+      wrong:
+        - { text: "CVSS 9.8, in the test runner, published this morning", why: "The test runner isn't in production, and no customer sends it a request. It comes with the next updates." }
+        - { text: "CVSS 9.1, in an image function that your code never calls", why: "CVSS says how bad it could be, not how likely it is. Nobody outside reaches this function today." }
+        - { text: "CVSS 8.8, in the linter that runs in CI, with an EPSS of 0.01", why: "A linter works on your own code, and an attack in the next 30 days is unlikely. It can wait for a normal update." }
+    - name: "Reachable, or only present"
+      read: ["Reachable or only present"]
+      id: package-you-never-import
+      ask: "A scanner reports a hole in a parser for the `Accept-Language` header. You never import this package. It came with your web framework. What do you check before you write \"not affected\"?"
+      right: { text: "Whether the framework runs it on a request", why: "The framework may call it before your code starts. Then every caller reaches it, although you never do." }
+      wrong:
+        - { text: "Whether its name appears in your own source code", why: "It doesn't, and that proves nothing. The call can come from the framework." }
+        - { text: "Whether `package.json` lists it as a direct dependency", why: "Transitive packages run in the same process. A hole in them counts just as much." }
+        - { text: "Whether your app has texts in more than one language", why: "The parser may read the header in any case. What your app does with the result comes later." }
+    - name: "An SDK is a guest in your app"
+      read: ["SDKs in an app"]
+      quiz: "A product manager wants a new analytics SDK in the app by Friday. What do you check?"
+    - name: "A clean report isn't enough"
+      read: ["Pitfalls and interview traps"]
+      id: two-speeds-for-updates
+      ask: "You want security fixes quickly. You also don't want a stolen package that was published an hour ago. Which rule for updates gives you both?"
+      right: { text: "Normal updates wait for some days, and security fixes go through at once", why: "Most malicious releases are found within days. A known hole, on the other hand, gets more dangerous each day." }
+      wrong:
+        - { text: "Every update is merged as soon as all of your tests are green", why: "Tests check your features. A token stealer runs at install and breaks none of them." }
+        - { text: "Every update waits for two weeks, whatever it contains", why: "That protects you from new bad releases, and leaves each known hole open for two weeks." }
+        - { text: "All versions stay pinned, and once a quarter you update everything", why: "Today's versions have tomorrow's holes. For up to three months you'd run with holes that everybody knows." }
+
+- topic: api-security/api-keys-and-service-to-service
+  steps:
+    - name: "How a program proves who it is"
+      read: ["Overview", "Four ways to prove who is calling"]
+      quiz: "What is an API key, and how is it different from a user's access token?"
+    - name: "A key that helps you later"
+      read: ["A key that helps you later"]
+      id: fast-hash-for-a-key
+      ask: "Your API keys end in 32 bytes from the system's secure generator. You store their SHA-256. A reviewer wants argon2id, \"like for passwords\". What do you answer?"
+      right: { text: "SHA-256 is enough, because nobody can guess 32 random bytes", why: "A slow hash protects secrets that people choose. Here it would only cost CPU time on every request." }
+      wrong:
+        - { text: "Agreed, because a stolen table can be guessed through offline", why: "That's true for passwords. 256 random bits can't be tried out at any speed." }
+        - { text: "SHA-256 is enough, because the key id in front works as a salt", why: "A salt doesn't slow down guessing. What saves you is that the secret is random and long." }
+        - { text: "Neither: encrypt the keys, so that customers can see them again", why: "Then whoever gets your encryption key has all the API keys. Show a key once, and replace a lost one." }
+    - name: "Prove it without sending it"
+      read: ["Signing: prove it without sending it"]
+      id: same-refund-twice
+      ask: "A partner signs method, full path, body hash and time. You accept requests for five minutes. Somebody copies a signed refund and sends it again after one minute, and it's paid twice. What stops this?"
+      right: { text: "A one-time value in the signature, which you store for five minutes", why: "The second request brings a value that you've already seen. After five minutes the time check refuses it anyway." }
+      wrong:
+        - { text: "A window of thirty seconds in place of five minutes", why: "That makes the gap smaller. A copy that arrives after two seconds is still paid." }
+        - { text: "The key id in the signature, so that a copy is recognised", why: "The copy has the same key id as the original. It helps when you change keys." }
+        - { text: "A signature made with a private key, and not a shared secret", why: "The copied request would carry that signature too, and it would be just as valid." }
+    - name: "A certificate on both sides"
+      read: ["Mutual TLS: both sides show a certificate"]
+      id: newsletter-makes-refunds
+      ask: "All your services use mutual TLS with your own authority. An attacker controls the newsletter service, and it creates refunds at billing. Every handshake was correct. What is missing?"
+      right: { text: "A list in billing: which service may create refunds", why: "mTLS answered who is calling: the newsletter service. Whether it may do this is a second question." }
+      wrong:
+        - { text: "Certificates that live for hours, and not for a year", why: "Short lives help against a stolen key. The attacker sits in the service and gets each new certificate." }
+        - { text: "A check that the certificate's name is a known service", why: "The newsletter service is a known service, so it passes. Billing has to know what it may do." }
+        - { text: "A signature by a public authority in place of your own", why: "Your own authority is the better choice here. The certificate wasn't false." }
+    - name: "No secret to keep"
+      read: ["Workload identity: no secret to keep"]
+      id: token-used-one-door-further
+      ask: "Orders calls billing with a workload token that is valid for ten minutes. Billing has been hacked, and it sends this token on to shipping, to act as orders. Which check stops it?"
+      right: { text: "Shipping checks that the token was made for shipping", why: "The audience says billing, so shipping refuses. Without this check, each service you call can act as you." }
+      wrong:
+        - { text: "Shipping checks the signature and the expiry of the token", why: "Both are fine. It's a real token from the platform, only made for somebody else." }
+        - { text: "Shipping checks that the token names a service it knows", why: "The token names orders, and shipping knows orders. That's exactly what billing wants." }
+        - { text: "Orders asks for a new token before each call to billing", why: "Billing still gets a valid token each time, and can use it at shipping within ten minutes." }
+    - name: "Inside isn't safe"
+      read: ["Inside isn't safe"]
+      quiz: "A colleague says the service needs no login because it is internal. What do you answer?"
+    - name: "Headers and keys that prove nothing"
+      read: ["Pitfalls and interview traps"]
+      id: header-from-outside
+      ask: "Your gateway checks the login and adds `X-User-Id` for the services behind it. On a page that needs no login, a tester sends `X-User-Id: 1` himself, and a service treats him as user 1. What does the gateway have to do?"
+      right: { text: "Delete this header from each request that comes in from outside", why: "Only then does the header mean \"the gateway says so\". The services must also be reachable through the gateway only." }
+      wrong:
+        - { text: "Check that the number in the header belongs to a real user", why: "User 1 is real. The question is who wrote the header, not whether the number exists." }
+        - { text: "Give the header a long random name that nobody outside knows", why: "It's in logs, error messages and code. A secret name is a password that all services share." }
+        - { text: "Accept only HTTPS, so that nobody can change the header", why: "TLS protects the request on its way. The tester wrote the header before it was sent." }
+
+- topic: cryptography/tls-and-certificates
+  steps:
+    - name: "The right authority, the wrong server"
+      read: ["Overview"]
+      id: one-of-three-hundred
+      ask: "A client over a raw TLS socket trusts only your company's authority. It checks signatures and dates, and nothing else. The authority has issued certificates for 300 machines. What can go wrong?"
+      right: { text: "Each of the 300 machines can pose as the server you want", why: "All of them have a genuine certificate. Only a comparison of the name tells you which one answered." }
+      wrong:
+        - { text: "Anybody with a free public certificate can pose as the server", why: "This client trusts one authority only, and no public one. It refuses such a certificate." }
+        - { text: "The client refuses all of them, as the authority isn't public", why: "The client was told to trust this authority. It doesn't ask whether others do." }
+        - { text: "The traffic isn't encrypted until the client checks the name too", why: "It's encrypted in any case, perhaps to the wrong machine. That's why nobody notices." }
+    - name: "Where the three promises end"
+      read: ["Three promises, and where they end"]
+      id: behind-the-cdn
+      ask: "A customer asks: \"Can anybody between the phone and your service read our data?\" The app talks TLS 1.3 to a CDN. The CDN passes the requests to you over plain HTTP. What is the honest answer?"
+      right: { text: "Yes: the CDN, and everybody on the way from there to us", why: "TLS ends at the CDN. After that comes a new connection, and this one has no protection at all." }
+      wrong:
+        - { text: "Yes: the phone's network, since it sees host names and paths", why: "It usually sees the host name. The path and the data are encrypted up to the CDN." }
+        - { text: "No: with TLS 1.3 the CDN passes on data that it can't read", why: "The CDN is the end of the connection, so it has the plain request. The version doesn't change that." }
+        - { text: "No: the phone has checked the certificate of our domain", why: "The CDN shows that certificate. The phone can't see what happens behind it." }
+    - name: "The handshake, step by step"
+      read: ["The handshake, as an app engineer needs it"]
+      quiz: "A certificate is public. Why can't an attacker copy ours and pretend to be us?"
+    - name: "Each client has its own list"
+      read: ["Who decides which certificates count"]
+      id: curl-says-yes-java-says-no
+      ask: "You add your company's root certificate to the list of a Linux server. `curl` on it now accepts your internal API. A Java service there, with its own bundled JDK, still refuses it. Why?"
+      right: { text: "Java looks in a list of its own, and the root isn't there", why: "Add the root to the `cacerts` file that this JDK uses, or give the service a trust store of its own." }
+      wrong:
+        - { text: "Java compares the name of the server, and `curl` doesn't", why: "`curl` compares the name as well. So do Java's HTTP clients, by default." }
+        - { text: "Java accepts public authorities only, unless you turn it off", why: "Java accepts each root in its list, also a private one. There's nothing to turn off." }
+        - { text: "Java keeps the refused certificate until the server restarts", why: "Java keeps no list of refused certificates. A restart alone would give the same error." }
+    - name: "Every certificate is public"
+      read: ["Certificate Transparency: mistakes become visible"]
+      id: quiet-name-for-a-launch
+      ask: "An hour after you got a public certificate for `autumn-tariff.example.com`, a journalist wrote about it. The next product also needs a test address on the internet. How do you keep its name out of the logs?"
+      right: { text: "Use a wildcard certificate for `*.example.com`", why: "The log then shows only the wildcard. The name can still be guessed or leak in other ways, so protect the site itself too." }
+      wrong:
+        - { text: "Get a certificate for one day, and let it expire", why: "The entry is written when the certificate is issued, and it stays in the log for years." }
+        - { text: "Get the certificate from another public authority", why: "All public authorities write into the logs, because browsers and phones demand it." }
+        - { text: "Get the certificate on the evening before the launch", why: "The test address would have no certificate until then. And the logs are watched by the minute." }
+    - name: "The client shows a certificate too"
+      read: ["Mutual TLS: the client shows a certificate too"]
+      code: any-certificate-will-do
+    - name: "Recorded today, opened later"
+      read: ["Post-quantum: the first message grew"]
+      quiz: "Walk me through a TLS 1.3 handshake."
+    - name: "What the lock doesn't tell you"
+      read: ["Pitfalls and interview traps"]
+      id: key-in-an-encrypted-address
+      ask: "A partner calls `https://api.example.com/export?key=...`, over TLS 1.3 only, straight to your server. Where can somebody read this key in plain text?"
+      right: { text: "In your server's access log", why: "TLS ends there, and the log normally holds the whole address. Send the key in a header." }
+      wrong:
+        - { text: "In the partner's DNS requests", why: "DNS gets only the host name. The path and the query never go there." }
+        - { text: "In the `ClientHello` of the handshake", why: "It usually shows the host name, `api.example.com`. The rest of the address is sent later, encrypted." }
+        - { text: "In the Wi-Fi router's traffic", why: "The router sees addresses, times and amounts. The request line is encrypted." }
+
+- topic: authorisation/multi-tenant-isolation
+  steps:
+    - name: "A setting left for the next request"
+      read: ["Overview"]
+      code: tenant-of-the-last-request
+    - name: "Three ways to share a system"
+      read: ["Three ways to share"]
+      id: thousands-and-one-federation
+      ask: "You have 3,000 small clubs in shared tables. Now a large federation wants to join. Its contract demands a database, a backup and a restore of its own. What do you build?"
+      right: { text: "The clubs stay as they are, and the federation gets a silo", why: "Models can be mixed. You pay for a separate system only where a contract asks for it." }
+      wrong:
+        - { text: "All of them get a silo, so that there's only one model", why: "That's 3,001 databases to migrate, watch and pay for. The small clubs don't need it." }
+        - { text: "The federation joins the tables, with a stricter policy", why: "A policy hides rows. It doesn't give anybody a database, a backup or a restore of their own." }
+        - { text: "All of them get a schema of their own on one server", why: "The federation still shares the server and its backup. And 3,000 schemas are far beyond where this fits." }
+    - name: "Where the tenant comes from"
+      read: ["Where the tenant comes from"]
+      id: member-of-two-clubs
+      ask: "Mia belongs to clubs 17 and 40, and switches between them in the app. The app sends her token and `X-Club-Id: 40`. What does the server do with the header?"
+      right: { text: "It checks that Mia is a member of 40, then uses it", why: "The header is a wish. The list of her clubs on your side decides whether it's granted." }
+      wrong:
+        - { text: "It uses 40, because the token shows that she's logged in", why: "Then she could write 23 and see a stranger's club. The token says who she is, not what she may see." }
+        - { text: "It checks that club 40 exists and is active, then uses it", why: "Club 23 also exists and is active. What counts is whether Mia belongs to it." }
+        - { text: "It ignores the header, and uses the first club in her list", why: "Safe, but she could never work in the second one. She may say which of her own clubs she wants." }
+    - name: "The wall that silently disappears"
+      read: ["Four layers in the database", "How the wall silently disappears"]
+      quiz: "How do you isolate tenants in one shared database?"
+    - name: "What row rules don't promise"
+      read: ["What the wall doesn't promise"]
+      id: injection-behind-the-wall
+      ask: "Row-level security is right, and the app's role owns nothing. The policy reads the club from `app.club_id`. A search field has a hole through which somebody can run SQL statements of their own. Which rows can they reach?"
+      right: { text: "Those of every club, because they can change `app.club_id`", why: "The app's role may set this value, so the attacker may too. The rule is made for forgotten filters." }
+      wrong:
+        - { text: "Those of their own club, because the policy joins every query", why: "It does, and it believes the setting. One statement before the query changes which club that is." }
+        - { text: "Those in tables without a policy, and no rows in the others", why: "The tables with a policy are open as well, one club at a time, by changing the setting." }
+        - { text: "None, because a policy fails closed for unknown queries", why: "Postgres doesn't know which queries are yours. It gives no rows only if no policy fits." }
+    - name: "Everything outside the database"
+      read: ["Everything that isn't the database"]
+      quiz: "A customer sees another customer's data for one page view, then it's gone. Where do you look?"
+    - name: "One mistake, how many customers?"
+      read: ["Blast radius and noisy neighbours"]
+      id: migration-for-everyone
+      ask: "A wrong migration broke the bookings of all 4,000 clubs in one night. The next mistake will come. What makes sure that it hits only a part of the clubs?"
+      right: { text: "Several complete copies of the system, migrated one after another", why: "These are cells. The first one shows the mistake, and the others haven't been touched yet." }
+      wrong:
+        - { text: "A limit for each club on running jobs, query time and exports", why: "That helps against one loud club that slows down the others. A migration isn't a club's job." }
+        - { text: "Row-level security that also counts for the role that migrates", why: "Row rules decide who sees which rows. Changing a table still changes it for all clubs." }
+        - { text: "A schema for each club, all migrated in the same nightly run", why: "The data is separate, but one run still breaks all 4,000. The order is what matters." }
+    - name: "The policy that opens everything"
+      read: ["Pitfalls and interview traps"]
+      id: policy-named-support
+      ask: "On `bookings`, a policy shows each club its own rows. For the support team, somebody runs `CREATE POLICY support ON bookings USING (true)`. What does the app's normal role see now?"
+      right: { text: "The bookings of all clubs, as the new policy counts for every role", why: "Policies are joined with OR, so one yes is enough. `TO support_role` would limit it to the support team." }
+      wrong:
+        - { text: "Its own club's bookings, as the new policy is for the role `support`", why: "`support` is only the name of the policy. Without `TO`, it counts for every role." }
+        - { text: "Its own club's bookings, as both policies have to say yes", why: "That's how `AS RESTRICTIVE` works. Normal policies are joined with OR." }
+        - { text: "No bookings, as the two policies contradict each other", why: "Postgres knows no contradiction here. One yes is enough to show a row." }
+
+- topic: cryptography/keys-and-envelope-encryption
+  steps:
+    - name: "First, name the thief"
+      read: ["Overview", "First, name the thief"]
+      id: dump-on-a-laptop
+      ask: "An admin with a database login makes a dump of all patients and keeps it on a laptop. The laptop is stolen. Which measure would have kept the diagnoses secret?"
+      right: { text: "The application encrypts that column before it saves it", why: "Then the dump holds only encrypted values, and the database has no key for them." }
+      wrong:
+        - { text: "The database server's disk is encrypted, with a key in a KMS", why: "The database decrypts for every login, also for the dump. The file on the laptop is plain." }
+        - { text: "The key of the storage encryption is rotated every month", why: "The dump was made through the database, so it needs no storage key at all, old or new." }
+        - { text: "The admin may connect to the database over TLS only", why: "TLS protects the dump on its way. It arrives on the laptop as plain text." }
+    - name: "Two keys, two layers"
+      read: ["Two layers, and why"]
+      code: key-next-to-the-door
+    - name: "Asking for a key, not owning it"
+      read: ["What a key service gives you"]
+      id: form-that-only-writes
+      ask: "A public form takes health reports and stores them with envelope encryption. You fear that somebody takes over the form's server. How do you keep the older reports closed to them?"
+      right: { text: "The form may ask the KMS for new data keys, but not decrypt old ones", why: "It only writes, so it never needs an old key. Another service, inside, has the right to decrypt." }
+      wrong:
+        - { text: "The form must send the right context with each call to decrypt", why: "The context is a table and a record id, and the form's server knows such things. It isn't a secret." }
+        - { text: "The form gets a new version of the master key every day", why: "Old versions still open old data keys. Whoever may decrypt may do it for all versions." }
+        - { text: "The form keeps its permission, and each use of it is logged", why: "The log shows you afterwards which reports were opened. It keeps none of them closed." }
+    - name: "How many data keys?"
+      read: ["How many data keys"]
+      id: keys-for-eight-hundred-firms
+      ask: "800 firms use your service, with 30 million reads of small records a month. One KMS call for each read is too slow. A leaked data key must not open more than one firm's records. What do you choose?"
+      right: { text: "One data key per firm, kept in memory for some minutes", why: "Most reads then need no call, and a leak stays within one firm. You can also switch one firm off." }
+      wrong:
+        - { text: "One data key per record, stored open beside the record", why: "No call is needed, because no protection is left. Whoever copies the row has the key." }
+        - { text: "One data key for all, held in an environment variable", why: "Fast and simple. A single log line with this key opens the records of all 800 firms." }
+        - { text: "No data keys: the KMS encrypts each record itself", why: "Then every read is a call again, which was too slow. The KMS also has a small size limit." }
+    - name: "Three things called rotation"
+      read: ["Rotation means three different things"]
+      quiz: "What is envelope encryption, and why would you use it?"
+    - name: "Search a column you can't read"
+      read: ["Searching a column that you can't read"]
+      id: column-for-a-blind-index
+      ask: "Four columns of a patient table are encrypted. Staff want to search each of them for an exact value. For which one is a blind index a good idea?"
+      right: { text: "The insurance number", why: "Each value appears once, so equal tags tell a thief nothing. In the other columns, counting is enough to guess." }
+      wrong:
+        - { text: "The diagnosis code", why: "Common illnesses give the most frequent tags. Public statistics are enough to put names to them." }
+        - { text: "The marital status", why: "There are only a few values. Whoever counts the tags knows after a minute which is which." }
+        - { text: "The name of the town", why: "The size of each town gives it away. The most frequent tag is the largest town near the clinic." }
+    - name: "Keys that live only on the phones"
+      read: ["End-to-end encryption in outline"]
+      id: server-hands-out-its-own-key
+      ask: "Your new chat uses the Signal protocol, and the server hands out the public keys. The app shows no safety numbers and checks no key log. What could somebody who controls the server do?"
+      right: { text: "Hand out a key of their own, and read new messages on the way", why: "The sender encrypts correctly, for the wrong person. Comparing safety numbers or a public key log makes this visible." }
+      wrong:
+        - { text: "Work out the private keys from the public ones that they store", why: "That's what the mathematics prevents. A public key may be known to everybody." }
+        - { text: "Open the old messages that are still stored on the server", why: "Those are encrypted for the right devices, whose private keys never reached the server." }
+        - { text: "Nothing beyond seeing who writes to whom, how often and when", why: "They see that too. But the app believes any key that the server calls \"Mira's key\"." }
+    - name: "Lose a key, change an algorithm"
+      read: ["Losing a key is losing the data", "Being able to change: crypto agility"]
+      id: deleted-but-in-the-backup
+      ask: "Each customer has a data key, wrapped by one master key for all, and stored in the same database. A customer leaves, and you delete the wrapped key there. Last night's backup still exists. Is the data gone?"
+      right: { text: "No, the backup holds the data and its wrapped key", why: "The master key still opens that key. Keep wrapped keys apart from the backups of the data, or give each customer a master key." }
+      wrong:
+        - { text: "No, the master key can compute the data key again", why: "Data keys are random. The master key can open a wrapped copy, but it can't make a lost one again." }
+        - { text: "Yes, without the key all copies are only noise", why: "That's the idea of crypto-shredding. It works only if no copy of the key survives, and one did." }
+        - { text: "Yes, as soon as the master key is rotated once", why: "The old version of the master key stays, and it still opens what it has wrapped." }
+    - name: "Encrypted, and still open"
+      read: ["Pitfalls and interview traps"]
+      quiz: "What does rotating a KMS key do, and what doesn't it do?"
+
+- topic: senior-and-behavioural/senior-security-questions
+  steps:
+    - name: "A no that made things worse"
+      read: ["Overview"]
+      id: shared-password-for-the-supplier
+      ask: "You refused remote access for the supplier who maintains the machines. A month later you find that an employee lends him her password when a machine stands still. What was wrong with your no?"
+      right: { text: "The machines still had to be repaired, and it offered no way", why: "The need stayed, so people found their own way, without a log and without an end. Ask what has to be done, then offer something safer." }
+      wrong:
+        - { text: "It came from you, and not from somebody in management", why: "A higher signature doesn't repair a machine. The employee would have had the same problem." }
+        - { text: "It didn't say what happens to people who go around it", why: "A threat makes them hide it better. The machine still stands still." }
+        - { text: "It was right, and only the training for employees was missing", why: "She probably knows that lending a password is wrong. She had a problem and saw no other way." }
+    - name: "Put a yes next to the no"
+      read: ["A no needs a yes next to it"]
+      quiz: "The release is tomorrow, and today you find that customers can open other customers' documents. What do you do?"
+    - name: "Who decides about a risk"
+      read: ["Who decides?"]
+      quiz: "A product owner says: \"I accept the risk.\" What do you do with that?"
+    - name: "Say what would change your mind"
+      read: ["Say what would change your mind"]
+      id: what-would-turn-it-round
+      ask: "You say: \"I'd ship tonight. Only our three admins can reach the page with the hole, and we repair it on Monday.\" The interviewer asks what would change your mind. Which answer is strongest?"
+      right: { text: "If others can reach the page, or the log shows strange use", why: "Your decision rests on these two facts. If one of them is false, the decision is false too." }
+      wrong:
+        - { text: "If the scanner rated the hole \"critical\" and not \"high\"", why: "The label doesn't change who can reach the page. Your reason was the three admins." }
+        - { text: "If my manager or the product owner saw it differently", why: "They may decide, but their opinion isn't a fact about the risk. Say which fact would convince you." }
+        - { text: "Nothing, since a senior stands by a decision once it's made", why: "The interviewer hears somebody who won't learn from new facts. A good decision names its conditions." }
+    - name: "Answers that sound strong and aren't"
+      read: ["Pitfalls and interview traps"]
+      quiz: "You inherit a list of 2,400 open findings. How do you start?"

@@ -14,7 +14,7 @@ Interview plans and career paths for engineers, built as a fast static site: htt
 - **Spoken drill:** ten questions, one at a time, with a 90-second timer. A checklist of three to five points scores the answer to a critical question. Whatever is missed, here or in the quiz, returns at the end of the round and again the next day.
 - **Stars and readiness:** up to three stars for each topic with critical questions, and a score out of 100 for each track. The last star needs an answer said out loud.
 - **Follow-up questions:** after a critical question, on its page or in the drill, open the two or three an interviewer would ask next.
-- **Short steps:** the two most asked topics of each track can be read one part at a time, with a question after each part. The place is kept.
+- **Short steps:** every must-know topic can be read one part at a time, with a question after each part. The place is kept.
 - **Today:** a returning reader sees what is due, a five-minute mix from the tracks they follow, and where they stopped. The progress page shows readiness, stars and weak spots for every track.
 - **Weak spots:** the drill shows which sections you keep missing, with a quiz and a spoken drill for them.
 - **Share ten questions:** a link opens the same ten questions for a friend, with no account.

@@ -56,6 +56,7 @@
         - { text: "Delete it, and read its log with `--previous` afterwards", why: "The log and the memory go with the pod. `--previous` works only while the pod exists." }
         - { text: "Scale the Deployment down to two, so that it's taken out", why: "You don't choose which pod goes, and the one that goes is deleted." }
         - { text: "Cordon its node, so that the pod gets no more requests", why: "That only keeps new pods away from the node. The Service still sends traffic to this one." }
+
 - topic: kubernetes/how-kubernetes-works
   steps:
     - name: "What a successful apply really means"
@@ -118,3 +119,1356 @@
         - { text: "Raise the autoscaler's minimum to the number that is usual", why: "The next apply still writes 3, and the missing pods start only after that." }
         - { text: "Set `replicas` in the file to the number needed at peak", why: "Each release would still overwrite the autoscaler, only with another number." }
         - { text: "Add a disruption budget, so that fewer pods may be removed", why: "That limits evictions, for example when a node is drained. Scaling down ignores it." }
+
+- topic: kubernetes/pods-and-their-lifecycle
+  steps:
+    - name: "What the containers of a pod share"
+      read: ["Overview", "What the containers of a pod share"]
+      id: helper-cannot-see-the-file
+      ask: "The app container writes `/tmp/report.csv`. A helper container in the same pod should upload it, but finds no such file. What do you change?"
+      right: { text: "Mount one volume at a path in both containers, and write the file there", why: "Containers of a pod share the network, but each has its own file system. A volume that both mount is the shared place." }
+      wrong:
+        - { text: "Build both containers from one image, so that they have the same files", why: "They start with the same files, but each writes into its own layer. New files stay in the container that wrote them." }
+        - { text: "Run both containers as the same user, so that the helper may read `/tmp`", why: "It isn't a permission problem. The helper has a `/tmp` of its own, and the file isn't in it." }
+        - { text: "Add an affinity rule, so that both containers land on the same node", why: "Containers of one pod always run on the same node. Their file systems are separate anyway." }
+    - name: "What starts before what"
+      read: ["The order of a start"]
+      id: proxy-before-the-app
+      ask: "An app calls a proxy on `localhost` at start and needs it as long as it runs. Both are normal containers of one pod. In some starts the proxy isn't ready yet, and the app crashes. What do you change?"
+      right: { text: "Make the proxy an init container that always restarts, with a startup probe", why: "That's a sidecar. The app starts only after its startup probe has passed, and the sidecar keeps running next to it." }
+      wrong:
+        - { text: "Make the proxy a normal init container, so that it's finished before the app", why: "A normal init container must end before the next one starts. A proxy never ends, so the app would never start." }
+        - { text: "Put the proxy first in the list of `containers`, so that it's ready before the app", why: "Nothing in that list waits until another container is ready. The app can still be faster." }
+        - { text: "Give the app a startup probe that asks the proxy, so that the app waits for it", why: "A container's probe begins when the container has started. It can't hold back the app's own start." }
+    - name: "Restarted, or replaced by a new pod"
+      read: ["Phase is not the STATUS column", "Restart or replace"]
+      id: cache-in-an-empty-dir
+      ask: "An app keeps 2 GB of downloads in an `emptyDir` volume. On Monday its container crashes and restarts. On Tuesday you deploy a new version. When does the app start with an empty volume?"
+      right: { text: "On Tuesday only, because the new pod gets a new volume", why: "An `emptyDir` lives as long as its pod. A crash restarts the container inside the same pod." }
+      wrong:
+        - { text: "On Monday only, because a crash clears what the container wrote", why: "That's true for the container's own files. The volume belongs to the pod and survives the crash." }
+        - { text: "On both days, because each new container gets a new volume", why: "The volume isn't tied to the container. On Monday the pod stays, so its volume stays too." }
+        - { text: "On neither day, if the new pod lands on the same node as before", why: "The node doesn't matter. The volume is deleted together with the old pod." }
+    - name: "Three probes, and who asks them"
+      read: ["Three probes, and who pays for a wrong one"]
+      code: probe-asks-the-node
+    - name: "Stopping without lost requests"
+      read: ["Stopping: two things at once"]
+      quiz: "A pod is deleted during a deploy. Why can users see errors, and how do you prevent it?"
+    - name: "What the exit code tells you"
+      read: ["Exit codes"]
+      id: exit-139-twice-a-week
+      ask: "Twice a week a container restarts with exit code 139. Its log stops in the middle of a request, without an exception. Memory is far below the limit. Where do you look first?"
+      right: { text: "At native code, such as a library that handles images", why: "139 is 128 plus 11, `SIGSEGV`. The process crashed in native code, so the language had no chance to log an exception." }
+      wrong:
+        - { text: "At the memory limit, which a short peak may have crossed", why: "Then the kernel would send `SIGKILL`, and the code would be 137." }
+        - { text: "At the liveness probe, which may be too impatient", why: "A failed probe asks the process to stop with `SIGTERM`, which is 143, or 137 if it doesn't obey." }
+        - { text: "At the handler of that request, for an error that nobody catches", why: "An uncaught exception normally ends with 1 and leaves a stack trace in the log." }
+    - name: "Who has to go when memory runs out"
+      read: ["Who is evicted first"]
+      id: evicted-first
+      ask: "A node runs low on memory. Three pods have equal priority. A requests 1 GiB and uses 900 MiB. B requests 200 MiB and uses 600 MiB. C requests 2 GiB and uses 1.5 GiB. Which one does the kubelet evict first?"
+      right: { text: "B, because it uses more memory than it requested", why: "Pods above their request go first. A and C stay inside what the scheduler reserved for them." }
+      wrong:
+        - { text: "C, because evicting it frees the most memory", why: "Size alone doesn't decide. C uses less than it requested, so it's better protected than B." }
+        - { text: "A, because it has the least room left up to its request", why: "Being close to the request isn't a problem. Only B is above it." }
+        - { text: "The youngest of the three, because it has done the least work", why: "Age isn't a criterion. The use compared with the request comes first, then priority." }
+    - name: "Traps with slow starts and restarts"
+      read: ["Pitfalls and interview traps"]
+      quiz: "A service needs between 30 and 90 seconds to start. How do you configure its probes?"
+
+- topic: linux/cpu-memory-and-load
+  steps:
+    - name: "What the load average counts"
+      read: ["Overview", "What load average counts"]
+      quiz: "What does the load average mean?"
+    - name: "Where the CPU time goes"
+      read: ["Where CPU time goes"]
+      id: sixteen-cpus-for-one-thread
+      ask: "A nightly report takes an hour on a server with 8 CPUs. All that time `mpstat -P ALL` shows one CPU at 100% `us` and seven idle. Somebody orders the same machine type with 16 CPUs. How long will the report take?"
+      right: { text: "About an hour, because a single thread does all the work", why: "One thread can use one CPU at a time. A faster CPU helps, or code that splits the work." }
+      wrong:
+        - { text: "About half an hour, because there's twice the CPU power", why: "That would need work that spreads over all CPUs. Seven of the eight have nothing to do already." }
+        - { text: "About 50 minutes, because other programs move out of its way", why: "The other seven CPUs are idle, so nothing is in its way today." }
+        - { text: "More than an hour, because the thread moves between more CPUs", why: "Linux tends to keep a thread on its CPU, and moving it costs very little. The time stays about the same." }
+    - name: "Why little free memory is normal"
+      read: ["Memory: free is not what you have left"]
+      quiz: "`free` shows almost no free memory. Is that a problem?"
+    - name: "Swap, and who gets killed"
+      read: ["Swap, and the OOM killer"]
+      id: swap-used-but-quiet
+      ask: "A server has 2 GB of swap, and 1.2 GB of it is in use. In `vmstat`, the columns `si` and `so` have been 0 all day, and nothing is slow. What do you make of it?"
+      right: { text: "It's fine: pages that nobody needs were moved out once, and they stay there", why: "Used swap isn't harmful. Active swapping is, and `si` and `so` would show it." }
+      wrong:
+        - { text: "It's short of memory: a healthy server keeps its swap nearly empty", why: "A shortage shows as movement, so `si` and `so` would stay above 0. The amount in use says little." }
+        - { text: "It has a leak: something grows, and the swap will soon be full", why: "A growing program would push out more and more pages, and `so` wouldn't be 0 all day." }
+        - { text: "It's slowed down: each access to those pages has to wait for the disk", why: "Such an access would show up in `si`. It's 0, so nobody touches these pages." }
+    - name: "Limits that slow you down or kill you"
+      read: ["cgroups: limits for a group of processes"]
+      id: ten-threads-one-cpu
+      ask: "A container has a hard limit of 1 CPU, on an idle machine with 16. To make it faster, a colleague raises its busy threads from 1 to 10. What happens in each period of 100 ms?"
+      right: { text: "All ten run for 10 ms, then all of them stand still for 90 ms", why: "Ten threads use the 100 ms of quota in 10 ms. No work gets done faster, and each answer can meet a long pause." }
+      wrong:
+        - { text: "All ten run the whole time, each at a tenth of the normal speed", why: "The limit doesn't slow a CPU down. It lets the threads run at full speed and then stops them." }
+        - { text: "All ten run at full speed, because the machine has idle CPUs", why: "That's how `cpu.weight` works, which counts only when CPUs are short. `cpu.max` counts always." }
+        - { text: "One runs at a time, and the other nine wait for their turn", why: "The quota counts CPU time, not threads. With 16 CPUs, all ten can start at once." }
+    - name: "Measure the waiting, not the use"
+      read: ["PSI: how much time is lost"]
+      id: which-server-needs-help
+      ask: "In `/proc/pressure/cpu`, server A shows `some avg60=1` at 96% CPU use. Server B shows `some avg60=40` at 55%. You can help one of them today. Which one, and why?"
+      right: { text: "B, because for 40% of the time some task waits for a CPU", why: "Waiting is what users feel. A uses its CPUs well, and hardly anybody waits there." }
+      wrong:
+        - { text: "A, because only 4% of its CPU is left for the next peak", why: "High use alone hurts nobody. Its tasks lose about 1% of the time, those on B far more." }
+        - { text: "A, because `some` at 1 means that one task is always waiting", why: "The number is a share of time, not a count of tasks. For 99% of the time, nobody waited." }
+        - { text: "Neither, because PSI is a problem only when `full` rises too", why: "`full` means that every task was held up. A high `some` already means that work loses time." }
+    - name: "Traps when a machine is slow"
+      read: ["Pitfalls and interview traps"]
+      quiz: "A server is slow. You have a shell. What are your first steps?"
+
+- topic: networking/from-url-to-response
+  steps:
+    - name: "Four conversations before an answer"
+      read: ["Overview", "The four conversations"]
+      id: how-long-did-the-server-work
+      ask: "`curl` from a phone network prints dns 0.02, tcp 0.17, tls 0.32, first 0.53 and total 0.53. One round trip takes 150 ms. How long did the server itself work on the request?"
+      right: { text: "About 60 ms: the wait after TLS, minus one round trip", why: "From 0.32 to 0.53 are 210 ms. The request and its answer need 150 of them to travel." }
+      wrong:
+        - { text: "About 530 ms: all the time until the first byte", why: "The fields count from the start of the whole call. DNS, TCP and TLS are in that number too." }
+        - { text: "About 210 ms: the time between TLS and the first byte", why: "Right gap, but the request and the first byte also had to travel. That's one round trip of 150 ms." }
+        - { text: "Almost nothing: `first` and `total` are the same", why: "That only says that the download was quick. The server's work lies before the first byte." }
+    - name: "One small packet that gets lost"
+      read: ["DNS: a small packet with a long timeout"]
+      id: three-percent-over-five-seconds
+      ask: "A backend on Linux opens a new connection for each call to a partner. 97% of the calls take 0.2 s, the rest a little over 5 s, and none lies in between. The partner's log shows 50 ms for every call. What do you suspect?"
+      right: { text: "Lost DNS packets, because the resolver waits 5 s before it asks again", why: "UDP doesn't notice the loss, so the C library waits for its timeout. Reused connections avoid most of these lookups." }
+      wrong:
+        - { text: "Lost TCP packets, because TCP waits 5 s before it sends them again", why: "TCP repeats much sooner. A lost `SYN` is sent again after about one second, other data even earlier." }
+        - { text: "An overloaded partner, because some calls wait in a line for 5 s", why: "A line would give all kinds of times, not only 0.2 and 5 s. Here a fixed timer is at work." }
+        - { text: "Fallbacks to TLS 1.2, because the longer handshake takes up to 5 s", why: "TLS 1.2 needs one more round trip than TLS 1.3. That's milliseconds, not seconds." }
+    - name: "What a failed connection tells you"
+      read: ["TCP: agree that both sides are there"]
+      quiz: "\"Connection refused\" and \"connection timed out\": what does each tell you?"
+    - name: "Counting the round trips with TLS 1.3"
+      read: ["TLS 1.3: one round trip, and a bigger first packet"]
+      quiz: "What happens when an app calls https://api.example.com/menu?"
+    - name: "What HTTP/2 can't fix"
+      read: ["HTTP/1.1, 2 and 3"]
+      id: twenty-images-on-a-train
+      ask: "On a train, an app loads 20 images over one HTTP/2 connection. When a single packet gets lost, all 20 images stop for a moment. Why all of them?"
+      right: { text: "TCP delivers bytes in order, so everything behind the gap waits", why: "TCP doesn't know which bytes belong to which image. QUIC does, so with HTTP/3 only one image would wait." }
+      wrong:
+        - { text: "HTTP/2 sends one answer after another, so the next ones wait", why: "That's HTTP/1.1. HTTP/2 mixes many streams, but they all go through one TCP connection." }
+        - { text: "TLS encrypts all 20 images as one block, so none can be read", why: "TLS encrypts in small records. Each can be read once its bytes have arrived in order." }
+        - { text: "HTTP/2 gives up a broken connection, so all images start again", why: "One lost packet doesn't break a connection. TCP sends it again, and the streams go on." }
+    - name: "Why size counts in round trips"
+      read: ["The download starts slowly"]
+      id: ninety-kilobytes-first-screen
+      ask: "The first screen loads 90 KB of JSON over a new connection. A round trip takes 200 ms, and the line is fast. The first byte comes after 0.8 s, the last after 1.2 s. What shortens those last 0.4 s?"
+      right: { text: "A response that is small enough for the first few packets", why: "A new connection starts with about 14 KB and doubles with each round trip. Compress the JSON, or send only what the screen shows." }
+      wrong:
+        - { text: "A faster query in the database behind this endpoint", why: "That moves the first byte forward. The 0.4 s after it are spent on the download." }
+        - { text: "A line with twice the bandwidth on the user's side", why: "The line isn't full. The sender waits for confirmations, and these take a round trip each." }
+        - { text: "HTTP/3, because QUIC sends at full speed from the start", why: "QUIC also begins slowly and grows with each confirmed round trip. It saves a trip in the handshake." }
+    - name: "Traps with timeouts and ping"
+      read: ["Pitfalls and interview traps"]
+      id: connect-timeout-in-one-region
+      ask: "An order service calls a stock service in the same region, with a connect timeout of 30 s. The stock machine dies, and nothing answers a `SYN`. Soon all threads of the order service are waiting. Which change keeps it able to work?"
+      right: { text: "A connect timeout of about 1 second", why: "Inside a region, an answer comes in milliseconds or not at all. After a second, the thread is free for other work." }
+      wrong:
+        - { text: "Two more attempts after each timeout", why: "Every attempt waits 30 s for the dead machine again. So each thread is held three times as long." }
+        - { text: "A pool with five times as many threads", why: "The new threads fill up in the same way. It takes a little longer, and then nothing works again." }
+        - { text: "HTTP/3 between the two services", why: "It saves a round trip on a healthy line. A dead machine doesn't answer QUIC packets either." }
+
+- topic: reliability/incidents-and-postmortems
+  steps:
+    - name: "Declare it before you're sure"
+      read: ["Overview", "Declare it early"]
+      id: how-bad-is-it-tonight
+      ask: "You're on call at night. Some payments fail, and you can't tell yet if it's a few users or most of them. The lower level can wait until morning, the higher one wakes people. What do you do?"
+      right: { text: "Declare the higher level now, and lower it if few users are hit", why: "Closing or lowering an incident costs almost nothing. An hour without the right people costs a lot." }
+      wrong:
+        - { text: "Declare the lower level now, and raise it when more reports come in", why: "If most users are hit, you lose the time until enough of them complain. In doubt, take the higher one." }
+        - { text: "Count the users who are hit first, so that the level is right at once", why: "The count matters, but it can go on after you declare. A level may change at any time." }
+        - { text: "Look for the cause first, so that you call only the people you need", why: "The level depends on the damage to users, not on the cause. The search can take hours." }
+    - name: "Who leads, and who repairs"
+      read: ["Roles, even with three people"]
+      id: director-in-the-call
+      ask: "You're the incident commander. An engineer is in the middle of a rollback. A director joins the call and wants the database restarted at once. Who decides if that happens?"
+      right: { text: "You, because you have the role, whoever joins the call", why: "One person decides, so that two changes don't run at once. The director can give you facts, or take over the role aloud." }
+      wrong:
+        - { text: "The director, because the highest rank carries the risk", why: "Rank doesn't count during an incident. If the director wants to lead, the role is handed over aloud first." }
+        - { text: "The engineer, because nobody knows the system better now", why: "The engineer gives advice and changes the system. Deciding and repairing at once is too much for one person." }
+        - { text: "The group, because such a risky step needs an agreement", why: "A vote costs minutes, and afterwards nobody is responsible. The commander listens and then decides." }
+    - name: "The first fifteen minutes"
+      read: ["The first fifteen minutes"]
+      quiz: "You get an alert: 30% of requests fail. What do you do in the first ten minutes?"
+    - name: "Stop the pain before you know the cause"
+      read: ["Stop the pain before you know the cause"]
+      id: doubling-did-not-help
+      ask: "Four minutes ago you doubled the number of app servers. The errors stay at 20%. The next idea is to switch off the new search. What do you do?"
+      right: { text: "Go back to the old number of servers, then switch off the search", why: "A step that didn't help is undone. Then you know what the next step did, and no new risk stays behind." }
+      wrong:
+        - { text: "Switch off the search now, and keep the servers, since more can't hurt", why: "They can. More servers open more database connections, for example. And later nobody knows which step to keep." }
+        - { text: "Switch off the search and remove the servers in one step, to save time", why: "If something changes now, you don't know which of the two did it. One change at a time." }
+        - { text: "Give the new servers half an hour, and leave the search on until then", why: "Two or three minutes usually show if a step helps. Meanwhile, one request in five still fails." }
+    - name: "What to say when you know nothing"
+      read: ["Tell people, even when you know nothing"]
+      id: update-without-news
+      ask: "You promised customers an update for 10:40. It's 10:40, the outage goes on, and there's nothing new. What do you send?"
+      right: { text: "What still doesn't work, that you're on it, and when you'll write next", why: "The message keeps the promise and prevents calls. It says nothing that could turn out wrong." }
+      wrong:
+        - { text: "Nothing for now, and a full message as soon as there's something new", why: "Silence makes people call, and you break the one promise that you could keep." }
+        - { text: "The cause you suspect, marked as a guess, so that people see progress", why: "People repeat the guess without the mark. If it's wrong, you have to take it back in the middle of the outage." }
+        - { text: "An apology, and the time when everything should be working again", why: "You don't know that time. A missed promise costs more trust than none." }
+    - name: "A review without blame"
+      read: ["The review: how did it make sense?"]
+      quiz: "What does \"blameless\" mean? Doesn't it mean that nobody is responsible?"
+    - name: "Actions that work without memory"
+      read: ["Actions that get done"]
+      id: wrong-cluster-deleted
+      ask: "Late at night, a tired engineer mixed up two names and deleted the production cluster. The review collects four actions. Which one protects best against the next tired engineer?"
+      right: { text: "The delete command is refused for production clusters", why: "A limit in the system works even if nobody remembers the incident." }
+      wrong:
+        - { text: "The delete command asks \"Are you sure?\" and shows the name", why: "People press yes out of habit, above all when they're tired. It's only a warning." }
+        - { text: "The runbook gets a red box about the two similar names", why: "It helps only those who open it and read it at that moment. Text is the weakest kind of action." }
+        - { text: "The team agrees that a second person looks at each deletion", why: "An agreement works until the first night when nobody else is awake. It depends on people remembering it." }
+    - name: "Traps, up to the first green minute"
+      read: ["Pitfalls and interview traps"]
+      id: green-with-a-full-queue
+      ask: "Two minutes after a rollback, the errors are at zero. 40,000 orders still wait in the queue. Support asks what they may tell customers. What do you answer?"
+      right: { text: "\"New orders work. We're still watching until the queue is empty.\"", why: "The full queue is a load of its own, and the change may only have hidden the problem. It's solved after a normal cycle." }
+      wrong:
+        - { text: "\"It's solved. The rollback worked, and the errors are at zero.\"", why: "Two green minutes don't prove it. If the queue brings the errors back, support has told everybody something wrong." }
+        - { text: "\"Please say nothing until we've found the cause of the errors.\"", why: "The cause can take days. Customers need to know now what works and what doesn't." }
+        - { text: "\"It's solved. The waiting orders will be done in a few minutes.\"", why: "You don't know that yet. You'd promise an end while the system is still under unusual load." }
+
+- topic: ci-cd/deployment-strategies-and-rollback
+  steps:
+    - name: "Can the old version read today's data?"
+      read: ["Overview", "Two versions always run together"]
+      quiz: "Roll back or fix forward?"
+    - name: "Rolling: old and new at the same time"
+      read: ["Rolling: replace a few at a time"]
+      code: old-pods-cannot-insert
+    - name: "Blue-green: one switch, one database"
+      read: ["Blue-green: two full sets and one switch"]
+      quiz: "What is the difference between a rolling, a blue-green and a canary deployment?"
+    - name: "A canary needs enough traffic"
+      read: ["Canary: a small share first"]
+      id: canary-without-errors
+      ask: "A tool gets 1 request a second. A canary takes 5% of that for ten minutes, and its own error graph shows none. After the full release, 2% of requests fail instead of 0.5%. Why didn't the canary show it?"
+      right: { text: "It got about 30 requests in all, too few to see such a difference", why: "600 requests, and 5% of them are 30. A new version that fails for 2% often answers 30 requests without an error." }
+      wrong:
+        - { text: "Its errors disappeared in the average over both versions", why: "That's a real trap, but here the canary had an error graph of its own." }
+        - { text: "Its readiness check took the failing pods out of traffic", why: "A readiness check asks if the pod can answer. It doesn't know that 2% of the real requests fail." }
+        - { text: "It ran next to the old version, which repaired its errors", why: "Each request goes to one version only. An error in the canary stays an error." }
+    - name: "What a flag can't switch off"
+      read: ["Shadow traffic and flags", "Which one, and what it costs"]
+      id: flag-off-memory-grows
+      ask: "A release brings a new checkout behind a flag, switched off, and a new version of the HTTP library. Two hours later, memory grows on every server. What would have limited the damage to a few users?"
+      right: { text: "A canary, because all servers run the library, flag or not", why: "A flag protects against the feature. Only a canary limits how many users meet the new build." }
+      wrong:
+        - { text: "A flag for 1% of users, because then only 1% use the new code", why: "Only the checkout is behind the flag. The new library runs for everybody as soon as it's deployed." }
+        - { text: "Blue-green, because half of the users stay on the old version", why: "Blue-green moves everybody at once. It gives a fast way back, but it doesn't limit who is hit." }
+        - { text: "A rolling deploy, because it stops when a new pod gets worse", why: "It looks only at the readiness check, which passes at first. Within minutes, all servers have the leak." }
+    - name: "Change the data in small steps"
+      read: ["The database: expand, then contract"]
+      quiz: "A release must change how 40 million rows are stored. How do you plan it so that you can still go back?"
+    - name: "Traps with \"we just roll back\""
+      read: ["Pitfalls and interview traps"]
+      id: rollout-left-alone
+      ask: "In a rolling deploy with default settings on Kubernetes, the pods of the new version never become ready. Nobody looks at it for an hour. What is the state then?"
+      right: { text: "Old pods still serve, and the rollout is stuck and marked as failed", why: "After ten minutes Kubernetes only reports the failure. A person or the pipeline has to go back." }
+      wrong:
+        - { text: "Old pods still serve, because Kubernetes has undone the rollout", why: "The first half is true. But Kubernetes doesn't undo anything by itself, so the new pods are still there." }
+        - { text: "New pods serve, because the wait for readiness ended after ten minutes", why: "The ten minutes only decide when the failure is reported. A pod that isn't ready gets no traffic." }
+        - { text: "Nobody serves, because the old pods were stopped to make room", why: "A rolling deploy stops old pods only as far as new ones become ready. Most of the old ones stay." }
+
+- topic: infrastructure-as-code/how-terraform-thinks
+  steps:
+    - name: "Code, state and reality"
+      read: ["Overview", "Three pictures of the same system"]
+      quiz: "Why does Terraform need a state file? Couldn't it just ask AWS?"
+    - name: "What decides the order"
+      read: ["Providers know the cloud, Terraform doesn't", "The graph decides the order"]
+      id: role-without-its-policy
+      ask: "A new service reads a secret when it starts. Its block names the role, and a third resource attaches the policy to that role. On the first apply, the service often starts before the policy is attached. What fixes it?"
+      right: { text: "A `depends_on` in the service that names the policy attachment", why: "The service needs the attachment, but nothing in its block refers to it. The graph can't know that by itself." }
+      wrong:
+        - { text: "The policy attachment moved above the service in the file", why: "The order of blocks means nothing. Terraform builds its order from references and `depends_on`." }
+        - { text: "A reference from the policy attachment to the role", why: "It has one already. That puts the role before the attachment, and says nothing about the service." }
+        - { text: "An apply with `-parallelism=1`, so that only one thing runs at a time", why: "Without a dependency, the service may still come first. You only make every apply slower." }
+    - name: "Find the change that started it"
+      read: ["Reading the signs in a plan"]
+      id: which-change-started-it
+      ask: "A plan replaces a security group and its six rules. The rules show `security_group_id` as `\"sg-1f51...\" -> (known after apply)`. The group shows `name` as `\"api\" -> \"api-v2\"`. How do you avoid all seven replacements?"
+      right: { text: "Give the group its old name again in the code", why: "The new name forces a new group, and the rules only follow its new id. Without the first change, nothing is left to do." }
+      wrong:
+        - { text: "Write the old group id into the rules", why: "The group would still be replaced, and the rules would point to a group that no longer exists." }
+        - { text: "Run the plan again, when the id is known", why: "The id is known only after an apply has made the new group. A second plan says the same." }
+        - { text: "Let the new group be created before the old one goes", why: "That changes the order from `-/+` to `+/-`. All seven are still replaced." }
+    - name: "A new name is a new address"
+      read: ["Names in the code are addresses"]
+      id: tidy-name-for-a-database
+      ask: "A colleague tidies up and renames `aws_db_instance.main` to `aws_db_instance.orders`. No setting changes. The plan says 1 to add and 1 to destroy. What is missing?"
+      right: { text: "A `moved` block from the old address to the new one", why: "Then the state gives the real database its new address, and the plan has nothing to do." }
+      wrong:
+        - { text: "An `import` of the database under its new address", why: "The old address would still be in the state and not in the code, so the database would still be planned for deletion." }
+        - { text: "A `prevent_destroy` in the block with the new name", why: "The database to be destroyed is the one under the old address, and its block is gone. This rule wouldn't protect it." }
+        - { text: "A refresh, so that the state picks up the new name", why: "A refresh reads values from the cloud. The cloud doesn't know the names in your code." }
+    - name: "Position or key"
+      read: ["count and for_each"]
+      quiz: "When do you use `count` and when `for_each`?"
+    - name: "Look it up, or own it"
+      read: ["Data sources read, resources own"]
+      id: copied-network-block
+      ask: "The platform team owns a network. To get its id, you copy their `resource \"aws_vpc\"` block into your own project, which has its own state. The plan says 1 to add. What does an apply do?"
+      right: { text: "It creates a second network, with settings like the first", why: "Your state doesn't know the first one. A `data` block would look it up and change nothing." }
+      wrong:
+        - { text: "It finds the network by its settings and takes it over", why: "Terraform never searches the cloud for something similar. Without an import, a `resource` is something new." }
+        - { text: "It adds only an entry to your state, as the network exists", why: "\"1 to add\" is a real creation in the cloud. Only an import would add an existing object to the state." }
+        - { text: "It moves the network out of the other team's state", why: "The two states know nothing of each other. An apply writes only into your own." }
+    - name: "Traps in a harmless-looking plan"
+      read: ["Pitfalls and interview traps"]
+      quiz: "Somebody opened a port by hand in the AWS console. What will the next plan show?"
+
+- topic: aws/iam
+  steps:
+    - name: "Who is asking"
+      read: ["Overview", "Who is asking"]
+      id: two-keys-in-a-repository
+      ask: "In a public repository you find two complete sets of AWS credentials, committed three months ago. One key id begins with `AKIA`, the other with `ASIA`. Which one do you deal with first?"
+      right: { text: "`AKIA`, because it's a permanent key and may still work", why: "The other one is temporary and ended long ago. Switch the permanent key off, then look at what it was used for." }
+      wrong:
+        - { text: "`ASIA`, because it's a role session and somebody can renew it", why: "A session can't be made longer with its own three values. This one ended months ago." }
+        - { text: "Both at once, because the prefix says nothing about the risk", why: "It says a lot: `AKIA` keys are permanent, `ASIA` keys end by themselves within hours." }
+        - { text: "Neither, because AWS refuses any key after 90 days", why: "Permanent keys have no end date. 90 days is a common rule for changing them, not a limit in AWS." }
+    - name: "The two sides of a role"
+      read: ["What a policy says", "A role has two sides"]
+      id: denied-at-assume-role
+      ask: "A job in your account should read a bucket through the role `reports`. It fails: not authorized to perform `sts:AssumeRole` on `role/reports`. The role itself may read the bucket. Which document do you open first?"
+      right: { text: "The trust policy of `reports`, which says who may borrow it", why: "The error names `sts:AssumeRole`, so the job didn't even get the role. If the trust is right, check the job's own permissions." }
+      wrong:
+        - { text: "The permission policy of `reports`, which says what it may do", why: "That one counts after the role has been assumed. The error comes one step earlier." }
+        - { text: "The bucket policy, which says which roles may read the files", why: "No call has reached the bucket yet. Then the error would name `s3:GetObject`." }
+        - { text: "The service control policy, which limits roles in the account", why: "If that were the cause, the message would normally say so. It isn't where you grant the right to use a role." }
+    - name: "How AWS decides"
+      read: ["How AWS decides"]
+      quiz: "How does AWS decide if a call is allowed?"
+    - name: "Roles for servers and pipelines"
+      read: ["Roles for things that run"]
+      quiz: "What is the difference between an IAM user and a role?"
+    - name: "A helper used by the wrong person"
+      read: ["The helper that is too helpful"]
+      id: your-role-on-their-page
+      ask: "A backup company serves all its customers from one AWS account. Your role trusts that account. Another customer types the ARN of your role into the company's page. What stops them from getting your data?"
+      right: { text: "A condition in your trust policy on the external id you were given", why: "The company sends a different id for each customer. For the stranger's request it sends theirs, and your role refuses." }
+      wrong:
+        - { text: "A condition in your trust policy on the company's account number", why: "The stranger's request also comes from that account. The company is the caller in both cases." }
+        - { text: "A role name with random letters that nobody outside can guess", why: "An ARN isn't a secret. It appears in logs, errors and tickets, so nothing may depend on hiding it." }
+        - { text: "A session length of 15 minutes for everybody who borrows the role", why: "Each request starts a new session. A short one is long enough to read a lot." }
+    - name: "Reading an access denied error"
+      read: ["Debug an access denied"]
+      quiz: "A production deploy fails with AccessDenied on Friday afternoon. Walk me through it."
+    - name: "Traps with stars"
+      read: ["Pitfalls and interview traps"]
+      id: pass-any-role
+      ask: "A developer has no admin rights, but may create and run Lambda functions, and has `iam:PassRole` on `*`. The account has an administrator role that trusts Lambda. What can this developer reach?"
+      right: { text: "Everything, through a function that runs with the administrator role", why: "The function acts with the role that it's given, not with the rights of its creator. Name the roles that may be passed." }
+      wrong:
+        - { text: "Only their own rights, because a function can't do more than its creator", why: "AWS doesn't compare the two. The function has exactly the rights of its role." }
+        - { text: "Only Lambda, because passing a role isn't the same as using it", why: "They don't assume the role themselves, but their code runs with it. The result is the same." }
+        - { text: "Only roles without admin rights, because AWS won't pass those to a service", why: "There's no such check. A role goes wherever `iam:PassRole` and the role's trust policy allow it." }
+
+- topic: networking/addresses-subnets-and-routing
+  steps:
+    - name: "How many machines fit"
+      read: ["Overview", "An address has two parts"]
+      id: sixty-machines-in-one-subnet
+      ask: "You need one AWS subnet for 60 machines, and you don't want to waste addresses. Which size do you take?"
+      right: { text: "`/25`, because a `/26` leaves only 59 addresses for you", why: "A `/26` has 64 addresses, and AWS keeps five in each subnet. The next size up has 128." }
+      wrong:
+        - { text: "`/26`, because it has 64 addresses, which is enough for 60", why: "AWS keeps five of the 64 for itself, so one machine finds no address." }
+        - { text: "`/26`, because 62 are left without the first and the last address", why: "That's the general rule for a network. AWS keeps five addresses, not two." }
+        - { text: "`/24`, because AWS doesn't allow a subnet that is smaller", why: "AWS allows subnets down to `/28`. A `/24` would work, but most of it would stay empty." }
+    - name: "Find the range in your head"
+      read: ["Find the range in your head"]
+      quiz: "What does 10.20.8.0/22 mean, and how many machines fit in?"
+    - name: "Which route wins"
+      read: ["Private and special ranges", "The routing table: the longest match wins"]
+      id: two-routes-match
+      ask: "A server's routing table lists `10.8.0.0/16` through router A first, and `10.8.4.0/22` through router B below it. Where does a packet to `10.8.6.9` go?"
+      right: { text: "To B, because `/22` is the more specific of the two matches", why: "`10.8.4.0/22` covers the third octets 4 to 7, so both lines match. The longest prefix wins." }
+      wrong:
+        - { text: "To A, because its line comes first in the table", why: "The order of the lines doesn't matter. Many firewall lists work like that, but a routing table doesn't." }
+        - { text: "To A, because `10.8.6.9` lies outside `10.8.4.0/22`", why: "A `/22` is four wide in the third octet: 4, 5, 6 and 7. So the address is inside." }
+        - { text: "To A and B by turns, because both of the lines match", why: "Sharing happens only between equal routes. Here one is more specific, and it takes all packets." }
+    - name: "What the NAT gateway remembers"
+      read: ["NAT: rewriting addresses, and remembering it"]
+      id: first-query-after-a-quiet-time
+      ask: "An app calls a partner's API through an AWS NAT gateway and keeps its connections open. After ten quiet minutes, the first call fails with a reset. The next call works. What do you change?"
+      right: { text: "Send a small keep-alive on idle connections every few minutes", why: "The gateway forgets a connection after 350 idle seconds. Any traffic before that keeps the entry alive." }
+      wrong:
+        - { text: "Add a second public address, so that the ports don't run out", why: "Ports run out under heavy load, and then new connections fail. Here it happens after a quiet time." }
+        - { text: "Allow the partner's answers to come in through the firewall", why: "Then no call would ever work. Here only the first call after a pause fails." }
+        - { text: "Raise the connect timeout, so that the first call has more time", why: "The failing call uses an old connection, so it doesn't connect at all. The reset comes at once." }
+    - name: "Firewalls with and without memory"
+      read: ["Firewalls: does it remember, or not?"]
+      quiz: "An app can't connect to its database: \"connection timed out\". How do you find the cause?"
+    - name: "Small requests pass, large ones hang"
+      read: ["MTU: the largest packet", "IPv6 in short"]
+      id: vpn-freezes-on-long-output
+      ask: "Through a new VPN, you can log in to a server and run short commands. As soon as a command prints a few hundred lines, the session freezes for good. What explains this best?"
+      right: { text: "Large packets don't fit in the tunnel, and the ICMP message about it is blocked", why: "The sender never learns that it should send smaller packets, so it repeats the large one. Allow the message, or lower the MTU." }
+      wrong:
+        - { text: "The firewall is stateless, and there's no rule for the server's answers", why: "Then the login would fail too. Small answers do get through." }
+        - { text: "The NAT table has lost the connection, because the session was idle too long", why: "The session is busy when it freezes. A lost entry shows up after a quiet time." }
+        - { text: "The VPN is too slow for much output, because it encrypts each packet", why: "A slow line prints slowly, but it goes on. A few hundred lines are little data." }
+    - name: "Traps with \"it's private\""
+      read: ["Pitfalls and interview traps"]
+      id: private-database-next-door
+      ask: "The network is `10.0.0.0/16`. A database in a private subnet allows port 5432 from that whole range. An attacker takes over a web server in the public subnet of the same network. Can that server connect to the database?"
+      right: { text: "Yes, because the firewall rule lets in every machine of the network", why: "A private subnet only stops connections that start on the internet. Allow only the app that needs the database." }
+      wrong:
+        - { text: "No, because a private subnet has no route to the public subnet", why: "Subnets of one network can reach each other by default. \"Private\" is about the internet." }
+        - { text: "No, because the attacker comes from the internet, not from the network", why: "The connection starts on the web server, with an address inside the network. The rule sees only that." }
+        - { text: "Only if the private subnet sends its traffic through a NAT gateway", why: "A NAT gateway is for calls out to the internet. Traffic inside the network doesn't use it." }
+
+- topic: kubernetes/services-dns-and-traffic
+  steps:
+    - name: "A name, an address and a list of pods"
+      read: ["Overview", "A Service is a name, an address and a list"]
+      quiz: "What is a Kubernetes Service, and why do we need one?"
+    - name: "Who sends the packet to a pod"
+      read: ["The address that no machine owns"]
+      id: kube-proxy-is-down
+      ask: "On one node, kube-proxy crashes and stays down for ten minutes. What happens to the pods on this node that call Services?"
+      right: { text: "Their calls go on, but the node misses new and replaced pods", why: "The rules are in the kernel and keep working. Nobody updates them, so some soon point to pods that are gone." }
+      wrong:
+        - { text: "All their calls to Services fail, as nothing passes them on", why: "kube-proxy never touches the traffic. It writes rules, and the kernel follows them." }
+        - { text: "Open connections go on, but they can't open any new ones", why: "New connections use the same rules in the kernel, and these are still there." }
+        - { text: "Their calls go on as before, as another node's agent steps in", why: "Each kube-proxy writes rules only for its own node. Nobody does this work for it." }
+    - name: "Which type for which caller"
+      read: ["The Service types"]
+      quiz: "Why does gRPC balance badly on Kubernetes, and what do you do?"
+    - name: "Eight questions for one name"
+      read: ["DNS, and six questions too many"]
+      id: eight-queries-to-two
+      ask: "A pod with the default DNS settings looks up `api.partner.com` very often. For each lookup, the cluster's DNS server gets eight queries. Which change brings that down to two?"
+      right: { text: "A dot at the end of the name, `api.partner.com.`", why: "It marks the name as complete, so no search ending is tried. One query for IPv4 and one for IPv6 are left." }
+      wrong:
+        - { text: "A higher `ndots`, so that more names count as complete", why: "It's the other way round. A name with fewer dots than `ndots` goes through the search list first." }
+        - { text: "A longer resolver timeout, so that fewer queries are repeated", why: "These aren't repeats. They're eight different questions, one pair for each ending and one for the real name." }
+        - { text: "Three DNS server pods, so that each gets fewer queries", why: "That spreads the load, but each lookup still causes eight queries." }
+    - name: "How users get in"
+      read: ["How users get in"]
+      id: gateway-without-an-address
+      ask: "On a new cluster you install the Gateway API types and create a `Gateway` and an `HTTPRoute`. `kubectl apply` shows no error. An hour later the `Gateway` still has no address. What is the most likely reason?"
+      right: { text: "No controller that reads Gateway objects runs in this cluster", why: "The objects are only descriptions. A controller has to read them and set up a proxy and an address." }
+      wrong:
+        - { text: "The `HTTPRoute` lacks the annotations of your proxy", why: "Annotations are how Ingress was extended. The Gateway API has fields for it, and a route doesn't give the `Gateway` its address." }
+        - { text: "kube-proxy has to restart before it learns the new types", why: "kube-proxy watches Services and EndpointSlices. It has nothing to do with Gateways." }
+        - { text: "An `Ingress` for the same host has to exist as well", why: "The two APIs are independent. You need one of them, not both." }
+    - name: "Who may talk to whom"
+      read: ["Who may talk to whom"]
+      id: two-policies-for-one-pod
+      ask: "One NetworkPolicy lets `web` reach the `api` pods. Later somebody adds a second one that also selects `api` and allows only `monitoring`. The network plugin enforces both. Can `web` still reach `api`?"
+      right: { text: "Yes, because what either of them allows can come in", why: "Policies add up. They can only allow, so the second one takes nothing away from the first." }
+      wrong:
+        - { text: "No, because the stricter policy wins", why: "That would need a deny rule, and a NetworkPolicy has none. The second one only adds `monitoring`." }
+        - { text: "No, because the newer policy replaces the older one", why: "Both stay active. The age of a policy plays no role." }
+        - { text: "Only if the first policy's name comes first in the alphabet", why: "There's no order between these policies, neither by name nor by a number." }
+    - name: "Traps that show no error"
+      read: ["Pitfalls and interview traps"]
+      id: allowed-but-no-connection
+      ask: "You add a NetworkPolicy for the outgoing traffic of `orders`. It allows only the database pods on port 5432. Now `orders` can't connect to `db:5432`, but with the Service's IP address it works. What is wrong?"
+      right: { text: "The policy blocks port 53, so the name `db` can't be looked up", why: "With the address, no lookup is needed. Allow UDP and TCP on port 53 to the DNS pods as well." }
+      wrong:
+        - { text: "The policy doesn't allow the answers of the database to come back", why: "Answers belong to an allowed connection and pass by themselves. With the IP address they do arrive." }
+        - { text: "The policy names the pods' port, but it must name the Service's port", why: "It's the pods' port that counts, since the address is replaced first. The port is the same in both tests." }
+        - { text: "The policy selects the database pods, but it must select the Service", why: "Policies select pods, never Services. The connection through the Service's address shows that this part is right." }
+
+- topic: kubernetes/requests-limits-and-scheduling
+  steps:
+    - name: "The scheduler counts reservations"
+      read: ["Overview", "The scheduler counts reservations, not use"]
+      quiz: "The cluster uses 20% of its CPU, but new pods are Pending with \"Insufficient cpu\". Explain it and fix it."
+    - name: "What a CPU limit costs one request"
+      read: ["CPU: a slow road, not a wall"]
+      id: hundred-twenty-ms-of-work
+      ask: "A request needs 120 ms of CPU in a single thread. Its container has a CPU limit of `400m`, on an idle node. The request starts together with a new period. When is it done?"
+      right: { text: "After about 240 ms: it works 40 ms in each of three periods", why: "40 ms of work and 60 ms of pause, twice, then the last 40 ms. The idle node doesn't change the quota." }
+      wrong:
+        - { text: "After about 120 ms: the node is idle, so the limit doesn't count", why: "That's true for the request, which is only a weight. The limit counts on an idle node too." }
+        - { text: "After about 300 ms: it runs at 40% of the speed the whole time", why: "The thread runs at full speed or not at all. After its last 40 ms it's done, without the third pause." }
+        - { text: "After about 180 ms: it stops once for 60 ms and then goes on", why: "It gets 40 ms in each period. After the first pause there are still 80 ms of work, so it stops twice." }
+    - name: "Memory: what happens above the request"
+      read: ["Memory: a wall"]
+      quiz: "What is the difference between a request and a limit in Kubernetes?"
+    - name: "Should you set a CPU limit?"
+      read: ["Should you set a CPU limit?"]
+      quiz: "Do you set CPU limits in Kubernetes?"
+    - name: "Strict rules and full zones"
+      read: ["Telling the scheduler where", "Who goes first when there is no room"]
+      id: fourth-replica-three-zones
+      ask: "A cluster has three zones with free room in each. A Deployment has a `required` anti-affinity rule: never two of its pods in one zone. Three replicas run. You scale to four. What happens to the fourth?"
+      right: { text: "It stays Pending, because each zone already has a copy", why: "A `required` rule removes all nodes that break it. With `preferred`, the fourth pod would go to one of the three zones." }
+      wrong:
+        - { text: "It starts in the emptiest zone, because the rule is met as well as it can be", why: "That's `preferred`, which only changes the score. `required` allows no exception." }
+        - { text: "It starts, because one of the other three is removed to make room", why: "Only pods with a lower priority can be removed for it. These four are equal." }
+        - { text: "It starts, because such a rule is only for the first placement of a Deployment", why: "The rule is checked for each new pod. It's ignored only for pods that already run." }
+    - name: "Changing numbers in a running pod"
+      read: ["Quotas for teams that share a cluster", "Changing numbers without a restart"]
+      id: resized-and-slow-again
+      ask: "During a peak you raise the CPU request of all pods of a service through the `resize` subresource, and it helps. A week later a new version goes out, and the service is slow at the next peak. Why?"
+      right: { text: "The new pods were made from the Deployment, which has the old numbers", why: "A resize changes one pod, not the template. Write the new value into the Deployment as well." }
+      wrong:
+        - { text: "A resize is meant for peaks, and the kubelet takes it back after some days", why: "It has no end date. It lasts as long as the pod does." }
+        - { text: "A resize changes only the limit, and the request needs a new pod", why: "It can change both in a running pod. The first peak showed that it worked." }
+        - { text: "The new pods asked for more than the nodes had, so the resize was put off", why: "`Deferred` is for the resize of a running pod. New pods get what is in the Deployment, or stay Pending." }
+    - name: "Traps with quotas and averages"
+      read: ["Pitfalls and interview traps"]
+      id: zero-of-three-and-no-pods
+      ask: "The platform team sets a ResourceQuota on CPU requests, with plenty of room. The next Deployment stays at `0/3`, and `kubectl get pods` shows no pod at all, not even a Pending one. What is the most likely cause?"
+      right: { text: "Its containers set no CPU values, so the API server refuses the pods", why: "The quota must count each pod. Without a number it can't, so the API refuses. A LimitRange with default values solves it." }
+      wrong:
+        - { text: "Its CPU requests are too large, so no node has room for a pod", why: "Then the pods would exist and be Pending. Here they weren't even created." }
+        - { text: "Its CPU limits are too low, so the pods are stopped at the start", why: "A low limit throttles a container. The pods would be there, only slow." }
+        - { text: "Its priority is too low, so other pods took the place of these", why: "Pods without a place are Pending, whatever their priority. Here none exist." }
+
+- topic: ci-cd/how-a-pipeline-works
+  steps:
+    - name: "From a push to a running job"
+      read: ["Overview", "From a push to a running job"]
+      id: runner-in-a-private-network
+      ask: "You want to put a self-hosted GitHub runner into a private network, next to a test database. The security team allows no connections from outside. What does the runner need?"
+      right: { text: "Only a way out, because it asks GitHub for work itself", why: "The server never calls the runner. The runner keeps asking, gets a job and sends the log back." }
+      wrong:
+        - { text: "An open port 443 for GitHub, so that jobs can be sent to it", why: "Nothing is sent to it from outside. It fetches its jobs, so no open port is needed." }
+        - { text: "A public address, so that the webhook of a push can reach it", why: "The push is handled by the CI server, which plans the jobs. The runner doesn't see webhooks." }
+        - { text: "A VPN to GitHub, so that both are in one private network", why: "An ordinary HTTPS connection from the runner to GitHub is enough." }
+    - name: "The longest chain decides"
+      read: ["Stages or a graph"]
+      quiz: "How would you make a 25-minute pipeline faster?"
+    - name: "Machines that remember nothing"
+      read: ["Clean machines"]
+      id: tool-missing-on-the-new-runner
+      ask: "Your pipeline is green on two old self-hosted runners. On a new third one the build fails: `protoc: command not found`. No step installs it. What do you change, so that this kind of problem doesn't come back?"
+      right: { text: "Install it in the job, and give each job a fresh machine", why: "Somebody once installed it on the old machines by hand. On fresh machines, a missing step shows up at once." }
+      wrong:
+        - { text: "Install it on the new runner, so that all three are the same", why: "It works until the next tool. The build still depends on something that is written down nowhere." }
+        - { text: "Send this job to the two old runners with a label", why: "The hidden dependency stays, and the third machine doesn't help with this job." }
+        - { text: "Put the tool into the pipeline's cache, so that all runners get it", why: "A cache can be empty at any time. The build must also work without it." }
+    - name: "Artifact or cache"
+      read: ["Artifacts and caches"]
+      id: packages-for-the-wrong-processor
+      ask: "Half of your runners now have ARM processors, the others stay on x86. Since then, builds crash at random in native packages. The key of the package cache is the hash of the lock file. What do you fix?"
+      right: { text: "Add the processor type to the key of the cache", why: "Both kinds have the same lock file, so they restore each other's files. All that changes the content belongs in the key." }
+      wrong:
+        - { text: "Delete the cache once, and keep the key", why: "The first build fills it again, for its own processor. The other half then restores the wrong files again." }
+        - { text: "Write exact versions into the lock file", why: "It has exact versions already. The same version has different native files for each processor." }
+        - { text: "Hand the packages on as an artifact", why: "They'd still be built for one kind of processor. An artifact is for results that the next job must have." }
+    - name: "Build once, then promote"
+      read: ["Build once", "Environments and approvals"]
+      quiz: "Walk me through what happens between a push and production."
+    - name: "The queue that nobody measures"
+      read: ["The queue nobody measures"]
+      id: a-fifth-runner
+      ask: "Four runners are busy 92% of the time, and jobs wait 20 minutes on average. Somebody says a fifth runner is a waste, since there's still 8% free. What would the fifth one do?"
+      right: { text: "Cut the wait by far more than half, to a few minutes", why: "Waiting explodes near full load. With five machines at about 74%, most jobs find a free one soon." }
+      wrong:
+        - { text: "Cut the wait by about a fifth, to 16 minutes", why: "Waiting doesn't grow in a straight line with load. Near the end, a little more room changes a lot." }
+        - { text: "Cut the run time, but leave the wait nearly as it is", why: "It's the other way round. Each job runs as long as before, but it starts much sooner." }
+        - { text: "Cut almost nothing, since the four aren't full yet", why: "Pushes come at random, often several at once. That's why long waits begin well before 100%." }
+    - name: "Traps that make red look green"
+      read: ["Pitfalls and interview traps"]
+      id: green-with-three-failures
+      ask: "A step runs `pytest | tee report.txt` in `bash -e`. The log shows three failed tests, but the step is green. What do you add?"
+      right: { text: "`set -o pipefail`, so that a failure of `pytest` counts", why: "Without it, a pipe has the exit code of its last command. `tee` wrote the file and ended with 0." }
+      wrong:
+        - { text: "`2>&1`, so that the errors of `pytest` reach `tee` as well", why: "This changes what the report contains. The exit code still comes from `tee`." }
+        - { text: "`|| exit 1`, so that the step ends when the line fails", why: "The line doesn't fail, because `tee` succeeds. So the part after `||` never runs." }
+        - { text: "`set -e`, so that the shell stops at the first error", why: "`bash -e` does that already. It looks at the whole pipe, whose exit code is that of `tee`." }
+
+- topic: reliability/how-systems-fail
+  steps:
+    - name: "Slow is worse than dead"
+      read: ["Overview", "Slow is worse than dead"]
+      quiz: "Why is a slow dependency more dangerous than one that is down?"
+    - name: "The storm that feeds itself"
+      read: ["The storm that feeds itself"]
+      id: ninety-requests-three-attempts
+      ask: "A service can answer 300 requests a second. Its clients send 90 and try each request at most three times. The service hangs for ten seconds, then runs at full speed again. What happens after that?"
+      right: { text: "It recovers by itself, because three times 90 still fits", why: "Even with all attempts, 270 requests a second are below the capacity of 300. So the queue gets shorter." }
+      wrong:
+        - { text: "It stays overloaded, because each client now asks three times", why: "That would be true above 100 requests a second. Load times attempts must be more than the capacity." }
+        - { text: "It stays overloaded, because old requests fill the queue", why: "The queue is there, but the service works faster than new requests come in. It empties." }
+        - { text: "It recovers only after a restart, which empties the queue", why: "A restart helps when the queue can't get shorter by itself. Here there's room to work it off." }
+    - name: "Which protection really helps"
+      read: ["Which protection really helps"]
+      code: clients-come-back-in-step
+    - name: "Retries need a budget"
+      read: ["Retries: one layer, and a budget"]
+      quiz: "What is a retry storm, and how do you prevent it?"
+    - name: "Four walls, four jobs"
+      read: ["Four walls, four jobs"]
+      quiz: "What is the difference between a circuit breaker, a bulkhead and load shedding?"
+    - name: "How one failure takes the next"
+      read: ["How one failure takes the next"]
+      id: five-servers-lose-one
+      ask: "Five servers share the traffic evenly, each at 82% of what it can handle. One dies, and the traffic stays the same. What happens to the other four?"
+      right: { text: "They go to about 102%, so they get slow and may fail one by one", why: "The same work on four servers is 82 x 5 / 4. With five servers, stay below 80%, and better far below." }
+      wrong:
+        - { text: "They go to about 98%, which is tight, but it holds until help comes", why: "That adds a fifth of 82, but the lost share is divided by four. Each server gets about 20 points more." }
+        - { text: "They go to about 87%, because the load spreads over the whole group", why: "All 82 points of the dead server have to go somewhere. Divided by four, that's 20 each, not 5." }
+        - { text: "They stay at 82%, because the load balancer refuses what is too much", why: "A load balancer spreads the traffic over what is left. Refusing some of it has to be built or switched on." }
+    - name: "Dependencies you didn't draw"
+      read: ["Dependencies you didn't draw"]
+      id: login-without-a-picture
+      ask: "The login page loads the user's picture from a file service. When the file service is down, nobody can log in. Which change makes it a soft dependency?"
+      right: { text: "Show a grey circle when the picture doesn't come within 300 ms", why: "The page gets a little poorer, but it works. That's graceful degradation." }
+      wrong:
+        - { text: "Ask up to three times when the picture doesn't come at once", why: "It's still a hard dependency. If the service is down for an hour, three attempts fail as well." }
+        - { text: "Run a second copy of the file service in another zone", why: "It fails less often then. But when it does, the login still fails with it." }
+        - { text: "Watch the file service, and call somebody when it's down", why: "The repair may start sooner. Until it's done, nobody can log in." }
+    - name: "Traps that make an outage bigger"
+      read: ["Pitfalls and interview traps"]
+      id: readiness-asks-the-database
+      ask: "On Kubernetes, all ten copies of an API ask the shared database in their readiness check. The database hangs for a minute. Half of the endpoints don't need it. What do callers of those endpoints see?"
+      right: { text: "Errors, because all ten copies are taken out of the Service", why: "All ten fail their check together, and the Service has nobody left. Readiness should say something about this one copy." }
+      wrong:
+        - { text: "Normal answers, because these endpoints don't touch the database", why: "They could answer. But a copy that isn't ready gets no new connections, whatever the request asks for." }
+        - { text: "Errors, because Kubernetes restarts all ten copies at once", why: "A failed liveness check restarts a container. Readiness only takes it out of traffic." }
+        - { text: "Slower answers, because Kubernetes keeps some copies in the Service", why: "Kubernetes has no such minimum for a Service. If every copy fails its check, all of them go." }
+
+- topic: aws/vpc
+  steps:
+    - name: "The parts of a private network"
+      read: ["Overview", "The parts, from outside to inside"]
+      id: second-zone-for-the-app
+      ask: "A VPC has one public subnet and one app subnet, both in the same zone. The containers should now run in two zones. What do you need for them?"
+      right: { text: "A second app subnet, created in the other zone", why: "A subnet lives in exactly one zone, so each layer needs one subnet for each zone." }
+      wrong:
+        - { text: "A second zone in the settings of the app subnet", why: "A subnet can't get another zone. It belongs to one zone from its first day to its last." }
+        - { text: "A second VPC, because a VPC lives in one zone", why: "A VPC covers the whole Region. It's the subnet that belongs to one zone." }
+        - { text: "Nothing, because a subnet covers all zones of its Region", why: "That's true for the VPC. All containers in this subnet would run in the same zone." }
+    - name: "What makes a subnet public"
+      read: ["Public is only a route"]
+      quiz: "What makes a subnet public?"
+    - name: "Three layers, and what separates them"
+      read: ["The standard drawing"]
+      id: keep-the-public-layer-out
+      ask: "A security review asks that nothing in the public subnets can open a connection to the database. Where do you set that?"
+      right: { text: "In the database's security group, which lets in only the app", why: "Routes connect all subnets of a VPC. The security group decides who may really talk to the database." }
+      wrong:
+        - { text: "In the data layer's route table, by deleting the `local` line", why: "That line is always there and can't be removed." }
+        - { text: "In the public route table, by leaving out the data layer's range", why: "The `local` line covers the range of the whole VPC, so the data subnets are always included." }
+        - { text: "Nowhere, because a private subnet can't be reached from a public one", why: "Private means that there's no route to the internet gateway. Inside the VPC, every subnet reaches every other." }
+    - name: "Two firewalls that work differently"
+      read: ["Security groups: name the caller, not the address"]
+      quiz: "Security group or network ACL: what is the difference?"
+    - name: "Ways out, and what they cost"
+      read: ["Four ways out of a private subnet"]
+      id: nat-bill-from-images
+      ask: "Most of the NAT bill comes from app servers that read images from S3 in the same Region. How do you get rid of this cost without adding a new one?"
+      right: { text: "Add a gateway endpoint for S3 to the app route tables", why: "Traffic to S3 then takes its own route past the NAT, and this kind of endpoint is free." }
+      wrong:
+        - { text: "Add an interface endpoint for S3 to each app subnet", why: "It avoids the NAT too, but it has its own price for each hour and each GB." }
+        - { text: "Run one NAT gateway in each zone and not one for all", why: "That saves the traffic between zones. Each GB through a NAT gateway still costs the same." }
+        - { text: "Make the bucket private, so that the traffic stays inside AWS", why: "A bucket's permissions don't change the route. The traffic would still go through the NAT." }
+    - name: "Connect a network, or only one service"
+      read: ["Connecting networks"]
+      id: partner-with-the-same-range
+      ask: "A partner's servers must call one API of yours. Both companies run on AWS, and both VPCs use `10.0.0.0/16`. What do you set up?"
+      right: { text: "PrivateLink for this one API", why: "The partner gets an address in their own network that stands for your API. The equal ranges never meet." }
+      wrong:
+        - { text: "Peering, with a route on each side", why: "Peering isn't possible between equal ranges, and it would connect more than the one API." }
+        - { text: "A Transit Gateway with both VPCs", why: "It's a router, and a router can't tell two equal ranges apart. It's made for many networks." }
+        - { text: "A site-to-site VPN between the VPCs", why: "It also works with routes between ranges, so the overlap stays a problem." }
+    - name: "Plans that fail on a busy day"
+      read: ["Pitfalls and interview traps"]
+      id: no-free-address-at-the-peak
+      ask: "At the evening peak, new Fargate tasks don't start. The app subnets have no free addresses left. What is the repair?"
+      right: { text: "Create more app subnets, from a second range if needed, and let the service use them", why: "A subnet keeps its size for ever, but a VPC can get another range and more subnets." }
+      wrong:
+        - { text: "Change the size of the app subnets from `/26` to `/24`, one zone after the other", why: "A subnet can't be enlarged. You can only add new ones." }
+        - { text: "Ask AWS to raise the limit for network cards in this Region", why: "No account limit was reached. The subnets have no address left to give to a card." }
+        - { text: "Give the new tasks public addresses, so that they need no private ones", why: "Every task gets a private address from its subnet. A public one comes on top of it." }
+
+- topic: observability/slos-and-error-budgets
+  steps:
+    - name: "A target, a contract and a budget"
+      read: ["Overview"]
+      quiz: "What is the difference between an SLI, an SLO and an SLA?"
+    - name: "Measure a share, not a percentile"
+      read: ["A good indicator is a fraction"]
+      id: one-latency-number-for-a-month
+      ask: "Ten servers each report their own p99 latency every hour. You want one honest latency number for the whole service and the whole month. How do you get it?"
+      right: { text: "Count fast and all requests on each server, add them up, then divide", why: "Counts can be added over servers and hours. So the share of fast requests stays exact." }
+      wrong:
+        - { text: "Take the average of all p99 values of the month", why: "The average of percentiles isn't a percentile. A quiet hour would count as much as a busy one." }
+        - { text: "Weight each p99 with its number of requests, then take the average", why: "It looks fairer, but the result still isn't the p99 of all requests together." }
+        - { text: "Take the highest p99 of the month, to be on the safe side", why: "That describes the worst hour of one server, not what the users of the service got." }
+    - name: "Where to measure"
+      read: ["Where you measure changes the number"]
+      id: phone-says-less-than-the-balancer
+      ask: "For one month, the load balancer counts 99.95% good requests. The phone app reports 98.9%, mostly because of weak phone networks. Which number do you use for the SLO of the backend team?"
+      right: { text: "The load balancer's, with the phones' number next to it", why: "Tunnels and weak networks are in the phones' number, and you can't repair them. It's still useful to watch." }
+      wrong:
+        - { text: "The phones', because it's closest to what users feel", why: "It is closest. But dead networks would use up your budget, and no work of yours brings it back." }
+        - { text: "The lower of the two in each month, to be strict", why: "The target would then depend on things that you can't change, such as the users' networks." }
+        - { text: "The average of both, because each one sees only a part", why: "It mixes two different things. Nobody could say what a change of this number means." }
+    - name: "What one more nine asks for"
+      read: ["The arithmetic"]
+      id: from-three-nines-to-four
+      ask: "Sales wants to go from 99.9% to 99.99%. Today, an engineer is called for a bad release and rolls it back in about 12 minutes. What must change first?"
+      right: { text: "Rollback and failover must work without a person", why: "99.99% leaves 4.3 minutes in 30 days. One repair by hand uses up almost three months of that." }
+      wrong:
+        - { text: "A second engineer must be on call at all times", why: "Two people still have to wake up, look and decide. That alone takes longer than the budget of a month." }
+        - { text: "The alert must fire two or three minutes earlier", why: "Then it takes about nine minutes, which is still twice the budget of a month." }
+        - { text: "Releases must go out once a month, not every day", why: "A single bad one would still break the target, and bigger releases fail more often." }
+    - name: "How fast the budget is burning"
+      read: ["Burn rate: how fast is it going?", "How long until the phone rings?"]
+      quiz: "What is a burn rate, and why alert on it rather than on a fixed error percentage?"
+    - name: "Other services are in your number"
+      read: ["Your dependencies are in your number"]
+      id: fraud-check-at-99-5
+      ask: "Each order waits for the answer of a fraud service, which is down for about 3.6 hours a month. You promise 99.9% for orders. Which change makes that possible?"
+      right: { text: "Accept orders while it's down, and check them later", why: "The fraud service becomes a soft dependency. Its outage delays a check and no longer stops the sale." }
+      wrong:
+        - { text: "Repeat the call until the fraud service answers", why: "That helps against single errors. In an outage of an hour, the customer waits and then leaves." }
+        - { text: "Run more copies of your own order service in more zones", why: "Your own part gets better, but each order still needs a service with 99.5%." }
+        - { text: "Watch the fraud service, and call its team at once", why: "You learn about the outage sooner. The orders still fail for as long as it lasts." }
+    - name: "When the budget is spent"
+      read: ["What the budget decides"]
+      id: trade-fair-without-budget
+      ask: "You write the error budget policy. Someone asks: \"What if the budget is empty, and a feature must go live for a trade fair?\" Which rule allows this case and still keeps the policy alive?"
+      right: { text: "One named person may allow it, and it goes into the weekly report", why: "The exception has an owner and everybody sees it. So the rule is still alive the week after." }
+      wrong:
+        - { text: "The feature may go live, because a fixed date counts more than the budget", why: "Most features have a date that somebody calls fixed. Then the empty budget never stops a release." }
+        - { text: "The team may release if it feels sure that the change is safe", why: "Every team feels sure before a release. Then the empty budget decides nothing." }
+        - { text: "The target is lowered for that month, so that some budget is left", why: "Then the target follows the results. It can't tell anybody to slow down any more." }
+    - name: "Targets that mean nothing to users"
+      read: ["Pitfalls and interview traps"]
+      id: slo-on-processor-use
+      ask: "A team proposes this SLO: \"The CPU of our servers is below 80% for 99.9% of the time.\" What do you object?"
+      right: { text: "Users can be fine at 90% and get errors at 20%", why: "CPU isn't what they came for. Measure the share of requests that worked and were fast enough." }
+      wrong:
+        - { text: "80% is too high, since servers get slow from about 60%", why: "Another limit doesn't help. No CPU value says if the users' requests worked." }
+        - { text: "It has to be measured for each server, not for all of them", why: "More detail about the servers still says nothing about what users get." }
+        - { text: "CPU changes too quickly for a window as long as 30 days", why: "The length of the window isn't the problem. The wrong thing is measured." }
+
+- topic: infrastructure-as-code/state-and-teamwork
+  steps:
+    - name: "What Terraform remembers"
+      read: ["Overview", "What is in the file"]
+      id: two-copies-of-one-state
+      ask: "You find two state files of the same system, one on a laptop and one in a bucket. Both have the same `lineage`. The `serial` is 41 on the laptop and 44 in the bucket. Which one do you trust?"
+      right: { text: "The one in the bucket, because it was written later", why: "The serial goes up with each write. The same lineage says that both belong to one history." }
+      wrong:
+        - { text: "Either of them, because the same `lineage` means the same content", why: "The lineage only says that both began as one state. Three writes lie between them." }
+        - { text: "Neither, because two serials mean two different systems", why: "Different systems have a different `lineage`. The serial only counts the writes." }
+        - { text: "The one with the later file date, because that's what Terraform compares", why: "A file date changes with every copy. Terraform looks at the serial inside the file." }
+    - name: "One shared place for the state"
+      read: ["One shared place: the backend"]
+      quiz: "Why do you keep Terraform state in a remote backend?"
+    - name: "Two people, one state"
+      read: ["What the lock protects"]
+      id: nobody-had-to-wait
+      ask: "A team uses Terraform 1.14 with its state in S3, with versioning and encryption. Two people run an apply at the same time, and neither has to wait. Why?"
+      right: { text: "Nobody set `use_lockfile`, and it's off by default", why: "The S3 backend can lock without help, but only after you switch it on. It doesn't warn you." }
+      wrong:
+        - { text: "Nobody made the DynamoDB table that S3 needs for a lock", why: "That was the old way and it's deprecated. S3 has done it alone since Terraform 1.11." }
+        - { text: "Versioning keeps both writes, so Terraform takes no lock", why: "Versioning has no influence on the lock. It only helps you to get an older copy back." }
+        - { text: "A lock covers only the moment in which the state is written", why: "A lock is held for the whole run. Otherwise both runs could start from the same old state." }
+    - name: "A lock that nobody removes"
+      read: ["A lock that stays"]
+      quiz: "The pipeline says \"Error acquiring the state lock\". What do you do?"
+    - name: "Passwords in the state file"
+      read: ["Secrets in the state"]
+      id: password-that-every-developer-reads
+      ask: "Terraform makes the password of an RDS database, and all developers may read the state. The password shouldn't be in there. What do you change?"
+      right: { text: "Let RDS create the password with `manage_master_user_password`", why: "The value goes straight into Secrets Manager. The state holds only the address of the secret." }
+      wrong:
+        - { text: "Read the password from Secrets Manager with a data source", why: "What a data source reads is stored in the state as well, as plain text." }
+        - { text: "Mark the password and every output that uses it as `sensitive`", why: "That hides it on the screen. In the state, it stays readable." }
+        - { text: "Switch on encryption for the bucket that holds the state", why: "It protects the disks. Whoever may read the file still gets it decrypted." }
+    - name: "How to cut a big state"
+      read: ["How big should one state be?", "Workspaces are only names for states"]
+      id: nine-minutes-for-a-plan
+      ask: "Network, database and eight services of three teams are in one state. A plan takes nine minutes, and everybody waits for the lock. How do you split it?"
+      right: { text: "By owner and damage: network, data, and one for each service", why: "Teams stop waiting for each other, and a mistake in one service can't reach the database." }
+      wrong:
+        - { text: "By type: one for all roles, one for all buckets, one for all queues", why: "Then each change to a service touches several states, and all teams meet in every one." }
+        - { text: "By workspace: one for each team, all with the same code", why: "A workspace is another state for the same code. Each team would get a copy of everything." }
+        - { text: "By size: a new state for every fifty resources, in any order", why: "Size alone puts things together that have different owners. Ask who changes it and what can break." }
+    - name: "Repairs that leave a hole"
+      read: ["Pitfalls and interview traps"]
+      id: state-file-in-the-repository
+      ask: "A private repository contains `terraform.tfstate`, with the password of the database in it. You delete the file and add it to `.gitignore`. What else has to happen?"
+      right: { text: "Move the state to a shared backend, and change the password", why: "The old commits still contain it, so everybody with access can read it. The team also needs one place with a lock." }
+      wrong:
+        - { text: "Move the state to a shared backend, and mark the password as `sensitive`", why: "The shared place is right. But the old password still works, and it's still in the history." }
+        - { text: "Commit the state again in encrypted form, so that the team can share it", why: "There's still no lock, two branches give two states, and the plain copy stays in the history." }
+        - { text: "Nothing more, because new clones no longer get the file", why: "Every clone gets the whole history, and the file with the password is in it." }
+
+- topic: containers/what-a-container-is
+  steps:
+    - name: "A process with a limited view"
+      read: ["Overview"]
+      id: free-shows-the-whole-server
+      ask: "You start a container with `--memory 512m` on a server with 64 GB. Inside, `free` shows 64 GB. What do you conclude?"
+      right: { text: "The limit works, but `free` asks the kernel about the machine", why: "There's one kernel, and it reports the real memory. A program that trusts this number may be killed." }
+      wrong:
+        - { text: "The limit wasn't set, or `free` would show about 512 MB", why: "The limit is in the container's cgroup, and `free` doesn't look there." }
+        - { text: "The limit is a wish, and counts only when the server is short of memory", why: "It's a hard limit. When it's reached, the kernel ends a process, even if the server is nearly empty." }
+        - { text: "The limit is shared, so all containers together may use 64 GB", why: "Each container has its own cgroup with its own limit." }
+    - name: "See it from the host"
+      read: ["Find a container from the host"]
+      quiz: "What is a container?"
+    - name: "What a container can see"
+      read: ["Namespaces: what it can see"]
+      id: debug-container-sees-only-itself
+      ask: "An app image has no tools. You start a second container with tools next to it, but its `ps` shows only itself. How do you see the app's processes?"
+      right: { text: "Start the second container in the `pid` namespace of the app", why: "That namespace is the process list. Two containers in the same one see each other." }
+      wrong:
+        - { text: "Start the second container in the same cgroup as the app", why: "A cgroup limits what processes use. It doesn't change what they see." }
+        - { text: "Start the second container with `--privileged`", why: "It gets nearly all rights, but still a process list of its own." }
+        - { text: "Start the second container from the image of the app", why: "The same image gives it the same files. Its process list is still a private one." }
+    - name: "What a container can use"
+      read: ["Cgroups: what it can use"]
+      id: slow-at-half-of-its-limit
+      ask: "A service with four busy threads runs with `--cpus 0.5`. On average it uses half of this limit, but some requests take almost 90 ms longer. Why?"
+      right: { text: "It spends its share early in a period, then has to stand still", why: "Four threads use up 50 ms in about 13 ms. The group sleeps until the next 100 ms begin." }
+      wrong:
+        - { text: "It's below its limit, so the delay must come from the network", why: "The average hides it. In single periods the limit is reached, and the group has to wait." }
+        - { text: "It gives CPU back when it's idle, and waits to get it again", why: "Idle time costs nothing. The wait comes after a busy moment, when the share is used up." }
+        - { text: "It gets half of one core, so everything runs at half speed", why: "It runs at full speed until its share is used up. That's why only some requests are slow." }
+    - name: "Shared files, private changes"
+      read: ["Layers: where its files come from"]
+      id: ten-containers-one-image
+      ask: "An image takes 800 MB. You start ten containers from it on one server, and each one writes 20 MB of new files. How much disk space is used?"
+      right: { text: "About 1 GB: the image once, and 20 MB for each container", why: "All ten read the same layers. Only what a container writes goes into its own thin layer." }
+      wrong:
+        - { text: "About 8.2 GB: each container gets a full copy of the image", why: "That's how virtual machines with their own disks often work. Containers share the read-only layers." }
+        - { text: "About 800 MB: what containers write stays in memory", why: "The writable layer is on the disk. It goes away with the container, not with the memory." }
+        - { text: "About 1 GB at first, then more with each file that they read", why: "Reading copies nothing. Only a change copies the file up into the container's layer." }
+    - name: "Who starts it, and who stays"
+      read: ["Who really starts it"]
+      id: update-containerd-at-noon
+      ask: "You update containerd on a Kubernetes node, and it restarts. Twenty containers are running there. What happens to them?"
+      right: { text: "They go on, because each one's parent is a shim", why: "The shim holds the output and the exit code. containerd finds it again after the restart." }
+      wrong:
+        - { text: "They go on, because runc stays and looks after them", why: "They do go on, but runc leaves as soon as the program has started. The shim stays." }
+        - { text: "They stop, because containerd is their parent process", why: "containerd isn't the parent. The shim stands between them for exactly this reason." }
+        - { text: "They pause, until containerd is back and takes over", why: "Nothing pauses them. They are normal processes, and the kernel goes on running them." }
+    - name: "How strong the walls are"
+      read: ["A container against a virtual machine", "What the walls don't stop"]
+      quiz: "Is a container a security boundary?"
+    - name: "Answers that sound right"
+      read: ["Pitfalls and interview traps"]
+      id: agent-with-the-docker-socket
+      ask: "A monitoring agent runs in a container with `/var/run/docker.sock` mounted as `:ro`. An attacker takes over this agent. What can they do?"
+      right: { text: "Everything on the host, through a new container that mounts `/`", why: "`:ro` protects only the socket file. Commands still go through it, and Docker carries them out." }
+      wrong:
+        - { text: "Read the settings of all containers, but change nothing", why: "`:ro` sounds like that, but it doesn't filter commands. Starting a container works too." }
+        - { text: "Start and stop other containers, but not touch the host's files", why: "One of the containers that they start can mount the host's `/`." }
+        - { text: "Nothing on the host, unless they find a bug in the kernel", why: "They need no bug. Docker does what the socket's user asks for." }
+
+- topic: linux/files-permissions-and-disks
+  steps:
+    - name: "Two ways to run out of room"
+      read: ["Overview"]
+      id: no-space-at-61-percent
+      ask: "A server that keeps millions of small cache files says \"No space left on device\". `df -h` shows the disk at 61%. What do you check next?"
+      right: { text: "`df -i`, because the file table can be full as well", why: "Each file needs an inode. Many tiny files can use all of them while there's still room for data." }
+      wrong:
+        - { text: "`free -m`, because open files need space in memory too", why: "A lack of memory gives another message. This one is about the filesystem." }
+        - { text: "`du -sh`, because `df` can be hours behind the real use", why: "`df` asks the filesystem and is always current. `du` would only confirm that there's room for data." }
+        - { text: "`mount`, because a disk that became read-only says the same", why: "That error is \"Read-only file system\". Here the disk accepts writes, but can't make new files." }
+    - name: "A name is only a pointer"
+      read: ["A name is not the file"]
+      id: half-a-price-list
+      ask: "A job writes a new `prices.json` every minute, and a service reads it all the time. Sometimes the service gets half a file. `/tmp` is on another disk. What should the job do?"
+      right: { text: "Write a new file in the same folder, then `mv` it over the old one", why: "On one filesystem, this only changes the name. A reader gets the whole old file or the whole new one." }
+      wrong:
+        - { text: "Write a new file in `/tmp`, then `mv` it over the old one", why: "Between two filesystems `mv` has to copy the data. A reader can meet half a file again." }
+        - { text: "Write a new file in the same folder, then `cp` it over the old one", why: "`cp` writes into the existing file, piece by piece. Readers can see it half full." }
+        - { text: "Make a hard link to the old file, then write the new content into it", why: "Both names point to the same inode, so readers see every step of the change." }
+    - name: "Who may read, and who may delete"
+      read: ["Permissions, folder by folder"]
+      id: delete-a-file-of-root
+      ask: "The folder `reports` has the mode `drwxrwxr-x root web`. In it is `may.csv`, `-rw-r--r-- root root`. A user of the group `web` runs `rm -f may.csv`. What happens?"
+      right: { text: "It's deleted, because `web` may write in the folder", why: "Deleting removes an entry from the folder. The rights of the file itself don't matter." }
+      wrong:
+        - { text: "It's refused, because only root may write to the file", why: "That stops them from changing the content. A delete changes the folder and not the file." }
+        - { text: "It's refused, because only the owner may delete a file", why: "That's true only in a folder with the sticky bit, such as `/tmp`." }
+        - { text: "It's refused, because the group of the file is `root`", why: "The file's group counts when somebody opens the file. Here, the folder's group counts." }
+    - name: "Rights that are wider than they look"
+      read: ["Umask, special bits, ACLs and sudo"]
+      id: sudo-for-one-config-file
+      ask: "A sudo rule lets the user `deploy` run exactly one command as root: `vim /etc/nginx/nginx.conf`. How much can `deploy` do with it?"
+      right: { text: "Anything that root can, because vim can start a shell", why: "The shell inherits root's rights from the editor. Let `deploy` replace the file in another way, for example with `sudoedit`." }
+      wrong:
+        - { text: "Change this one file, because sudo checks the whole command", why: "sudo checks how the command starts. It doesn't watch what the editor does afterwards." }
+        - { text: "Read and change every file, but not start programs as root", why: "The first half is true. But vim can run commands too, and they run as root." }
+        - { text: "Change this file and the files that nginx includes from it", why: "vim can open any other file, and that isn't even the worst. It can start a shell." }
+    - name: "From a disk to a folder"
+      read: ["From disk to folder"]
+      id: new-line-in-fstab
+      ask: "You add a data disk to `/etc/fstab` on a cloud server without a console. How do you make sure that a mistake in this line can't stop the next boot?"
+      right: { text: "Use the option `nofail`, and run `mount -a` before you reboot", why: "`mount -a` tries the line now. Check that the disk is there, because `nofail` can hide the error. At boot, the server starts without the disk." }
+      wrong:
+        - { text: "Mount the disk by hand first, to see that it works", why: "That tests the disk but not the line. A typo in the file shows up only when the file is used." }
+        - { text: "Write the device name and not the UUID, since it's harder to mistype", why: "Device names can change between boots. So this makes a failed mount more likely." }
+        - { text: "Reboot at once, while you still know what you changed", why: "If the line is wrong, the server may not come back, and you have no console to repair it." }
+    - name: "Three reasons for a full disk"
+      read: ["Three ways to be full"]
+      quiz: "The disk is 100% full. How do you proceed?"
+    - name: "Open files and their limit"
+      read: ["File descriptors and /proc"]
+      quiz: "A service logs \"Too many open files\". What do you do?"
+    - name: "Fixes that don't fix it"
+      read: ["Pitfalls and interview traps"]
+      id: new-group-old-denial
+      ask: "A service runs as the user `app` and can't read files of the group `media`. You add `app` to `media`, and `id app` shows it. The service is still refused. Why?"
+      right: { text: "The process still has the groups that it got at its start", why: "Groups are read when a session or a service starts. Restart the service, and it can read the files." }
+      wrong:
+        - { text: "The kernel reads `/etc/group` only when the server boots", why: "The kernel doesn't read this file at all. A restart of the service is enough." }
+        - { text: "A group counts only if it's the main group of the user", why: "Extra groups count in the same way. The running process doesn't know about the new one yet." }
+        - { text: "The files must be created again before a new member can read them", why: "The files already belong to `media`. Nothing about them has to change." }
+
+- topic: networking/load-balancers-proxies-and-cdns
+  steps:
+    - name: "Connections or requests"
+      read: ["Overview", "Balance connections, or balance requests"]
+      quiz: "What's the difference between a layer 4 and a layer 7 load balancer?"
+    - name: "How the next server is chosen"
+      read: ["How the next server is chosen"]
+      id: the-server-that-fails-fast
+      ask: "Four servers stand behind a balancer with least connections and no health checks. One has a bad configuration and answers everything with a 500 in 2 ms. How many users get errors?"
+      right: { text: "Far more than a quarter, because this server always looks free", why: "It finishes at once, so it has the least open work and gets the next request. A health check would remove it." }
+      wrong:
+        - { text: "About a quarter, because each of the four gets the same share", why: "That's round robin. Least connections gives more to whoever has the least open work." }
+        - { text: "Far fewer than a quarter, because the method avoids weak servers", why: "It avoids slow servers. One that fails quickly looks like the best of all." }
+        - { text: "Almost nobody, because a 500 is repeated on another server", why: "The method only chooses a server. A finished answer with a 500 goes to the user." }
+    - name: "What a health check should ask"
+      read: ["Health checks: active and passive"]
+      id: price-list-and-payment-provider
+      ask: "Each server loads a price list into its memory at start, which takes 40 seconds. All servers also call one payment provider. What should `/healthz` test?"
+      right: { text: "Only that the price list is loaded", why: "That's local to one server. If the provider were in the check, its outage would remove all servers at once." }
+      wrong:
+        - { text: "That the list is loaded and the provider answers", why: "The first half is right. But when the provider is down, every server fails the check together." }
+        - { text: "Only that the process accepts connections", why: "It would already do that in the first 40 seconds, and users would get errors from it." }
+        - { text: "Only that the payment provider answers", why: "All servers share it, so this says nothing about a single one. It belongs in monitoring." }
+    - name: "Who sent this error"
+      read: ["Who said it: 502, 503, 504"]
+      id: new-server-times-out
+      ask: "You add a server behind a proxy. Every request that goes to it ends with a 504, after the proxy's full time limit. The app on it has no log line for them. What is likely?"
+      right: { text: "A firewall drops the packets on their way to it", why: "Dropped packets give no answer at all, so the proxy waits until its limit. The app never sees the request." }
+      wrong:
+        - { text: "The app isn't running, so nothing listens on its port", why: "Then the server refuses the connection at once, and the proxy says 502 without a wait." }
+        - { text: "The app crashes as soon as it gets a request", why: "The connection would be reset, which is a 502. It wouldn't take the full time limit." }
+        - { text: "The proxy has no healthy server to send requests to", why: "That's a 503, and it comes at once. Here the proxy chose a server and waited for it." }
+    - name: "The 502 that only hits writes"
+      read: ["The 502 that only hits payments"]
+      quiz: "Users get a 502. How do you find out who said it and why?"
+    - name: "Whose address is it"
+      read: ["Whose address is it?"]
+      id: three-addresses-in-the-header
+      ask: "Requests pass your CDN, then your load balancer. The app reads `X-Forwarded-For: 10.1.1.1, 203.0.113.9, 198.51.100.4`. The last one belongs to your CDN. Which one do you use for rate limits?"
+      right: { text: "`203.0.113.9`, the one that your CDN saw", why: "Your balancer wrote the last value and your CDN the one before it. Everything further left came with the request." }
+      wrong:
+        - { text: "`10.1.1.1`, the first one, where the request began", why: "The client can write anything there. An attacker would send a new value each time." }
+        - { text: "`198.51.100.4`, the last one, which nobody can fake", why: "It's real, but it's your own CDN. All users behind it would share one limit." }
+        - { text: "All three together, so that no part can be faked alone", why: "The first value is free to choose. With each new one, the attacker gets a new limit." }
+    - name: "What makes two requests the same"
+      read: ["CDNs and the cache key"]
+      id: desktop-page-on-a-phone
+      ask: "A server sends a different page to phones and to computers, under the same address. Since the CDN keeps copies, some phones get the computer page. How do you fix it and still find most pages in the cache?"
+      right: { text: "Add one short value to the cache key: phone or computer", why: "There are now two copies of each page, and each visitor gets the right one." }
+      wrong:
+        - { text: "Add the complete `User-Agent` header to the cache key", why: "The pages would be right, but there are thousands of such values. Almost nothing would be found." }
+        - { text: "Keep the pages for one minute and not for one hour", why: "The first visitor still decides for everybody, only for a shorter time." }
+        - { text: "Let the CDN delete all copies when a phone asks", why: "The next computer fills the cache with its page again, and most copies are lost." }
+    - name: "Habits that make an outage bigger"
+      read: ["Pitfalls and interview traps"]
+      code: orders-sent-twice
+
+- topic: linux/processes-signals-and-systemd
+  steps:
+    - name: "How a program starts another one"
+      read: ["Overview", "Fork, exec, wait"]
+      id: variable-set-in-the-child
+      ask: "A shell script exports `STAGE=test` and starts a Python job. The job sets `STAGE` to `prod` in its own environment and ends. What does the next line of the script see in `$STAGE`?"
+      right: { text: "`test`, because the job changed only its own copy", why: "Fork gives the child a copy of everything. The only thing that comes back is the exit code." }
+      wrong:
+        - { text: "`prod`, because an exported variable is shared", why: "Export means that children get a copy. It doesn't connect the two processes." }
+        - { text: "`prod`, but only because the script waited for the job", why: "Waiting brings the exit code back and nothing else." }
+        - { text: "Nothing, because exec replaced the script's environment", why: "Exec replaced the program in the copy. The script and its variables weren't touched." }
+    - name: "Dead children and lost parents"
+      read: ["Zombies and orphans"]
+      quiz: "What is a zombie process, and what do you do about it?"
+    - name: "Messages that ask a program to stop"
+      read: ["Signals"]
+      code: term-handler-goes-on
+    - name: "The number that a program leaves"
+      read: ["Exit codes"]
+      id: two-stops-two-verdicts
+      ask: "You stop two services with `systemctl stop`. For A, the log says `code=killed, status=15/TERM`. For B, it says `code=exited, status=143`. Neither unit has special settings. What does systemd think?"
+      right: { text: "A stopped cleanly, and B failed", why: "For systemd, death by `SIGTERM` is a normal stop. But 143 is just an exit code that isn't 0." }
+      wrong:
+        - { text: "A failed, and B stopped cleanly", why: "It's the other way round. \"Killed\" sounds bad, but `SIGTERM` is what systemd itself sent." }
+        - { text: "Both stopped cleanly, since 143 is 128 + 15", why: "A shell counts like that. systemd doesn't, so the unit needs `SuccessExitStatus=143`." }
+        - { text: "Both failed, since neither of them ended with 0", why: "A has no exit code at all, because the signal ended it. systemd accepts that as clean." }
+    - name: "What systemd does by itself"
+      read: ["What systemd does with a service"]
+      id: worker-that-ends-with-zero
+      ask: "A worker has `Restart=on-failure`. Because of a bug, it sometimes ends at night with exit code 0, and then it stays down. What brings it back until the bug is fixed?"
+      right: { text: "`Restart=always`, which also covers a clean exit", why: "With `on-failure`, 0 means that the work is done. `always` restarts it whatever the code is." }
+      wrong:
+        - { text: "A higher start limit, so that systemd doesn't give up", why: "The limit counts starts in a short time. Here systemd never tried to start it again." }
+        - { text: "`RestartSec=30`, which gives the worker time to recover", why: "It sets the wait before a restart. After an exit with 0 there's no restart to wait for." }
+        - { text: "`TimeoutStopSec=0`, so that systemd doesn't wait for it", why: "This is about how long a stop may take. The worker had already ended by itself." }
+    - name: "Where the output goes"
+      read: ["The journal"]
+      id: empty-journal-after-a-reboot
+      ask: "A server with systemd 255 rebooted in the night. In the morning, `journalctl` has no lines from before the reboot, for any service. What is the most likely reason?"
+      right: { text: "The journal was kept only in memory", why: "Before systemd 259, it's on the disk only if `/var/log/journal` exists or `Storage=persistent` is set." }
+      wrong:
+        - { text: "The services sent too many lines, so they were dropped", why: "That limit works for each service, and it leaves a line with `Suppressed`. It never empties the whole journal." }
+        - { text: "The services wrote to standard output and not to a file", why: "Standard output is exactly what journald collects." }
+        - { text: "The journal always begins again with each boot", why: "It can hold many boots. `journalctl --list-boots` shows which ones are there." }
+    - name: "Stopping without damage"
+      read: ["Pitfalls and interview traps"]
+      quiz: "What is the difference between SIGTERM and SIGKILL?"
+
+- topic: containers/images-and-dockerfiles
+  steps:
+    - name: "What an image is made of"
+      read: ["Overview", "An image is a list of hashes"]
+      id: exactly-the-tested-image
+      ask: "Your tests passed with one image. You want to be certain that production runs exactly these bytes, even if somebody pushes to the registry in between. How do you name the image?"
+      right: { text: "By its digest, because any changed byte gives another one", why: "The digest is a hash over everything below it. No other image can have the same one." }
+      wrong:
+        - { text: "By its full version, because a pushed tag is final", why: "In most registries, a tag can be pushed again and then points to another image." }
+        - { text: "By the commit as its tag, because a commit never changes", why: "The commit names the code. A second build of it can give other bytes under the same tag." }
+        - { text: "By tag and platform, because together they name one image", why: "The platform chooses one entry of the index. If the tag moves, that entry is another one too." }
+    - name: "What a step really stores"
+      read: ["A layer stores whole files"]
+      quiz: "What is a container image layer, and why should I care?"
+    - name: "When a step comes from the cache"
+      read: ["When a step runs again"]
+      id: clone-that-never-changes
+      ask: "A Dockerfile has the line `RUN git clone https://git.example.com/tools.git`. The build server keeps its cache. New commits in `tools` never arrive in the image. Why?"
+      right: { text: "The text of the line is the same, so the old layer is used", why: "For `RUN`, the builder compares the command and its variables. It doesn't know what is behind the address." }
+      wrong:
+        - { text: "The builder asked the repository and saw no new release", why: "It never asks. For a `RUN` line it doesn't look outside the Dockerfile." }
+        - { text: "The base image has the same tag, so the build is skipped", why: "The cache is checked for each step. A change in an earlier step would run the clone again." }
+        - { text: "Git finds its own copy from the last build and keeps it", why: "Git didn't run at all. The result of the first run was taken from the cache." }
+    - name: "Stages, and the size that counts"
+      read: ["Stages are a graph, not a list", "Two sizes, and which one counts"]
+      id: green-build-with-a-red-test
+      ask: "A Dockerfile has a stage `test` that runs the unit tests. The last stage copies only from the stage `build`. One test is broken, but `docker build .` is green. Why?"
+      right: { text: "Nothing in the last stage needs `test`, so it never ran", why: "BuildKit works backwards from the last stage. In CI, run the tests with `--target test`." }
+      wrong:
+        - { text: "The stage ran, but an error outside the last stage is a warning", why: "A failed step stops the build in every stage that runs. This stage didn't run." }
+        - { text: "The stage came from the cache, where the test was still fine", why: "If the code changed, the copy step and the tests after it would run again. The stage was skipped completely." }
+        - { text: "The stage runs after the image is ready, so it's too late", why: "There's no such order. Stages that are needed run before the last one, the others not at all." }
+    - name: "What starts, and what you can replace"
+      read: ["ENTRYPOINT and CMD"]
+      id: from-cmd-to-entrypoint
+      ask: "Somebody changes `CMD [\"node\", \"server.js\"]` to `ENTRYPOINT [\"node\", \"server.js\"]`. What does `docker run -it shop sh` do now?"
+      right: { text: "It starts the server, with `sh` as an extra argument", why: "Words after the image name replace `CMD` only. For a shell you now need `--entrypoint sh`." }
+      wrong:
+        - { text: "It starts a shell, as it did before the change", why: "With `CMD` it did. `ENTRYPOINT` isn't replaced by what you type after the image name." }
+        - { text: "It starts the server, and `sh` is thrown away", why: "That happens with the shell form of `ENTRYPOINT`. This is the JSON form, which adds the arguments." }
+        - { text: "It stops with an error, since there's no `CMD` left", why: "An image with only an `ENTRYPOINT` is fine. `CMD` would just give it default arguments." }
+    - name: "A clean stop in under ten seconds"
+      read: ["Process 1 and the ten seconds"]
+      id: slow-stop-after-a-new-base
+      ask: "`CMD node server.js` stopped at once on Alpine. The server handles `SIGTERM`. Since you changed the base to `node:24-slim`, each stop takes ten seconds and open requests are lost. What do you do?"
+      right: { text: "Write `CMD` in the JSON form, so that `node` is process 1", why: "On Debian, the shell stays process 1 and doesn't pass the signal on. The JSON form needs no shell." }
+      wrong:
+        - { text: "Stop with `docker stop -t 30`, so that the handler can finish", why: "The handler never starts, because the signal doesn't reach `node`. You'd wait 30 seconds and lose the requests." }
+        - { text: "Set `STOPSIGNAL SIGINT`, since `node` always reacts to Ctrl+C", why: "Another signal goes to process 1 as well, and that's still the shell." }
+        - { text: "Listen for `SIGKILL` in the server too, since that's what arrives", why: "No program can catch `SIGKILL`. The server has to get the `SIGTERM` that comes before it." }
+    - name: "Lines that look harmless"
+      read: ["Pitfalls and interview traps"]
+      quiz: "Why use a multi-stage build?"
+
+- topic: design-cases/infrastructure-design-framework
+  steps:
+    - name: "Six steps against the clock"
+      read: ["Overview", "The clock"]
+      id: drawing-done-and-silence
+      ask: "You're in an infrastructure round of 45 minutes. After 20 minutes your drawing is complete, and the interviewer says nothing. What do you do next?"
+      right: { text: "Take parts away one by one, and say what happens then", why: "The minutes after the drawing are for bad days: what fails, who notices and what repairs itself." }
+      wrong:
+        - { text: "Go into the part that you know best, in full detail", why: "A deep dive comes a little later. Breaking the drawing first shows which parts are worth it." }
+        - { text: "Define the requests between the app and the server", why: "That belongs to a system design round. Here, this time goes into failures." }
+        - { text: "Complete the drawing with address ranges and ports", why: "That's easy to look up, and it says nothing about what happens when something breaks." }
+    - name: "Questions that change the drawing"
+      read: ["Step 1: Requirements that move a box"]
+      id: an-hour-is-fine-an-order-is-not
+      ask: "The interviewer says: \"After a zone failure, one hour without service is acceptable. But an order that we confirmed must not be lost.\" What do you write down?"
+      right: { text: "RTO of one hour, RPO of zero", why: "The RTO is the time without service, the RPO the data you may lose. Zero means a second copy before you confirm." }
+      wrong:
+        - { text: "RTO of zero, RPO of one hour", why: "That's the other way round: never down, but the orders of an hour may be gone." }
+        - { text: "RTO and RPO of one hour each", why: "With this RPO, you could lose all orders of the last hour." }
+        - { text: "An availability of 99.99% for orders", why: "Availability says how often it works. It doesn't say how much data may be lost." }
+    - name: "Numbers that decide something"
+      read: ["Step 2: Numbers, each with a decision"]
+      quiz: "A colleague says \"we're in three zones, so we're highly available\". What do you check?"
+    - name: "Draw three paths, not one"
+      read: ["Step 3: One drawing, three paths"]
+      id: what-the-drawing-leaves-out
+      ask: "Your drawing shows users, a load balancer, a service in three zones and a database. You trace a request through it, and all is fine. Which way into production haven't you shown yet?"
+      right: { text: "The one of a new version, from the commit to the running service", why: "Many outages come in with a change. Draw the pipeline, and also how an engineer gets in." }
+      wrong:
+        - { text: "The one of the traffic between the three zones, with its cost", why: "That's a detail of the request path, which you've already drawn." }
+        - { text: "The one of the packets, from the internet gateway to the subnets", why: "It's the same request path, one layer lower. One sentence about the network is enough." }
+        - { text: "The one of a request that finds its answer in a cache", why: "It's a variant of the request path. Changes and people come in by other ways." }
+    - name: "Break your own drawing"
+      read: ["Step 4: Break it yourself"]
+      id: three-zones-one-nat
+      ask: "Servers in zones A, B and C call a payment provider on the internet. All of them go out through one classic NAT gateway, which is in zone A. Zone A fails. What happens to payments?"
+      right: { text: "They fail in B and C too, because their way out is gone", why: "Three zones that share one part fail together. Each zone needs its own way out." }
+      wrong:
+        - { text: "They go on in B and C, because the balancer leaves out A", why: "Requests do reach B and C. But the servers there can't reach the provider." }
+        - { text: "They stop for a minute, until AWS moves the gateway to B", why: "A classic NAT gateway belongs to one zone, and nobody moves it." }
+        - { text: "They get slower, because B and C use the internet gateway", why: "Private servers have no public address, so that gateway can't help them." }
+    - name: "Go deep where it hurts"
+      read: ["Step 5: Two deep dives"]
+      id: tickets-at-ten-sharp
+      ask: "Ticket sales open at 10:00 sharp, and traffic is twenty times higher within a minute. A new copy of the service needs two minutes to start. What do you propose?"
+      right: { text: "Raise the minimum number of copies at 9:45, and keep autoscaling on", why: "The time is known, so the copies can be ready before the load. Autoscaling is there for surprises." }
+      wrong:
+        - { text: "Let autoscaling start at 30% CPU, so that it reacts much earlier", why: "It still reacts to load that is already there, and then it needs two more minutes." }
+        - { text: "Let autoscaling look at requests every ten seconds, not at CPU", why: "It notices the jump sooner. But the new copies come two minutes too late." }
+        - { text: "Move to Kubernetes, because its autoscaler adds copies faster", why: "It also waits for the load, and the program takes just as long to start." }
+    - name: "Who runs it, and for how much"
+      read: ["Step 6: Run it", "The default, and what would change it"]
+      id: what-does-it-cost
+      ask: "Near the end, the interviewer asks: \"What does this cost, and what happens to the bill if the traffic doubles?\" You don't have a price list in your head. What is a good answer?"
+      right: { text: "Name the two or three largest lines, and what makes each one grow", why: "It answers both parts without exact prices. The database may cost the same as before, while the copies of the service double." }
+      wrong:
+        - { text: "Say that it depends on the traffic, and offer to work it out later", why: "It does depend. But you know the traffic from step 2, so you can say what grows with it." }
+        - { text: "Give one total for the month, and say that it's only a rough guess", why: "A single number doesn't show which part grows with the traffic. So the second half of the question stays open." }
+        - { text: "Say that managed services are cheaper, since they need fewer people", why: "They cost more per hour and save work. That's one trade-off, not an answer about the bill." }
+    - name: "What a senior answer sounds like"
+      read: ["Words that help in a trade-off", "What each level sounds like", "Pitfalls and interview traps"]
+      id: the-zone-of-the-database
+      ask: "Your managed Postgres has a standby in a second zone. The interviewer says: \"The zone of the main database is gone.\" Which answer is right and useful?"
+      right: { text: "\"The standby takes over in a minute or two. Until then, saving fails, and the app tries again.\"", why: "It has a time, it says what users feel, and it says how the app deals with it." }
+      wrong:
+        - { text: "\"It's multi-AZ, so the switch happens in the background, and users won't notice it.\"", why: "The switch takes a minute or two. In that time, nobody can save." }
+        - { text: "\"The load balancer sends the queries to the standby, so we lose only a few requests.\"", why: "A standby takes no queries before the switch. The balancer in front of the app has no part in it." }
+        - { text: "\"We restore the last backup in another zone, which takes a minute or two.\"", why: "A restore takes much longer and loses data. The backup is for deleted rows, not for a lost zone." }
+
+- topic: reliability/high-availability-and-disaster-recovery
+  steps:
+    - name: "What the nines mean"
+      read: ["Overview", "What the nines mean"]
+      code: two-servers-one-balancer
+    - name: "Survive the loss of a zone"
+      read: ["An SLA isn't your availability", "Zones: the cheap and useful step"]
+      id: ten-servers-exactly
+      ask: "At the peak you need ten servers. A team runs exactly ten, five in each of two zones: \"If one zone fails, autoscaling starts five new ones.\" What do you answer?"
+      right: { text: "On such a day everybody wants servers. Run ten in each zone.", why: "You may not get new servers when you need them. What already runs keeps you alive." }
+      wrong:
+        - { text: "That's fine, if a new server is ready within five minutes.", why: "On a normal day it may be. In a zone failure, new servers may not start for hours." }
+        - { text: "That's fine, since the SLA for two zones promises 99.99%.", why: "The SLA pays back a part of the bill. It doesn't give you servers." }
+        - { text: "Spread the same ten over three zones, then it's safe.", why: "Six or seven would be left, which is still too few. You need five in each of the three zones." }
+    - name: "How much, and how long"
+      read: ["RTO and RPO"]
+      quiz: "Explain RTO and RPO with an example."
+    - name: "Four plans for a lost region"
+      read: ["Four plans, from cheap to expensive"]
+      id: two-servers-in-the-second-region
+      ask: "The second region has a live copy of the database and two running app servers. The main region has twenty. On a test day you send all users to the second one. What do you expect in the first minute?"
+      right: { text: "It answers, but it's too small until more servers have started", why: "This is a warm standby: everything is there, only small. Growing is the part that takes minutes." }
+      wrong:
+        - { text: "It answers nobody until somebody has started the app", why: "That's a pilot light, which has the data but no servers. Here two of them already run." }
+        - { text: "It carries everybody, since both the data and the app are live", why: "Only active-active has full size in both places. Here two servers get the traffic of twenty." }
+        - { text: "It shows old data until the last backup has been restored", why: "The database is a live copy. Only the plan \"backup and restore\" begins with a restore." }
+    - name: "Where a failover breaks"
+      read: ["Where failovers break"]
+      id: dead-or-only-cut-off
+      ask: "The main database doesn't answer. It may be dead, or it may only be cut off from you. You want to promote the copy in the second region. What must be certain before it takes writes?"
+      right: { text: "That the old one can't take writes any more", why: "Otherwise two databases accept changes, and nobody can merge them. Take away its network, storage or role." }
+      wrong:
+        - { text: "That the old one hasn't answered for ten minutes", why: "Silence proves nothing. It may be cut off from you and still work for other users." }
+        - { text: "That DNS shows the new one to all users", why: "DNS changes only new lookups. A client with an open connection still writes to the old one." }
+        - { text: "That the new one has a standby of its own", why: "It should get one soon. But two databases that both take writes are the greater danger." }
+    - name: "A copy that a mistake can't reach"
+      read: ["Copies are not backups"]
+      quiz: "We run a database with a standby in another zone and two read replicas. Do we still need backups?"
+    - name: "The parts that plans forget"
+      read: ["Pitfalls and interview traps"]
+      id: the-way-back-home
+      ask: "Your service has run in the second region for a week. Now the main region is healthy again, and its database is as it was a week ago. What is the first step on the way back?"
+      right: { text: "Copy the new data back, and wait until both are in sync", why: "Going home is a planned move of its own. When the data is equal, you switch at a quiet hour." }
+      wrong:
+        - { text: "Point DNS back to the main region, then copy the missing week", why: "Users would see data from last week and write new data on top of it." }
+        - { text: "Let both databases take writes, and move the users slowly", why: "That's split brain on purpose. Two histories grow, and no tool can merge them for you." }
+        - { text: "Restore the newest backup that the main region has of itself", why: "That backup is at least a week old too. The new data exists only in the second region." }
+
+- topic: observability/logs-metrics-and-traces
+  steps:
+    - name: "What each signal forgets"
+      read: ["Overview", "Each signal forgets something"]
+      quiz: "What is the difference between metrics, logs and traces?"
+    - name: "Why one label can sink the server"
+      read: ["Cardinality: why one label can sink the server"]
+      quiz: "What is cardinality, and why do people worry about it?"
+    - name: "Room for one more question"
+      read: ["Bounded, but still expensive", "The log line worth keeping"]
+      id: alert-for-thirty-countries
+      ask: "You want an alert when payments fail in one of your 30 countries. The duration histogram already has 36,000 series and no label for the country. What do you do?"
+      right: { text: "Add a small counter with only the country and the outcome", why: "It has 60 series for each copy of the service. The histogram stays as it is." }
+      wrong:
+        - { text: "Add the country to the histogram, since 30 values are few", why: "They multiply everything that's already there. 36,000 becomes more than a million." }
+        - { text: "Write the country only into the log, since metrics can't hold it", why: "A short list that you control is fine in a metric. That's the cheap and safe base for an alert." }
+        - { text: "Read the country from the traces, since they have it already", why: "Most traces aren't kept, so a small country could fail without a single one." }
+    - name: "Ids that connect the records"
+      read: ["Correlation ids: three ids, three questions"]
+      id: video-that-never-appeared
+      ask: "A user uploads a video. An hour later a queue worker converts it, and a nightly job publishes it. Two days later the user asks where it is. What do you search for?"
+      right: { text: "The id of the video, which every step should write", why: "The business id lives as long as the process does. The three steps belong to different traces." }
+      wrong:
+        - { text: "The trace id of the upload, which goes through all services", why: "It covers one request. The worker and the nightly job begin traces of their own." }
+        - { text: "The session id of the user, which connects all their steps", why: "It ends with the visit. The worker and the nightly job know nothing about it." }
+        - { text: "The time of the upload, which narrows it down to a few lines", why: "It may find the upload. The other steps ran at other times, and nothing connects them to it." }
+    - name: "Which graphs to look at first"
+      read: ["RED, USE and the golden signals"]
+      id: faster-during-an-outage
+      ask: "A database begins to refuse connections. At the same moment, the graph shows that the average response time of the service has gone down from 180 ms to 60 ms. How can that be?"
+      right: { text: "Failed requests end within a few ms and pull the average down", why: "A quick error is still counted as a duration. So measure failed and successful requests separately." }
+      wrong:
+        - { text: "Failed requests have no duration, so only quick ones are left", why: "They do have one, unless somebody left them out. It's very short, and that is the problem." }
+        - { text: "The database has less to do, so the other queries get faster", why: "The change comes from requests that get no query at all. They fail in about 2 ms." }
+        - { text: "The service waits for a connection, and waiting isn't measured", why: "The duration of a request includes its waiting. A refused connection also doesn't wait." }
+    - name: "Numbers that fool a team"
+      read: ["Pitfalls and interview traps"]
+      id: no-failed-payment-in-the-traces
+      ask: "You keep 10% of all traces, chosen at random. For the last hour, no trace shows a failed payment, but the counter in the service says 14. What do you believe?"
+      right: { text: "The counter, because it saw every payment", why: "With 10% kept, it's normal that few or none of 14 failures were chosen. Count before the sampling." }
+      wrong:
+        - { text: "The traces, because each one is a real request", why: "What they show is real. But nine out of ten requests aren't in them." }
+        - { text: "The traces, after you multiply their number by ten", why: "Ten times zero is zero. With so few failures, the sample can't give you a number." }
+        - { text: "Neither, because two healthy signals must agree", why: "They needn't. One counts everything, the other keeps a random part." }
+
+- topic: platform-work/secrets-and-configuration
+  steps:
+    - name: "The life of a secret"
+      read: ["Overview", "Four stages in the life of a secret"]
+      id: ten-quiet-minutes
+      ask: "A team changes the password of its Postgres user while the service runs. They watch it for ten minutes and see no error: \"Rotation works.\" What have they really shown?"
+      right: { text: "That connections which are already open go on working", why: "Postgres checks the password only when a connection opens. The errors come when the pool needs a new one." }
+      wrong:
+        - { text: "That the service has read the new password by itself", why: "Nothing shows that. It may still hold the old one and use it for its next connection." }
+        - { text: "That Postgres accepts the old password for some time", why: "It doesn't. A new connection with the old password is refused at once." }
+        - { text: "That the service can log in with the new password", why: "Perhaps nobody has logged in since the change. The old connections were enough for ten minutes." }
+    - name: "Where secrets live"
+      read: ["Where secrets live"]
+      id: new-cluster-without-passwords
+      ask: "A cluster is lost. The team has the app back from Git in 20 minutes, but the passwords existed only as Kubernetes Secrets in the old cluster. What do they change for the next time?"
+      right: { text: "Keep them in a secret manager, and copy them into the cluster", why: "A Kubernetes Secret is the last step of the delivery. A new cluster can then fetch everything again." }
+      wrong:
+        - { text: "Commit the Kubernetes Secrets to Git, since their values are encoded", why: "Encoded isn't encrypted. Everybody who can read the repository could read the passwords." }
+        - { text: "Build them into the image, so that each cluster has them at once", why: "Then everybody who can pull the image has them, and each rotation needs a new build." }
+        - { text: "Export them every night into a folder that the team shares", why: "That's one more copy, without control over who reads it and without a log." }
+    - name: "The password for the password store"
+      read: ["The first secret"]
+      id: key-in-the-ci-settings
+      ask: "A CI job deploys to AWS with an access key from the CI system's settings. You want no permanent secret there any more. What do you use?"
+      right: { text: "A role that the job gets with its own short-lived OIDC token", why: "The CI system vouches for the job at run time. There's nothing left that could be stored or stolen for long." }
+      wrong:
+        - { text: "Vault for the key, and a Vault token in the CI settings", why: "The problem has only moved. Now the Vault token is the permanent secret." }
+        - { text: "The same key, replaced by a scheduled job every 30 days", why: "A stolen copy works for a shorter time. But there's still a key in the settings." }
+        - { text: "An encrypted key in Git, and the key to open it in the CI settings", why: "The one that opens it is a permanent secret too, and it leads straight to the other." }
+    - name: "Secrets that live for an hour"
+      read: ["Static, rotated, dynamic"]
+      id: the-store-is-down-for-two-hours
+      ask: "Each pod gets its own database login from a secret store, valid for one hour. The store is down for two hours. The database is fine. What happens?"
+      right: { text: "New pods can't start, and running ones lose access one by one", why: "Every login ends within the hour, and nobody can make a new one. That's the price of short lives." }
+      wrong:
+        - { text: "All pods lose access at once, since the database asks the store", why: "The database knows the logins and checks them itself. They work until they end." }
+        - { text: "Only new pods have a problem, since running ones have a login", why: "For the first hour that's nearly true. Then the logins of the running pods end too." }
+        - { text: "Nothing, since the database extends logins that are in use", why: "The store extends or replaces a login, not the database. And the store is down." }
+    - name: "How old a value can be"
+      read: ["How old can a value be?"]
+      quiz: "Where should an application's secrets live, and how do they reach it?"
+    - name: "Rotation without a gap"
+      read: ["Rotation with two users"]
+      quiz: "How do you rotate a database password without downtime?"
+    - name: "The first hours after a leak"
+      read: ["A leaked key, hour by hour"]
+      quiz: "A developer pushed a cloud key to a public repository and deleted the commit two minutes later. What now?"
+    - name: "Settings that drift, rights that leak"
+      read: ["Configuration drift", "Pitfalls and interview traps"]
+      id: pods-but-no-secrets
+      ask: "In the namespace `shop`, a contractor may create pods, but their role has no rights on Secrets. The password of the database is a Secret there. Can they get it?"
+      right: { text: "Yes, with a pod that mounts the Secret and prints it", why: "The role is checked when a person reads a Secret, not when their pod mounts one. Use separate namespaces." }
+      wrong:
+        - { text: "No, since a pod can't mount what its creator can't read", why: "Kubernetes doesn't make this check. It only asks if the person may create pods." }
+        - { text: "No, since the Secret is encrypted for the app that owns it", why: "A Secret belongs to a namespace, not to an app. Every pod there gets the plain value." }
+        - { text: "Only if their pod uses the service account of the app", why: "A mount needs no right of the service account. Any pod in the namespace can do it." }
+
+- topic: networking/dns-and-certificates-in-operation
+  steps:
+    - name: "Who knows, and who only remembers"
+      read: ["Overview", "Who answers a DNS question"]
+      id: is-the-record-right
+      ask: "You changed a record at your DNS provider. Your laptop still gets the old address. You want to know if the change itself is right. Whom do you ask?"
+      right: { text: "One of the name servers of your own zone, directly", why: "It's authoritative, so it has the truth. A resolver may only repeat what it remembers." }
+      wrong:
+        - { text: "A public resolver, since it's independent of your network", why: "It has a cache too, and it may still hold the old address. Or it just hasn't been asked before." }
+        - { text: "The servers of `com`, since they stand above your zone", why: "They don't know your addresses. They only say which name servers to ask." }
+        - { text: "The same resolver, after you've cleared the laptop's cache", why: "The laptop then asks again, but the resolver may answer from its own cache." }
+    - name: "Records and their traps"
+      read: ["The records you'll meet"]
+      id: cdn-for-the-bare-domain
+      ask: "Your CDN gives you only a name, `d12.cdn.example`. For `www.shop.example` you use a CNAME. Now `shop.example` itself should go to the CDN too. What do you do?"
+      right: { text: "Use the DNS provider's alias feature for it", why: "The provider looks up the CDN's name and answers with plain addresses. So no rule is broken." }
+      wrong:
+        - { text: "Add a CNAME there too, next to the NS records", why: "A CNAME can't stand next to other records, and the bare domain always has some." }
+        - { text: "Look up the CDN's address, and enter it as an A record", why: "It works today. The CDN can change its addresses at any time and won't tell you." }
+        - { text: "Enter the CDN's name in the zone's NS records", why: "NS records say who answers for the whole zone. That would hand over all your names, mail included." }
+    - name: "How long an old answer lives"
+      read: ["TTL: how long the old answer lives"]
+      id: tested-one-minute-too-early
+      ask: "A colleague opens `beta.shop.example` one minute before you create the record. Now you and others reach it. The colleague still gets \"this name doesn't exist\". Why?"
+      right: { text: "Their resolver keeps the answer \"doesn't exist\" for a while", why: "Resolvers cache a no as well. How long it lasts comes from the zone's SOA record." }
+      wrong:
+        - { text: "The new record hasn't reached all resolvers of the world yet", why: "Nothing is sent to resolvers. They ask when they need a name and don't have an answer." }
+        - { text: "The TTL of the new record has to run out for them first", why: "Their resolver has never seen this record. It holds the answer from before." }
+        - { text: "One of the zone's name servers still has the old version", why: "Then others would see the error now and then as well. Here it's one resolver that remembers." }
+    - name: "Clients that ignore the TTL"
+      read: ["More caches after the resolver", "Split horizon: one name, two answers"]
+      quiz: "Walk me through moving an API to a new load balancer with no downtime."
+    - name: "What a client checks"
+      read: ["What a client checks in a certificate"]
+      id: fine-in-the-browser-only
+      ask: "After a renewal by hand, Nginx uses the file `cert.pem`. Browsers and iPhones are happy. The Android app and a partner's `curl` say that they can't trust the certificate. What do you do?"
+      right: { text: "Use `fullchain.pem`, so that the intermediate is sent too", why: "`cert.pem` holds only your own certificate. Many browsers find the missing link by themselves, Android and `curl` don't." }
+      wrong:
+        - { text: "Add the root certificate to the file that Nginx sends", why: "Clients trust only the roots they already have. What's missing is the link between your certificate and the root." }
+        - { text: "Renew again, and add the partner's host to the list of names", why: "The list holds your own names, and they are right. Otherwise the browsers would complain too." }
+        - { text: "Ask the partner and the app team to trust your certificate", why: "That breaks at the next renewal. The server's answer is incomplete, so repair it there." }
+    - name: "Prove that the name is yours"
+      read: ["How a certificate is issued today"]
+      id: public-certificate-for-an-inner-tool
+      ask: "An internal tool can't be reached from the internet. It needs a certificate that all devices trust without extra work. How does it get one from Let's Encrypt?"
+      right: { text: "With DNS-01, since the CA only has to read a TXT record", why: "The proof is in the public DNS, so nobody has to reach the tool. Protect the key that may write the record." }
+      wrong:
+        - { text: "With HTTP-01, since port 80 is open inside the network", why: "The CA asks from the internet. It can't reach a port that is open only inside." }
+        - { text: "With TLS-ALPN-01, since it needs only the HTTPS port", why: "It does use only that port, but the CA must be able to reach it from outside." }
+        - { text: "It can't, since public CAs only accept public servers", why: "They check that you control the name, not that a server is public." }
+    - name: "Short lives need a machine"
+      read: ["Lifetimes are shrinking", "Renew, reload, then check from outside"]
+      code: fourteen-what
+    - name: "A green job is no proof"
+      read: ["Pitfalls and interview traps"]
+      quiz: "It's 3 am and the certificate has expired. What do you do, and what do you change afterwards?"

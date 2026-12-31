@@ -98,3 +98,588 @@
         - { text: "Put the `SELECT` and the payment in one normal Postgres transaction", why: "By default, neither transaction sees what the other hasn't committed. Both still find no key." }
         - { text: "Hold a lock for each key in the memory of the API server while it pays", why: "That works with one server. Here the copies reach two servers, and each has its own locks." }
         - { text: "Save the key right after the payment, so that the second copy finds it", why: "The second copy has looked already. And a crash between the two steps leaves a payment without a key." }
+
+- topic: building-blocks/sync
+  steps:
+    - name: "One list, and a number on each phone"
+      read: ["Overview"]
+      id: what-the-server-keeps-per-phone
+      ask: "Some phones were away for a second, others for a week. Each should get exactly what it missed. What does the server have to keep for each phone?"
+      right: { text: "Nothing, because the phone itself says up to which number it has read", why: "The list is the same for everybody. Only the starting point differs, and that travels with the request." }
+      wrong:
+        - { text: "A line of waiting changes, which is emptied when the phone comes back", why: "That works, but it stores every change once per phone, also for phones that never return. One list and a number do the same." }
+        - { text: "The time of its last visit, so that it can look for newer changes", why: "The phone brings its own position. If an answer gets lost on the way, a time on the server has already moved on." }
+        - { text: "The ids of the records it holds, so that it can compare the two sides", why: "Comparing everything is slow, and equal ids don't show that a record was edited. A number answers both." }
+    - name: "Deletes, versions and numbers in order"
+      read: ["The numbered list"]
+      quiz: "A phone was offline for three days. What exactly happens when it comes back?"
+    - name: "One round of sync on the phone"
+      read: ["One round on the phone"]
+      code: cursor-before-changes
+    - name: "When two people edit the same thing"
+      read: ["Two people, one record"]
+      quiz: "The server answers 409. What should the app do, and what should the user see?"
+    - name: "New phones, and phones that were away too long"
+      read: ["The first sync, and starting fresh"]
+      quiz: "How does a phone learn that something was deleted?"
+    - name: "How many cursors a phone needs"
+      read: ["One cursor, or one for each collection?"]
+      id: cursor-for-large-projects
+      ask: "In your app, a project has up to 5,000 members, and most of them open it once a month. With one cursor per account, each edit is written 5,000 times. What do you change?"
+      right: { text: "Give each project its own list, and let the phone keep a cursor for each one", why: "An edit is then written once. The price is on the phone: it first asks which projects have moved." }
+      wrong:
+        - { text: "Keep one cursor for each project on the server, shared by a person's devices", why: "Then the tablet moves the position forward, and the phone misses changes. A cursor lives on the device." }
+        - { text: "Keep one cursor per account, and write the 5,000 lines in a background job", why: "The request gets faster, but each edit still costs 5,000 writes, nearly all for people who don't look." }
+        - { text: "Keep one cursor per account, and write only to members who are online now", why: "The others would never hear of the edit. Their list has no entry, and an empty answer looks like no change." }
+    - name: "Say it aloud, and avoid the classic bugs"
+      read: ["In a design round", "Pitfalls and interview traps"]
+      id: updated-at-loses-a-row
+      ask: "A phone asks for all rows with an `updated_at` after the newest one it has seen. Once a week, a saved row never reaches it. All times come from the database's clock. How can that happen?"
+      right: { text: "The row got its time early, but its slow transaction was committed later", why: "Meanwhile the phone saw a newer row and moved on. A number from a locked row makes changes visible in order." }
+      wrong:
+        - { text: "The phone's clock was some minutes ahead, so it skipped these minutes", why: "That's a real bug when the phone sends its own time. Here it sends back a time from a row." }
+        - { text: "The row was edited twice, and the phone could only see the second edit", why: "Then the phone still gets the row, with its latest content. Missing a step in between does no harm." }
+        - { text: "The read went to a replica, which was behind the main database by a second", why: "A replica applies commits in order. The row would be missing now and come with the next round." }
+
+- topic: building-blocks/real-time-and-push
+  steps:
+    - name: "A live path carries speed, not truth"
+      read: ["Overview"]
+      id: lost-event-wrong-status
+      ask: "An event is sent while a phone changes from Wi-Fi to mobile, and a wrong delivery status stays on the screen for hours. The team wants to make the socket safer. What do you suggest instead?"
+      right: { text: "Load the current status with a normal call each time the app connects", why: "The call can be repeated, and it brings the truth. After that, a lost event costs some time and nothing else." }
+      wrong:
+        - { text: "Send each event twice, over the socket and as a push, so that one arrives", why: "Both can fail in the same tunnel. Two fast paths are still no place to look up what is true." }
+        - { text: "Keep the socket open in the background, so that no event falls into a gap", why: "The system closes it soon after the user leaves. And on a phone, the network changes many times a day." }
+        - { text: "Replace the socket with SSE, which connects again without extra code", why: "Connecting again is only half of it. What was sent during the gap still has to be asked for." }
+    - name: "Polling, SSE, WebSocket or push"
+      read: ["Choose with two questions"]
+      quiz: "How do you choose between polling, SSE, a WebSocket and push?"
+    - name: "Connect first, then catch up"
+      read: ["Connect first, then catch up"]
+      id: event-with-a-gap
+      ask: "In a chat, the phone has everything up to message 41. The socket now brings message 43, with its text. What does the app do with its cursor?"
+      right: { text: "It stays at 41, and the app asks for everything after 41", why: "The cursor means \"I have all up to here\". Until 42 is saved, only 41 is true." }
+      wrong:
+        - { text: "It moves to 43, and the app asks for message 42 alone", why: "If the app is stopped before 42 arrives, the phone claims to have it, and nobody asks for it again." }
+        - { text: "It moves to 43, and the next heartbeat shows if something is missing", why: "The heartbeat compares the newest numbers. The phone says 43, the server says 43, and all looks fine." }
+        - { text: "It stays at 41, and the app waits until the server sends 42 again", why: "The server doesn't know that 42 was lost, so it won't send it again. The phone has to ask." }
+    - name: "How to notice a dead line"
+      read: ["A dead line looks like a quiet one"]
+      id: last-event-before-silence
+      ask: "The server writes a change, but its event gets lost before it reaches the socket. Then nothing else happens for an hour. The line is open, and pings are answered. How can the phone notice within a minute?"
+      right: { text: "Each answer to a ping holds the server's newest number", why: "The phone compares it with its own number, sees that it's behind, and asks for the rest." }
+      wrong:
+        - { text: "The next event has a number that is too high by one", why: "That does show the gap, but the next event is an hour away." }
+        - { text: "A ping gets no answer, so the phone connects again", why: "The line is healthy here, so pings are answered. Only the event was lost." }
+        - { text: "TCP sees the loss, and sends the event a second time", why: "TCP repeats what was given to the connection. This event was lost before that." }
+    - name: "When only push reaches the phone"
+      read: ["When the app isn't on the screen"]
+      quiz: "Why can't you rely on push notifications to deliver data?"
+    - name: "20,000 phones come back at once"
+      read: ["When all phones come back at once"]
+      quiz: "A gateway with 20,000 phones on it restarts during a deploy. How do you keep it harmless?"
+    - name: "Say it aloud, and what goes wrong"
+      read: ["In a design round", "Pitfalls and interview traps"]
+      id: tap-on-an-old-push
+      ask: "A push says \"Your table is ready\", with the booking's id. The guest taps it ten minutes later. What should the app show for the table's status?"
+      right: { text: "What the server says now, after a call with the id from the push", why: "Ten minutes later, the table may be given away. The push only told the app which booking to ask about." }
+      wrong:
+        - { text: "\"Ready\", because the push is the newest thing that the phone has heard", why: "It's the newest thing heard, not the newest thing that happened. A later push may be late or lost." }
+        - { text: "\"Ready\", if the push was sent after the last change in the local copy", why: "That compares two old facts with each other. Neither knows what happened in the last ten minutes." }
+        - { text: "What the next push says, because each push replaces the one before", why: "There may be no next push, or it may never come. The app can't wait for a hint to learn the truth." }
+
+- topic: building-blocks/api-design
+  steps:
+    - name: "A promise to every version you released"
+      read: ["Overview"]
+      id: old-app-broken-tonight
+      ask: "A server deploy changes the form of the `/orders` answer. The newest app is fine, but the order screen is empty for everybody on last spring's version. What helps these people tonight?"
+      right: { text: "Bring the old form of the answer back on the server", why: "The server is the only side that you can change today. Every phone gets the repair with its next call." }
+      wrong:
+        - { text: "Release a repaired app, and ask for a fast review", why: "They haven't updated since spring, so most won't tonight. The new version was fine already." }
+        - { text: "Publish the new form as `/v2/orders` in addition", why: "Old apps keep calling `/orders`, and that one still answers in the new form." }
+        - { text: "Send them a push that asks them to update the app", why: "Some will do it, many won't, and some phones can't. The promise to the old version is still broken." }
+    - name: "How many trips a screen costs"
+      read: ["One call per screen, or one per thing"]
+      quiz: "The home screen needs data from five services. How do you design the API for it?"
+    - name: "Lists that change while people scroll"
+      read: ["Lists that move: a cursor, not a page number"]
+      code: cursor-with-equal-times
+    - name: "Errors that say what to do next"
+      read: ["Errors the app can act on"]
+      id: unknown-code-with-503
+      ask: "An app from last year loads a list and gets a `503` with the code `region_moving`. The code is newer than the app. What should the app do?"
+      right: { text: "Wait a little, and then send the same request again", why: "The status class gives the safe default: a 5xx is a problem that may pass. The code would only refine it." }
+      wrong:
+        - { text: "Stop and tell the user, because the code is unknown", why: "That's right for an unknown code with a `409`. A `503` already says that a later try can work." }
+        - { text: "Read the text of the error, and decide by its words", why: "The text can change any day and in any language. It's for people, so no app may depend on it." }
+        - { text: "Refresh the login once, and then send the request", why: "That's the answer to a `401`. The login isn't the problem here, and this only adds load." }
+    - name: "Changing the contract under old apps"
+      read: ["Versions, when old apps live for months"]
+      quiz: "A product manager wants to rename a field because the name is confusing. What do you say?"
+    - name: "Does the choice of protocol matter?"
+      read: ["REST, GraphQL or gRPC", "In a design round"]
+      id: graphql-and-old-apps
+      ask: "A team wants to move from REST to GraphQL, so that old app versions stop being a problem. What will still be true after the move?"
+      right: { text: "A field that an old app asks for can't be removed", why: "The old app sends last year's query. If a field in it is gone, the server rejects the whole query." }
+      wrong:
+        - { text: "A new field in the schema can surprise an old app", why: "An answer holds only the fields that the query names. What can still surprise it is a new value in an old field." }
+        - { text: "A removed field is left out, and old apps carry on", why: "GraphQL checks a query against the schema first. An unknown field is an error, not a gap in the answer." }
+        - { text: "Each app version needs its own copy of the schema", why: "One schema serves all versions. It grows by adding fields, just like a good REST contract." }
+    - name: "Traps that cost points"
+      read: ["Pitfalls and interview traps"]
+      id: which-answer-may-be-200
+      ask: "Your shop app has a home call with the required part `orders` and the optional part `offers`. In which of these cases may the server answer `200`?"
+      right: { text: "The home call has the orders, but the offers are marked `unavailable`", why: "The call did its job, and one optional part says honestly that it's missing. The app keeps its old offers." }
+      wrong:
+        - { text: "The home call has the offers, but the orders are marked `unavailable`", why: "Orders are required, so without them the whole call has failed, and the status must say so." }
+        - { text: "The order list can't reach its database, and answers with an empty list", why: "The app would believe that there are no orders, and delete the ones it has saved." }
+        - { text: "A coupon is refused, and the body has an `error` with a stable code", why: "The code is good, but retries and dashboards read the status. A refusal needs a 4xx." }
+
+- topic: building-blocks/caching
+  steps:
+    - name: "The closer the copy, the harder to correct"
+      read: ["Overview"]
+      id: fixed-at-ten-seen-when
+      ask: "A page is sent with `max-age=3600`. Mia's app loads it fresh from the server at 9:55, with a wrong price. At 10:00 you correct the database, clear Redis and purge the CDN. When will her app ask again?"
+      right: { text: "From 10:55 on, when the copy on her phone is an hour old", why: "You told the phone that it needn't ask for an hour. No call from the server can take that back." }
+      wrong:
+        - { text: "The next time she opens it, as the CDN has no old copy now", why: "Her request never gets as far as the CDN. The copy on the phone answers first." }
+        - { text: "Right after the purge, because it covers all copies of the page", why: "A purge reaches the CDN's own servers. It can't reach into a phone." }
+        - { text: "After a restart of the app, because that empties its cache", why: "A restart clears the memory. The HTTP cache also sits on the disk, and it's still there." }
+    - name: "Four copies, and their ages add up"
+      read: ["The copies on the way"]
+      id: how-old-can-a-rating-be
+      ask: "Redis keeps a rating for 2 minutes. The app saves the answer in its own table and shows it for 10 minutes. There's no other cache, and nobody deletes a key early. How old can the rating on the screen be?"
+      right: { text: "12 minutes, because the two times add up", why: "The app may receive a value that was already 2 minutes old, and then it keeps it for 10 more." }
+      wrong:
+        - { text: "10 minutes, because the longest time counts", why: "That would be right if the app always got a fresh value. Redis may hand it one that is 2 minutes old." }
+        - { text: "2 minutes, because Redis sits next to the database", why: "Redis limits only its own copy. The table on the phone starts to count when the answer arrives." }
+        - { text: "8 minutes, because the app subtracts the age in Redis", why: "HTTP caches can do that with the `Age` header. Redis doesn't send one, so nothing is subtracted." }
+    - name: "Decide per value how old it may be"
+      read: ["Who may be stale, and for how long"]
+      quiz: "A user changes their name, goes back, and sees the old one. Where do you look?"
+    - name: "Checking a copy instead of loading it"
+      read: ["Asking \"has it changed?\""]
+      quiz: "What does an ETag save, and what doesn't it save?"
+    - name: "Four ways to end an old copy"
+      read: ["Making an old copy go away"]
+      quiz: "Where would you put caches between an app and its database, and what does each one give you?"
+    - name: "When a popular copy ends"
+      read: ["When everybody misses at once"]
+      quiz: "Marketing sends a push to a million people at eight o'clock. What happens to your caches?"
+    - name: "Say it aloud, and keep people's data apart"
+      read: ["In a design round", "Pitfalls and interview traps"]
+      code: profile-in-the-cdn
+
+- topic: app-and-server-cases/payments-and-wallet
+  steps:
+    - name: "Yes, no, and \"I don't know\""
+      read: ["Overview"]
+      id: honest-words-after-a-timeout
+      ask: "Someone sends 35 euros. The request goes out, and after ten seconds there's still no answer. Which sentence on the screen is true?"
+      right: { text: "\"We're checking if your payment went through.\"", why: "The money may have moved or not. Only this sentence is right in both cases, and nobody pays twice because of it." }
+      wrong:
+        - { text: "\"Payment failed. No money was taken.\"", why: "Only the answer is missing. The server may have moved the money already, and then a second try pays twice." }
+        - { text: "\"Payment sent. Your receipt will follow.\"", why: "The request may never have arrived, or it may be refused. This is a promise that nobody can keep." }
+        - { text: "\"Not sent. We'll try again when you're online.\"", why: "The request did go out, so \"not sent\" may be false. It fits a message that never left the phone." }
+    - name: "What the wallet must do, and how often"
+      read: ["Step 1: Requirements", "Step 2: Estimates"]
+      id: paying-from-a-plane
+      ask: "A product manager wants people to pay in a plane: the app saves the payment and sends it after landing. Why do you say no?"
+      right: { text: "The money would move hours after the tap, based on an old balance", why: "By then, the person may have paid in another way or need the money. An outbox protects a tap, it shouldn't delay it." }
+      wrong:
+        - { text: "The payment could be lost, because the app may be closed in the air", why: "A payment that is saved on the disk survives that. Losing it isn't the problem." }
+        - { text: "The wallet could go below zero, because nobody checks the balance", why: "The server checks the balance under a lock when the payment arrives. It would be refused, hours too late." }
+        - { text: "The server could take it for a repeat, because the key is hours old", why: "A key counts as a repeat only if the server has seen it before. Its age doesn't matter." }
+    - name: "Which answer is a clear no"
+      read: ["Step 3: The contract"]
+      code: no-answer-is-not-a-no
+    - name: "Whose word adds the money"
+      read: ["Step 4: The drawing"]
+      id: sdk-says-success
+      ask: "Ana adds 80 euros by card. The provider's SDK reports success to the app, but the webhook hasn't reached your server yet. What should her wallet show?"
+      right: { text: "The old balance, and a line that says that 80 euros are on their way", why: "Only the provider's word to your server adds money. The webhook or the status job brings it soon." }
+      wrong:
+        - { text: "The new balance, because the SDK has heard the yes from the bank", why: "The SDK runs on the phone, and a changed app can make it say anything. It's good for a text, not for money." }
+        - { text: "The new balance, once the server has matched the app's amount with the top-up", why: "The amount fits, but the news still comes from the phone. Anybody could send that call without paying." }
+        - { text: "The old balance, and a button to add the 80 euros again if it takes long", why: "The card is probably charged already. The button would invite her to pay a second time." }
+    - name: "The way out of \"I don't know\""
+      read: ["The way out of \"I don't know\""]
+      quiz: "Someone taps Send, gets no answer and closes the app. They open it the next morning. What happens?"
+    - name: "News that comes twice or too late"
+      read: ["News that comes twice, and backwards"]
+      id: paid-after-cancelled
+      ask: "In your table, a top-up is `cancelled`. Now a signed webhook arrives for the same top-up, with the status `paid` and the right amount. What should the server do?"
+      right: { text: "Mark it as `paid` and add the money to the wallet", why: "A card was charged, so somebody's money is with you. If you ignore this, it belongs to nobody." }
+      wrong:
+        - { text: "Ignore it, because `cancelled` is an end and stays", why: "For most news that holds. But `paid` means that money has moved, and that fact beats our own label." }
+        - { text: "Ignore it, because late webhooks bring old news", why: "They can come late, so a table of allowed moves decides. `paid` is allowed after every other state." }
+        - { text: "Answer with an error, so that the provider pays it back", why: "An error only makes the provider send the same webhook again. It doesn't start a refund." }
+    - name: "A book that explains every cent"
+      read: ["A book that is only added to"]
+      quiz: "Two phones are logged in to one wallet with 20 euros. Both send 20 euros at the same moment. What happens?"
+    - name: "What breaks, and what each platform adds"
+      read: ["Step 6: Wrap-up", "What differs per platform"]
+      id: settling-hangs-silently
+      ask: "The server part that settles top-ups has been hanging for an hour. It handles the webhooks and the status job. It logs nothing, and transfers work. Which number tells you?"
+      right: { text: "The age of the oldest top-up that is still `pending`", why: "It grows with every minute in which nothing is settled. A part that hangs makes no errors, but it makes things wait." }
+      wrong:
+        - { text: "The share of unknown answers for each app version", why: "That shows calls between the app and your server that end without a result. These calls are still answered." }
+        - { text: "The number of wallets whose lines don't match the balance", why: "Nothing was written at all, so lines and balances still match. This number finds bugs in the booking." }
+        - { text: "The number of top-ups that ended as `declined` today", why: "Nothing ends while this part hangs. The number stays low, and that looks like a good day." }
+    - name: "What each level covers, and the traps"
+      read: ["What each level covers", "Pitfalls and interview traps"]
+      id: status-404-then-pay
+      ask: "A transfer with key K1 timed out. Ten seconds later, `GET /operations/K1` answers `404`. Ana is at the till and wants to pay now. What can the app do safely?"
+      right: { text: "Send the same transfer again with K1, even several times", why: "If the first copy still arrives, the server knows the key, and the money moves once." }
+      wrong:
+        - { text: "Send a new transfer with K2, because K1 never arrived", why: "The `404` says that K1 isn't there yet. The first copy can still arrive, and then both are paid." }
+        - { text: "Ask again after a minute, and use K2 after a second `404`", why: "Waiting makes it less likely, not impossible. After silence, only a closed key is a real no." }
+        - { text: "Delete K1 on the phone, so that the server drops it too", why: "The server doesn't notice what the phone deletes. The app only loses its way to ask about K1." }
+
+- topic: building-blocks/estimates
+  steps:
+    - name: "A number is only half of the answer"
+      read: ["Overview"]
+      id: sentence-after-the-number
+      ask: "You've worked out that your app gets about 40 new reviews a second. What should your next sentence be?"
+      right: { text: "\"So one database can take the writes, and I won't split it.\"", why: "The number has now removed a box from the drawing. That's the only reason to work it out." }
+      wrong:
+        - { text: "\"So that makes about 3.5 million new reviews on a normal day.\"", why: "It has a \"so\", but it only says the same number in another unit. The design hasn't changed." }
+        - { text: "\"I took 100,000 seconds for a day, so let me do it exactly.\"", why: "40 or 46 leads to the same drawing. The time is better spent on the decision." }
+        - { text: "\"Next I'll work out how many people read reviews at the peak.\"", why: "First finish this number. Without a decision after it, a second one doesn't help either." }
+    - name: "Round numbers to carry in your head"
+      read: ["The numbers to carry in your head"]
+      quiz: "How do you estimate requests per second when you only get a number of users?"
+    - name: "The server: everybody in one second"
+      read: ["The server: everybody in one second"]
+      id: slow-partner-same-traffic
+      ask: "Your API gets a steady 800 requests a second, and each takes 50 ms. Then a partner gets slow, and each request takes 3 seconds. What happens on your servers?"
+      right: { text: "About 2,400 requests are open at the same time, instead of 40", why: "Work in progress is requests a second times seconds for each: 800 x 3. Each one holds memory and a connection." }
+      wrong:
+        - { text: "About 800 requests are open at the same time, one second's worth", why: "That would be right if each took one second. They take three, so three seconds' worth are open." }
+        - { text: "About 40 are open as before, because the traffic hasn't grown", why: "The number that arrives is the same, but each one stays 60 times longer." }
+        - { text: "About 270 a second arrive, because slow answers slow people down", why: "The traffic is steady here, so 800 a second still arrive. What grows is the pile of open work." }
+    - name: "The phone: one person, all day"
+      read: ["The phone: one person, all day"]
+      quiz: "Which estimates matter for a mobile app, besides the server's numbers?"
+    - name: "From a number to a decision"
+      read: ["A small calculator", "From a number to a decision"]
+      id: the-biggest-list
+      ask: "A newsletter tool has 50,000 lists with 300 readers on average. You want to keep each list, with its readers and its clicks, on one server. Which question could still break this plan?"
+      right: { text: "\"How many readers does the biggest list have?\"", why: "One list with 20 million readers puts all its load on one server, and more servers don't help it." }
+      wrong:
+        - { text: "\"How many lists will there be in three years?\"", why: "More lists are easy with this plan: they spread over more servers." }
+        - { text: "\"How many readers do all the lists have together?\"", why: "That's 15 million, and it says how many servers you need. It doesn't say if the load can be spread evenly." }
+        - { text: "\"How many readers does a list have at the median?\"", why: "It describes the normal list better than the average does. But a normal list was never the danger." }
+    - name: "Say it aloud, and mind the units"
+      read: ["In a design round", "Pitfalls and interview traps"]
+      code: bytes-into-bits
+
+- topic: building-blocks/queues
+  steps:
+    - name: "\"I have it\" comes before \"it's done\""
+      read: ["Overview"]
+      id: honest-will-be-sent
+      ask: "Someone writes a message in a lift without a network. From which moment may the app honestly say \"It will be sent\"?"
+      right: { text: "When the message is saved in the database on the phone", why: "From then on, it survives a restart, a crash and a night. One safe write is what \"I have it\" means." }
+      wrong:
+        - { text: "When the message is in the list that the screen shows", why: "That list is in memory. If the system stops the app in the lift, the message is gone." }
+        - { text: "When the app has started the request for the message", why: "A running request dies with the app. Without a saved copy, nobody starts it again." }
+        - { text: "When the server has answered that it has the message", why: "Then it can already say \"Sent\". Waiting for this leaves the person in the lift without any promise." }
+    - name: "The phone's queue and the server's queue"
+      read: ["The same queue, twice"]
+      quiz: "When do you put work into a queue instead of doing it in the request?"
+    - name: "Save the work together with the change"
+      read: ["Save the work together with the change"]
+      id: commit-then-publish
+      ask: "A service saves a booking and commits. The next line publishes `booking_made`, and tries again if the queue doesn't answer. What can still go wrong?"
+      right: { text: "The process stops after the commit, and the event never goes out", why: "The tries live in the same process, so they die with it. A row in an outbox, saved with the booking, survives." }
+      wrong:
+        - { text: "The queue is down for two seconds, and the event is dropped", why: "The repeated tries are there for exactly this. They help as long as the process lives." }
+        - { text: "The event goes out for a booking that was rolled back later", why: "That happens when you publish first. Here the commit is done before the event is sent." }
+        - { text: "A worker gets the event before it can see the booking", why: "The booking is committed before the event goes out, so a read from that database finds it." }
+    - name: "Every item can come twice"
+      read: ["At least once, so expect twice"]
+      code: receipt-as-event-id
+    - name: "Order, and the item that never works"
+      read: ["Order per key, and the item that never works"]
+      quiz: "How is an outbox on the phone different from a queue on the server?"
+    - name: "When work comes faster than it leaves"
+      read: ["When work comes faster than it leaves"]
+      id: time-to-clear-the-line
+      ask: "For 20 minutes, 300 items a second arrive and your workers finish 200. Then only 150 a second arrive. How long until the line is empty?"
+      right: { text: "About 40 minutes, because only 50 a second are left for the line", why: "120,000 items wait, and new ones keep coming. Trouble often lasts longer than its cause." }
+      wrong:
+        - { text: "About 10 minutes, because the workers finish 200 a second", why: "That forgets the 150 new items a second. They take most of the workers' time." }
+        - { text: "About 20 minutes, because it took 20 minutes to build up", why: "It grew by 100 a second but shrinks by only 50, so it takes twice as long." }
+        - { text: "Only seconds, because fewer items arrive than the workers finish", why: "From then on the line gets shorter, but 120,000 items are still in it." }
+    - name: "Say it aloud, and the classic traps"
+      read: ["In a design round", "Pitfalls and interview traps"]
+      id: nineteen-idle-workers
+      ask: "A shop handles all its events in one strict order, because `paid` must come before `shipped`. On a busy day the line grows, and 19 of 20 workers do nothing. What do you change?"
+      right: { text: "Keep the order only among events of the same purchase", why: "The rule was never about two different purchases. With one key for each, 20 workers have work." }
+      wrong:
+        - { text: "Give up the order, and let workers recognise repeats", why: "Recognising a repeat doesn't help when `shipped` comes before `paid`. Within a purchase, the order matters." }
+        - { text: "Move the events to Kafka, which is made for high load", why: "Kafka keeps order within one partition. With one global order, there's still one line and one worker." }
+        - { text: "Add more workers, and let each take several events", why: "Nineteen are idle already. In one strict line, everybody waits for the event in front." }
+
+- topic: building-blocks/storage
+  steps:
+    - name: "One place is right, all others are copies"
+      read: ["Overview"]
+      id: rebuild-the-local-database
+      ask: "An app's local database is damaged on some phones. A colleague wants to delete the file and download everything again. When does somebody really lose something?"
+      right: { text: "When it holds edits that were never sent to the server", why: "For these, the phone is the owner, and there's no other copy. All the rest comes back with the download." }
+      wrong:
+        - { text: "When the phone is offline at that moment", why: "Then the app is empty for a while. That's annoying, but the data is safe on the server." }
+        - { text: "When the server has newer versions of the records", why: "Then the download is even an improvement. The phone's copies were old anyway." }
+        - { text: "When the database holds more than the server sends in one page", why: "The app just loads several pages. The size makes it slow, not lost." }
+    - name: "Four places on the phone, four on the server"
+      read: ["Where things live"]
+      quiz: "How do you decide where a piece of data lives on the phone?"
+    - name: "A copy never decides"
+      read: ["One owner, many copies"]
+      id: search-says-free
+      ask: "A search index is some seconds behind Postgres. Two people see the same boat as free and tap Book in the same moment. What makes sure that only one gets it?"
+      right: { text: "Postgres locks the boat's row, checks it and saves the booking", why: "The owner decides, and it handles the two one after the other. The index may stay a little behind." }
+      wrong:
+        - { text: "The server asks the search index again just before it books", why: "The index is still a copy that is some seconds behind. Both people can hear \"free\" again." }
+        - { text: "The server writes to Postgres and the index in one request", why: "Two writes to two places aren't one step. One can fail, and both people have already seen \"free\"." }
+        - { text: "The app checks the version of the boat in its local database", why: "That's a copy of a copy. It can show that something is old, but it can't settle who was first." }
+    - name: "Which rows live together"
+      read: ["Choosing a split key"]
+      quiz: "What makes a good split key, and how do you find it?"
+    - name: "Big files take another road"
+      read: ["Big files take another road"]
+      quiz: "Walk me through an upload of a large video from a phone."
+    - name: "File first, \"ready\" last"
+      read: ["Keeping and deleting"]
+      code: ready-before-it-plays
+    - name: "Say it aloud, and start small"
+      read: ["In a design round", "Pitfalls and interview traps"]
+      id: stores-for-the-first-version
+      ask: "A notes app starts with 5,000 people. They search their notes by words, and see which friends are online. Which stores do you draw on the server for text and status?"
+      right: { text: "Only Postgres, until a number shows what it does badly", why: "It can search text and take these few writes. Each further store is one more thing to run and to keep in step." }
+      wrong:
+        - { text: "Postgres and a search index, as a database can't search words", why: "Postgres has text search built in. A search index pays off with far more data or finer ranking." }
+        - { text: "Postgres and Redis, as online status changes too often for a table", why: "Redis is good at this, but 1,000 people online with a write every 30 seconds are 33 writes a second. Postgres doesn't notice." }
+        - { text: "A document database, as notes don't all have the same fields", why: "Postgres can keep free fields in a JSON column, and you still get joins and transactions." }
+
+- topic: app-and-server-cases/ride-hailing
+  steps:
+    - name: "A precious trip and a cheap position"
+      read: ["Overview"]
+      id: what-may-be-dropped
+      ask: "For ten seconds, your ride servers get more messages than they can handle. Some have to be thrown away. Which ones can go without harm?"
+      right: { text: "Positions of cars, because newer ones follow in seconds", why: "A map that stands still for a moment hurts nobody. The next point repairs it without extra work." }
+      wrong:
+        - { text: "Taps on Arrived, because the driver sees it and taps again", why: "The driver believes that the rider knows. The rider stays at home while the car waits outside." }
+        - { text: "Taps on Cancel, because the driver notices that nobody comes", why: "The driver would cross the city for nothing. A cancelled trip is a fact that must not get lost." }
+        - { text: "Taps on Accept, because the offer then goes to another driver", why: "The first driver thinks that the trip is theirs and drives off. Now two cars can be on the way." }
+    - name: "The questions and the numbers"
+      read: ["Step 1: Requirements", "Step 2: Estimates"]
+      code: sockets-are-not-requests
+    - name: "Phones send wishes, the server decides"
+      read: ["Step 3: The contract"]
+      id: arrived-after-cancel
+      ask: "Ben taps Arrived in a tunnel. The rider cancels. Half a minute later, Ben's tap reaches the server. What does the server answer?"
+      right: { text: "A `409` with the cancelled trip, so that his app can show it", why: "\"Arrived\" is a wish, and it came too late. With the trip in the answer, Ben sees at once what is true." }
+      wrong:
+        - { text: "A `200` with the trip as `arrived`, because he tapped first", why: "That would bring back a trip that the rider has ended. The server decides by the state that it has now." }
+        - { text: "A `503`, so that his app keeps the tap and sends it again", why: "A 5xx means \"unknown, try again\". This is a clear no, and no later try will change it." }
+        - { text: "A `409` without the trip, as the live connection will bring it", why: "The connection may be down, as it was a minute ago. The answer is there now, so it should carry the truth." }
+    - name: "One ride, traced through the drawing"
+      read: ["Step 4: The drawing"]
+      id: assigned-but-nobody-told
+      ask: "Ben accepts, and the trip is saved as `assigned`. In the next millisecond the trip service crashes, before anybody was told. Ana's app stays open and connected. What makes sure that the news still goes out to her?"
+      right: { text: "An event that was saved in the same transaction as the trip", why: "The trip and \"tell both phones\" are saved together or not at all. After the crash, another process sends it." }
+      wrong:
+        - { text: "The dispatcher, which finds the trip again and makes an offer", why: "It looks for trips that still search. This one has a driver, so the dispatcher leaves it alone." }
+        - { text: "The gateway, which repeats the messages that a phone has missed", why: "It can only repeat what it was given. This message never reached the gateway." }
+        - { text: "The points from Ben's car, which carry the state of the trip", why: "Points are cheap and hold a place, not a state. The two kinds of data travel apart on purpose." }
+    - name: "Three copies of one trip"
+      read: ["One trip in three places"]
+      quiz: "How do you keep the rider's phone, the driver's phone and the server in agreement?"
+    - name: "One driver, one ride"
+      read: ["One driver, one ride"]
+      quiz: "Can one driver end up with two riders? Show me where you stop it."
+    - name: "A car that moves smoothly"
+      read: ["The car that moves smoothly"]
+      id: points-after-the-tunnel
+      ask: "A driver's phone comes out of a long tunnel with 45 saved points. The rider is looking at the map, and the fare depends on the distance. What should the phone send?"
+      right: { text: "The newest point first, and then the older ones", why: "The map is right at once. The older points still arrive for the distance, and the map ignores them." }
+      wrong:
+        - { text: "The oldest point first, so that no part is missing on the map", why: "The rider would watch the car drive through the tunnel again, while it's already somewhere else." }
+        - { text: "Only the newest point, because positions are allowed to get lost", why: "That's true for the map. But the distance on the receipt would miss the tunnel." }
+        - { text: "Only new points from now on, and the 45 when the trip has ended", why: "The map would be right, but the distance is needed at the end, and the phone may be offline or off by then." }
+    - name: "What breaks, and what each platform adds"
+      read: ["Step 6: Wrap-up", "What differs per platform"]
+      id: search-without-an-offer
+      ask: "A trip is saved as `searching`. The message that should wake the dispatcher gets lost. What makes sure that Ana doesn't wait for ever?"
+      right: { text: "The dispatcher keeps asking the database for trips without an offer", why: "The message only makes it faster. The truth is in the table, so a lost message costs a few seconds." }
+      wrong:
+        - { text: "Her app sends the request again with the same key after a minute", why: "The server knows the key and answers with the same trip. That doesn't make an offer." }
+        - { text: "The offer ends after 15 seconds, and the next driver is asked", why: "This saves a trip whose driver is silent. Here no offer was ever made, so nothing can end." }
+        - { text: "The free drivers nearby see the trip when they send a position", why: "Drivers see only offers made to them. With one offer at a time, there's no open list of trips." }
+    - name: "What each level covers, and the traps"
+      read: ["What each level covers", "Pitfalls and interview traps"]
+      id: open-the-app-after-a-timeout
+      ask: "Ana taps Request, gets no answer and closes the app. Five minutes later she opens it again. What does the app do first?"
+      right: { text: "It asks the server if she has an active trip, and shows that", why: "The request may have worked, and a car may be outside. A timeout says nothing about the trip." }
+      wrong:
+        - { text: "It shows an empty form, because the request has timed out", why: "The answer timed out, not the request. She could order a second car while the first one waits." }
+        - { text: "It shows \"Request failed\", with a button to try again", why: "The app doesn't know that. The driver may have been on the way for four minutes." }
+        - { text: "It sends a new request, because the old price has expired", why: "Nobody asked for that now. She may already sit in a taxi, or have a trip on the server." }
+
+- topic: app-and-server-cases/offline-first-app
+  steps:
+    - name: "Two places: the server's word and my work"
+      read: ["Overview"]
+      id: one-row-two-values
+      ask: "Phone and server each keep one row per field, and whatever arrives is written into it. The office and a technician change the same field. In which order must the app sync, so that no value disappears in silence?"
+      right: { text: "No order helps, because one row can't hold both values", why: "Whoever writes second replaces the other. Keep the server's copy and the unsent change in two places." }
+      wrong:
+        - { text: "Upload first, because then the server holds both values", why: "The server's field has the same problem. The technician's value replaces the office's, and nobody is told." }
+        - { text: "Download first, because then the user sees the newest value", why: "The download writes over the unsent edit. The user sees the office's value, and their own is gone." }
+        - { text: "Upload and download at once, so that neither side is old", why: "Then chance decides which one is written last. One value still disappears." }
+    - name: "A day of work in numbers"
+      read: ["Step 1: Requirements", "Step 2: Estimates"]
+      id: two-minutes-of-network
+      ask: "A phone holds 200 changes and 240 photos from today. It finds a weak network, but only for two minutes. How should the app use them?"
+      right: { text: "Send the changes of all jobs first, and photos with the time left", why: "The text needs a second or two, so the office has every report. The photos would take a quarter of an hour." }
+      wrong:
+        - { text: "Send everything in the order in which it was made, oldest first", why: "The first few photos use up the two minutes. Reports from the afternoon stay on the phone." }
+        - { text: "Send job by job, each with its photos, so that no job is half done", why: "Perhaps one job gets through. A report without photos is already useful to the office." }
+        - { text: "Send the photos first, because they are the part that can get lost", why: "They're safe in the app's folder. Two minutes aren't enough for them anyway." }
+    - name: "One answer for each change"
+      read: ["Step 3: The contract"]
+      id: conflict-what-happens-to-mine
+      ask: "Omar typed a serial number offline. The office has changed the same field, and the server answers `conflict` to his change. What does the app do with his value?"
+      right: { text: "It takes it out of the outbox, and keeps it for a decision", why: "The server has answered this change, so there's nothing left to send. The screen shows the office's value and asks." }
+      wrong:
+        - { text: "It leaves it in the outbox, and sends it with the new version", why: "Then his value replaces the office's, though he has never seen it. The version is there to prevent this." }
+        - { text: "It deletes it, because the office decides about shared fields", why: "The office can only decide if both values still exist. No edit may disappear without a person knowing." }
+        - { text: "It leaves it in the outbox, and tries again some minutes later", why: "That's right for `try_later`. A conflict doesn't pass with time, a person has to settle it." }
+    - name: "One job, traced from the basement"
+      read: ["Step 4: The drawing"]
+      id: when-a-photo-may-go
+      ask: "A technician's phone is nearly full. The app has sent the text changes, and now one photo has gone up to the file storage. When may the app delete its own file?"
+      right: { text: "When the server has checked the hash of the stored file", why: "Only then is it sure that the same bytes exist somewhere else. Until then, the phone is the owner." }
+      wrong:
+        - { text: "When the storage has answered the upload with a `200`", why: "The storage has some bytes now. Nobody has compared them with the photo that belongs to the job." }
+        - { text: "When the change that names the photo has been `applied`", why: "That change is text, and it goes out before the photo. It says that a photo exists, not that it arrived." }
+        - { text: "When the job is closed and the outbox has become empty", why: "The outbox holds the changes. Photos have their own queue, which may still be full." }
+    - name: "A download can't eat an edit"
+      read: ["Two layers, so a download can't eat an edit"]
+      quiz: "A technician corrects a value while the first one is still being sent. How do you make sure the correction arrives?"
+    - name: "One bad change must not stop the others"
+      read: ["One answer per change"]
+      id: number-nine-crashes
+      ask: "A phone sends 50 changes from six jobs in one request. Number 9 hits a bug on the server, every time. How should the server handle the batch?"
+      right: { text: "Save each change by itself, and hold back only the rest of that job", why: "Five jobs get through today. The sixth waits in its right order until the bug is fixed." }
+      wrong:
+        - { text: "Save all 50 or nothing, so that the office never sees half of a day", why: "Then one bug holds back a whole day of work, and each new try fails in the same way." }
+        - { text: "Save the first eight and stop there, so that the order stays right", why: "The order only matters inside a job. The other jobs would wait for a bug that isn't theirs." }
+        - { text: "Leave out number 9 and save the other 49, as it will never work", why: "Then later changes of that job overtake it, and the technician's entry is lost in silence." }
+    - name: "Back after three weeks"
+      read: ["The phone that comes back after three weeks"]
+      quiz: "How does a phone learn that a job was deleted or given to somebody else?"
+    - name: "What breaks, and what each platform adds"
+      read: ["Step 6: Wrap-up", "What differs per platform"]
+      id: report-for-a-cancelled-job
+      ask: "At noon the office cancels a job. Sara has no network, repairs the machine and fills in the report. At 17:00 her phone sends it. What should the server do?"
+      right: { text: "Accept the report, and mark the job for the office to check", why: "The work was really done, and perhaps it must be paid. Two people disagree, so a person decides." }
+      wrong:
+        - { text: "Refuse the report, and let the app explain that it was cancelled", why: "The record of real work would stay on one phone. She couldn't have known about the cancellation." }
+        - { text: "Accept the report, and open the job again, as her news is later", why: "Her message is later, but it doesn't answer the cancellation. That would overrule the office in silence." }
+        - { text: "Answer `try_later`, until the office has looked at the job again", why: "The office doesn't know that there is anything to look at. The report must arrive for that." }
+    - name: "What each level covers, and the traps"
+      read: ["What each level covers", "Pitfalls and interview traps"]
+      id: tablet-from-next-year
+      ask: "In a conflict, the edit with the newest phone time wins, and the server takes the times as they come. One tablet's date is a year ahead. What happens to its edits?"
+      right: { text: "They win against all others, even against edits made weeks later", why: "Every honest time is smaller for a whole year. A version that the server counts has no such problem." }
+      wrong:
+        - { text: "They win once, and the next edit from another phone wins again", why: "That would be so if arrival decided. Here the time decides, and the next edit still has an older one." }
+        - { text: "They lose against all others, because their time isn't valid", why: "Nobody checks that here. To the rule, next year is simply newer than today." }
+        - { text: "They wait on the server until the date that they carry has come", why: "The server saves them at once. The time is only used to compare two edits." }
+
+- topic: app-and-server-cases/video-streaming
+  steps:
+    - name: "There is no stream, only small files"
+      read: ["Overview"]
+      id: api-down-during-a-film
+      ask: "Your API is down for two minutes. The CDN is fine, and thousands of people are in the middle of a film. What happens to them?"
+      right: { text: "They go on watching, because the CDN sends the pieces", why: "The API said once that they may watch. After that, the phone gets file after file without it." }
+      wrong:
+        - { text: "They stop when the saved seconds are used up", why: "That would be so if the video ran through the API. It comes from the CDN, and that one works." }
+        - { text: "They go on in the lowest quality until it's back", why: "The phone chooses the quality by its network. It doesn't ask the API for that." }
+        - { text: "They stop at the next piece, which nobody can allow", why: "The API doesn't check each piece. The signed address already covers them for some time." }
+    - name: "The questions and the big numbers"
+      read: ["Step 1: Requirements", "Step 2: Estimates"]
+      id: cut-the-largest-bill
+      ask: "The design from the estimates is running, and the company wants to spend much less on it. Which change saves the most?"
+      right: { text: "A newer video format that needs a fifth fewer bytes", why: "Traffic is about $40,000 a day, so a fifth is $8,000. Everything else in the table costs far less." }
+      wrong:
+        - { text: "Workers that process the uploads twice as fast", why: "350 cores cost some hundred dollars a day. Even without them, the big bill stays the same." }
+        - { text: "Position updates every five minutes, not each minute", why: "These are small requests that a few servers handle. People would lose their place for a tiny saving." }
+        - { text: "Only 1080p for each film, so that less has to be stored", why: "Storage isn't the big bill. And every phone would load the largest pieces, so the traffic costs even more." }
+    - name: "May I watch, and where is the list?"
+      read: ["Step 3: The contract"]
+      id: 403-in-the-middle
+      ask: "Two hours into a long film, the CDN answers `403` to the next piece. The subscription is paid, and the network is good. What should the app do?"
+      right: { text: "Ask the API for a new grant, and go on at the same second", why: "The signed address has expired. With a new one, the viewer notices a second of waiting at most." }
+      wrong:
+        - { text: "Ask for the same piece again, and wait longer each time", why: "That fits a 5xx or a timeout. An expired address doesn't get better with time." }
+        - { text: "Ask for the piece in a lower quality from the same list", why: "All qualities stand behind the same expired ticket, so the next one gets a `403` too." }
+        - { text: "Stop the film, and say that this account may not watch it", why: "The API decides who may watch. The CDN only said that this address is no longer valid." }
+    - name: "From the creator's phone to the first viewer"
+      read: ["Step 4: The drawing"]
+      id: watch-before-1080p
+      ask: "Making the 1080p version of an upload takes 40 minutes, and creators want their followers to watch sooner. What do you change?"
+      right: { text: "Publish the list with 360p, and add 1080p when its pieces are there", why: "The small quality is finished early, and that's enough to watch. The list never names a piece that is missing." }
+      wrong:
+        - { text: "Publish the full list at once, as the player skips missing qualities", why: "The player trusts the list. It asks for a 1080p piece, gets an error, and the film stops." }
+        - { text: "Publish the creator's own file, and replace it when all is finished", why: "It's one huge file in one quality, and some phones can't play its format. A weak network stops it." }
+        - { text: "Make 1080p first, because the smaller ones can be made from it", why: "Then everybody waits for the slowest one. The small version is what gets people watching early." }
+    - name: "The phone chooses the next piece"
+      read: ["The phone chooses the next piece"]
+      quiz: "Who decides the quality of a video, the app or the server?"
+    - name: "Three locks, and which one works on a plane"
+      read: ["Three locks, and the one that opens in the air"]
+      id: list-opens-pieces-fail
+      ask: "The API signs a film's folder and adds the signature to the list's address after a `?`. The list loads, but each piece in it gets a `403` from the CDN, from the first second. Why?"
+      right: { text: "The player builds the pieces' addresses without the part after the `?`", why: "The list names its pieces with relative addresses, and a query isn't passed on. Put the signature in the path or a cookie." }
+      wrong:
+        - { text: "The signature has expired between the list and the first piece", why: "It lives for hours, and the first piece is asked for within a second." }
+        - { text: "The pieces are encrypted, and the phone hasn't got the licence yet", why: "Without a licence, the pieces still load, but they can't be played. The CDN knows nothing about it." }
+        - { text: "The CDN has the pieces of another viewer, with another signature", why: "Pieces are the same for all viewers. If the signature is in the cache key, that costs speed, not access." }
+    - name: "Where did I stop?"
+      read: ["Where did I stop?"]
+      id: which-viewing-is-newest
+      ask: "Lea watches 40 minutes on TV. Next day, on a plane, she starts again on her phone and stops at minute 5. At home, the TV should offer minute 5. Which rule gets this right, also with wrong clocks and late messages?"
+      right: { text: "The viewing that happened last wins, by its age when it's sent", why: "\"Three hours ago\" is right even on a phone with a wrong date. The server subtracts it from its own time." }
+      wrong:
+        - { text: "The furthest position wins, because people watch a film forwards", why: "Then the TV offers minute 40. Whoever starts again is always thrown back to the old place." }
+        - { text: "The last message wins, because the server gets them one by one", why: "It works here by luck. A phone that was offline can also send an old position after a newer one from the TV." }
+        - { text: "The viewing that happened last wins, by the clock of each device", why: "It's the right idea with the wrong clock. A phone that is a day ahead or behind breaks it." }
+    - name: "What breaks, and what each platform adds"
+      read: ["Step 6: Wrap-up", "What differs per platform"]
+      id: films-stop-dashboards-green
+      ask: "People write that films stop again and again. On the server and the CDN, all requests look quick and correct. Which number do you need?"
+      right: { text: "Seconds of waiting per film, measured in the app and sent with its CDN", why: "Only the phone knows when the picture stood still. With model and CDN, you can see whom it hits." }
+      wrong:
+        - { text: "Time that the API needs for a grant, measured at the slowest 1%", why: "The grant matters at the start of a film. These people are already watching." }
+        - { text: "Requests that the CDN answers with an error, counted for each region", why: "The CDN shows no problem here. A piece can be sent correctly and still arrive too slowly." }
+        - { text: "Traffic that leaves the CDN per minute, compared with last week", why: "Lower quality or fewer viewers change it too. It doesn't show that somebody is waiting." }
+    - name: "What each level covers, and the traps"
+      read: ["What each level covers", "Pitfalls and interview traps"]
+      id: previews-stay-black
+      ask: "A list shows five video previews, and each has its own player, muted. On cheaper phones, some previews stay black, even on fast Wi-Fi. What do you change?"
+      right: { text: "Play one preview at a time, and show stills for the others", why: "The phone has only a few hardware decoders. A still picture needs none, and people look at one preview anyway." }
+      wrong:
+        - { text: "Play all five in 240p, so that they need less of the network", why: "The network is fast here. Even a small video takes one of the few decoders." }
+        - { text: "Create all five players earlier, before the list is on screen", why: "The decoders are then taken even earlier. Starting sooner doesn't make more of them." }
+        - { text: "Cut the previews into shorter pieces, so that they start sooner", why: "Shorter pieces help on a weak network. These players don't get a decoder at all." }

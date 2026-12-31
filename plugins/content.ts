@@ -10,12 +10,13 @@
  *   short plain-text excerpt. A platform's index loads only when search needs it, so it never
  *   weighs on the first page load and adding a platform does not slow down search on the others.
  *
- * - `virtual:drill`: seven loaders per platform for the quick drill. `critical` holds the critical
+ * - `virtual:drill`: loaders for the quick drill, one of each kind per platform. `critical` holds the critical
  *   questions with their answers, so that list works offline after one download. `all` lists every
  *   question without its answer; the drill reads those answers from the topic files. `followUps` holds
  *   what an interviewer asks after each critical question, from each track's `_follow-ups.yaml`. `quiz`,
  *   `code` and `points` hold the quick quiz, the code questions and the checklists of the spoken drill,
- *   from `_quiz.yaml` and `_code.yaml`. `steps` holds the short steps of topics in `_steps.yaml`.
+ *   from `_quiz.yaml` and `_code.yaml`. `steps` holds the short steps of `_steps.yaml`, in two
+ *   turns: a track's module holds one loader per topic, because all its steps are too much for one page.
  *
  * - `virtual:paths`: the career paths from `content/_paths` with all their stages. Loads only where a path is shown.
  *
@@ -395,7 +396,13 @@ export function scan(root: string) {
     followUps.set(platform.id, readFollowUps(platformDir, (topic, text) => find(platform.id, topic, text)));
     const quick = readQuiz(platformDir, platform.id, (topic, text) => find(platform.id, topic, text));
     quizzes.set(platform.id, quick);
-    const parts = readSteps(platformDir, platform.id, quick, (topic, text) => find(platform.id, topic, text)?.[0], (id, read) => readingMinutes(stepNodes((processor.parse(bodies.get(id) ?? '') as Root).children, read)));
+    // A topic's steps follow each other, so its page is parsed once for all of them.
+    let open: { id: string; children: Root['children'] } | undefined;
+    const minutes = (id: string, read: string[]) => {
+      if (open?.id !== id) open = { id, children: (processor.parse(bodies.get(id) ?? '') as Root).children };
+      return readingMinutes(stepNodes(open.children, read));
+    };
+    const parts = readSteps(platformDir, platform.id, quick, (topic, text) => find(platform.id, topic, text)?.[0], minutes);
     steps.set(platform.id, parts);
     for (const topic of sections.flatMap((section) => section.topics)) {
       const list = parts[topic.id];
@@ -503,7 +510,14 @@ export function contentPlugin(): Plugin {
         const prefix = resolved(`${DRILL_ID}/${part}-`);
         if (id.startsWith(prefix)) return `export default ${JSON.stringify(data().quizzes.get(id.slice(prefix.length))?.[part] ?? [])};`;
       }
-      if (id.startsWith(resolved(`${DRILL_ID}/steps-`))) return `export default ${JSON.stringify(data().steps.get(id.slice(resolved(`${DRILL_ID}/steps-`).length)) ?? {})};`;
+      if (id.startsWith(resolved(`${DRILL_ID}/steps-`))) {
+        const name = id.slice(resolved(`${DRILL_ID}/steps-`).length);
+        const topics = data().steps.get(name.split('/')[0]) ?? {};
+        if (name.includes('/')) return `export default ${JSON.stringify(topics[name] ?? [])};`;
+        return `export default {\n${Object.keys(topics)
+          .map((topic) => `  ${JSON.stringify(topic)}: () => import(${JSON.stringify(`${DRILL_ID}/steps-${topic}`)})`)
+          .join(',\n')}\n};`;
+      }
       if (id.startsWith(resolved(`${DRILL_ID}/critical-`))) {
         const platformId = id.slice(resolved(`${DRILL_ID}/critical-`).length);
         return `export default ${JSON.stringify(data().critical.get(platformId) ?? [])};`;

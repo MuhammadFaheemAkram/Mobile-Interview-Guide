@@ -113,3 +113,1398 @@
         - { text: "Scrolling stops, because native methods run on the main thread", why: "A synchronous method runs on the thread that calls it, and here that's the JS thread. Scrolling goes on." }
         - { text: "Almost nothing, because native code reads the file in the background", why: "A synchronous method has to return the result, so its caller waits. Only an asynchronous one can use another thread meanwhile." }
         - { text: "A pause after the read, while the content is converted to JSON", why: "JSI doesn't use JSON for its calls. The time goes into the read, and JavaScript waits for it." }
+
+- topic: react-fundamentals/state-and-the-render-cycle
+  steps:
+    - name: "What makes React render again"
+      read: ["Overview"]
+      id: unread-count-in-a-ref
+      ask: "A push handler does `unread.current += 1` on a ref, and the badge shows `unread.current`. The badge stays at 2. When someone changes the language, it jumps to 5. Why?"
+      right: { text: "Changing a ref doesn't tell React that the badge has to render again", why: "The number was right all the time, but nothing called the component. A value that the screen shows belongs in state." }
+      wrong:
+        - { text: "React collects changes to refs and applies them with the next state update", why: "Only state updates go into a queue. The ref had its new value at once, and nobody read it." }
+        - { text: "A ref is a snapshot, so each render keeps the number it started with", why: "State is a snapshot. A ref is one object for the whole life of the component, and reading it gives the latest value." }
+        - { text: "The ref is still the same object, so React compared it and skipped the render", why: "React compares values that you pass to a state setter. Nobody called a setter here, so there was nothing to compare." }
+    - name: "From a setter to the screen"
+      read: ["Where state lives", "Trigger, render, commit"]
+      id: more-events-than-results
+      ask: "In a release build, a component logs `results shown` in its body. It renders inside a transition. The log has more entries than results that people saw. Why?"
+      right: { text: "React can drop an unfinished render and start it again", why: "A render that isn't urgent can be interrupted. So the body must stay pure, and the log belongs in an effect or a handler." }
+      wrong:
+        - { text: "Strict Mode calls the body of each component twice", why: "It does that in development only. This is a release build." }
+        - { text: "The commit calls the component again to find what changed", why: "The commit applies a result that is already there. Components are called in the render phase only." }
+        - { text: "Fabric calls the component again after it has computed the layout", why: "Fabric works with the finished tree. It never calls your components." }
+    - name: "State is a snapshot"
+      read: ["State is a snapshot"]
+      quiz: "What does \"state is a snapshot\" mean?"
+    - name: "When the next value needs the last one"
+      read: ["The update queue and updater functions"]
+      quiz: "When should you use an updater function instead of a value?"
+    - name: "Many setters, one render"
+      read: ["Batching"]
+      quiz: "What is batching, and how did React 18 change it for React Native?"
+    - name: "Why a changed list doesn't show up"
+      read: ["Bailing out: when a setter does not re-render", "Immutability patterns"]
+      quiz: "What happens when you call a state setter?"
+    - name: "Who renders, and who doesn't"
+      read: ["When React re-renders, and when it does not"]
+      id: form-inside-keyboard-panel
+      ask: "A screen returns `<KeyboardPanel><OrderForm /></KeyboardPanel>`. No `memo`, no React Compiler. Twenty events in a row change the height that `KeyboardPanel` keeps in its state. How often does `OrderForm` render for that?"
+      right: { text: "Never, because the screen didn't create a new `OrderForm` element", why: "`KeyboardPanel` gets the same `children` object each time, so React skips it. Only a render of the screen creates a new one." }
+      wrong:
+        - { text: "Twenty times, because a component always renders with the one around it", why: "That holds for elements that the component creates itself. These `children` were created by the screen, which didn't render." }
+        - { text: "Never, because React compares the props of each child before it renders", why: "The number is right, but React compares single props only with `memo`. Here the whole element is the same object." }
+        - { text: "Once, because React joins the twenty updates into one render", why: "Batching joins updates of the same task. These are separate events, and each one renders `KeyboardPanel`." }
+    - name: "The first value, and why things run twice"
+      read: ["Initial state and lazy initialisation", "Strict Mode double rendering"]
+      id: two-drafts-in-development
+      ask: "`useState(() => createDraft())` saves a new draft in the database and returns its id. In development, each visit to the screen leaves two drafts. In release builds it leaves one. Why?"
+      right: { text: "Strict Mode calls the function twice, and this one has a side effect", why: "The second call is there to show exactly this. Create the draft in the handler that opens the screen." }
+      wrong:
+        - { text: "The function runs on each render, and a debug build renders more often", why: "React calls it for the first render only. `useState(createDraft())` without the arrow would run on each one." }
+        - { text: "Strict Mode shows the screen twice, and each copy has its own state", why: "There is one component with one state. Strict Mode repeats calls, but it doesn't add a second copy." }
+        - { text: "Batching is off in development, so React handles the first value twice", why: "Batching works the same in both builds. It joins state updates and has nothing to do with the first value." }
+    - name: "What people get wrong about state"
+      read: ["Pitfalls and interview traps"]
+      code: state-set-in-render
+
+- topic: react-fundamentals/useeffect-and-the-component-lifecycle
+  steps:
+    - name: "What an effect is for"
+      read: ["Overview"]
+      id: two-sensor-connections
+      ask: "An effect with `[deviceId]` connects to a heart rate sensor. In development the sensor reports two connections right after the screen opens. What do you change?"
+      right: { text: "Return a cleanup from the effect that closes the connection", why: "Then the first connection is closed before the second one opens. The same cleanup is needed when `deviceId` changes." }
+      wrong:
+        - { text: "Remember in a ref that you're connected, and return early", why: "That hides the missing cleanup. When `deviceId` changes, the app stays connected to the old sensor." }
+        - { text: "Use an empty dependency array, so that the effect runs once", why: "Strict Mode repeats that effect too. And the app would no longer follow a new `deviceId`." }
+        - { text: "Take the screen out of `<StrictMode>`, since release builds don't repeat effects", why: "The second connection goes away, but the bug stays. After a change of `deviceId`, release builds have two connections too." }
+    - name: "How React compares dependencies"
+      read: ["Where effects live", "Dependencies"]
+      id: filter-object-loads-forever
+      ask: "The component body has `const filter = { city, maxPrice }`. An effect with `[filter]` loads homes and puts the new array into state. The React Compiler is off. How often does it load?"
+      right: { text: "Again and again, because each render creates another `filter` object", why: "Each result causes a render, and each render brings a new reference. Depend on `city` and `maxPrice` instead." }
+      wrong:
+        - { text: "Once per change of `city` or `maxPrice`, because React compares the fields", why: "React uses `Object.is` for each dependency. For an object that means the reference, not the fields." }
+        - { text: "Only once, because `filter` is a constant", why: "`const` holds for one call of the component. The next render runs the line again and gets a new object." }
+        - { text: "Twice, because after that the array in state no longer changes", why: "Each response is a new array, even with the same homes in it. So the state changes every time." }
+    - name: "In which order effects run"
+      read: ["When effects run", "Order across components"]
+      id: child-needs-the-parents-socket
+      ask: "`Room` opens a socket in `useEffect` and stores it in a ref. Its child `Messages` reads that ref in its own `useEffect(fn, [])`. What does the child find when both mount?"
+      right: { text: "No socket yet, because the child's effect runs before the parent's", why: "Renders go from top to bottom, effects from bottom to top. Pass the socket down as state, or open it in a store." }
+      wrong:
+        - { text: "The open socket, because the parent renders before its children", why: "It does render first, but nothing in an effect runs during the render. The effects run in the other direction." }
+        - { text: "The open socket, because effects run in the order of the component tree", why: "The order is fixed, but it starts at the children. The parent's effect comes after theirs." }
+        - { text: "Sometimes a socket, because the order between components isn't defined", why: "It's defined for setups: children first. Only the cleanup order of parent and child on unmount isn't documented." }
+    - name: "Two setups in development, one before paint"
+      read: ["Strict Mode runs effects twice", "useLayoutEffect", "useInsertionEffect"]
+      quiz: "What is the difference between `useEffect` and `useLayoutEffect` in React Native?"
+    - name: "When an old response comes last"
+      read: ["Data fetching in effects and races"]
+      quiz: "How would you fetch data in an effect correctly?"
+    - name: "Reading a value without reacting to it"
+      read: ["useEffectEvent (React 19.2)"]
+      code: mute-rejoins-room
+    - name: "When you don't need an effect"
+      read: ["You might not need an effect", "Lifecycle mapping"]
+      quiz: "When do you not need an effect?"
+    - name: "Mounted doesn't mean visible"
+      read: ["Pitfalls and interview traps"]
+      id: tracking-under-the-chat
+      ask: "A map screen tracks the location in an effect with `[]` and stops in its cleanup. In a React Navigation 7 stack, the user pushes a chat over the map and types for ten minutes. What about the tracking?"
+      right: { text: "It goes on, because the map screen stays mounted below the chat", why: "A cleanup with `[]` runs on unmount, and that happens when the map leaves the stack. Use `useFocusEffect` to stop earlier." }
+      wrong:
+        - { text: "It stops, because the cleanup runs when the screen is covered", why: "Losing focus isn't an unmount. `useFocusEffect` has a cleanup that runs at that moment." }
+        - { text: "It stops, because the stack unmounts all screens except the top one", why: "The stack keeps the screens below, with their state and effects. That's why going back is instant." }
+        - { text: "It goes on, because a cleanup only runs before the effect runs again", why: "It also runs on unmount. If the user goes back from the map, this cleanup stops the tracking." }
+
+- topic: performance-debugging/rendering-performance-and-re-renders
+  steps:
+    - name: "First ask who has to know"
+      read: ["Overview"]
+      id: countdown-in-a-long-profile
+      ask: "The root component of a long profile screen keeps the seconds of a countdown in state. Only a small badge shows them, but 200 components render each second. The React Compiler is off. What do you change first?"
+      right: { text: "Move the state and the timer into the badge component", why: "Then an update starts at the badge, and the rest of the screen has no reason to render." }
+      wrong:
+        - { text: "Wrap the badge in `React.memo`", why: "The badge is the one part that has to change each second. The other 199 components would still render." }
+        - { text: "Wrap the root component in `React.memo`", why: "`memo` looks at props. It doesn't stop a component from rendering when its own state changes." }
+        - { text: "Keep the seconds in a ref in the root component", why: "Then nothing renders any more, the badge included. It would stop at its first number." }
+    - name: "What a wasted render costs"
+      read: ["From a state change to pixels"]
+      id: same-output-every-second
+      ask: "A dashboard renders 300 components each second, and all of them return the same output as before. Which cost does that have?"
+      right: { text: "Time on the JS thread, but none for changing or drawing native views", why: "The components are called and compared. Then there are no changes to mount, so the UI thread has nothing to do." }
+      wrong:
+        - { text: "Time on both threads, because Fabric draws all 300 again", why: "Fabric only mounts what differs from the tree on the screen. Here nothing differs." }
+        - { text: "Hardly any time, because React skips components with equal output", why: "React has to call a component to know its output. Calling 300 of them is the cost." }
+        - { text: "Time on the UI thread, because that is where React compares the trees", why: "React compares on the JS thread. A busy JS thread makes taps slow, while a list still scrolls." }
+    - name: "What makes a component render"
+      read: ["What makes a component re-render", "Why the JS thread runs out of budget"]
+      quiz: "When does a React component re-render?"
+    - name: "Which thread drops the frames"
+      read: ["Why the UI thread runs out of budget", "Symptom to thread to tool"]
+      quiz: "What is the difference between the JS frame rate and the UI frame rate, and what does each tell you?"
+    - name: "Finding out who rendered and why"
+      read: ["Finding re-renders: the tools"]
+      quiz: "How do you find which components re-render and why?"
+    - name: "What to fix before you memoise"
+      read: ["Memoisation strategy in the React Compiler era"]
+      code: selector-snapshots
+    - name: "What the compiler doesn't solve"
+      read: ["Lists and images, briefly", "Pitfalls and interview traps"]
+      id: slow-with-the-compiler-on
+      ask: "You turn on the React Compiler, and it skips no component. Which of these problems is still there afterwards?"
+      right: { text: "All readers of a context render when one of its fields changes", why: "The value really is new, so every reader has to run. Split the context, or let readers select from a store." }
+      wrong:
+        - { text: "All rows render when their parent passes a new arrow function", why: "The compiler keeps that function the same while its inputs are the same. So the rows can be skipped." }
+        - { text: "A long list is sorted again on each render, though the data is the same", why: "The compiler stores the sorted result and uses it again while the list doesn't change." }
+        - { text: "A header renders on each key press, though its props are equal", why: "The compiler keeps the header's element while its inputs are equal, so React skips it. That is like `memo` by hand." }
+
+- topic: core-ui/lists-flatlist-sectionlist-and-flashlist
+  steps:
+    - name: "Why a long list needs a list component"
+      read: ["Overview", "Why a ScrollView is not a list"]
+      id: six-thousand-messages
+      ask: "A chat shows its messages with `map()` in a `ScrollView`. With 40 test messages it's fast. What happens when a customer with 6,000 messages opens it?"
+      right: { text: "It opens slowly, because all 6,000 rows are created before it shows anything", why: "A `ScrollView` renders all its children. A virtualised list creates only the rows near the visible part." }
+      wrong:
+        - { text: "It opens as fast as before, but shows gaps on a fast scroll", why: "Gaps are typical of a virtualised list. A `ScrollView` has all its rows, so it pays at the start." }
+        - { text: "It opens as fast as before, because rows off the screen aren't created", why: "The system may not draw them, but React and the native side still create an element and views for each one." }
+        - { text: "It opens fast and gets slower, because React adds the rows in batches", why: "Rendering in batches is what `FlatList` does. The children of a `ScrollView` come in one render." }
+    - name: "Which rows are mounted"
+      read: ["VirtualizedList: the render window"]
+      quiz: "How does FlatList decide which rows to render?"
+    - name: "How the list knows where a row is"
+      read: ["How FlatList knows row positions"]
+      code: day-list-opens-early
+    - name: "Why a fast fling shows gaps"
+      read: ["Why fast scrolling shows blank areas"]
+      quiz: "What causes blank areas during fast scrolling, and how do you reduce them?"
+    - name: "When rows don't notice a change"
+      read: ["FlatList is a PureComponent"]
+      id: currency-from-the-first-render
+      ask: "A `renderItem` in `useCallback` with `[]` reads `currency` from state. After a change from USD to EUR, the rows still show USD. A colleague adds `extraData={currency}` and changes nothing else. What do the rows show now?"
+      right: { text: "Still USD, because the rows render with the old function again", why: "`extraData` makes the list render, but the function keeps the `currency` of the first render. Add it to the dependencies." }
+      wrong:
+        - { text: "EUR, because `extraData` makes the list render its rows again", why: "The rows do render again. But they call a function that only knows the first `currency`." }
+        - { text: "EUR, because `extraData` passes its value on to `renderItem`", why: "`renderItem` gets the item, the index and separators. `extraData` only tells the list that something changed." }
+        - { text: "Still USD, because the list only renders again when `data` changes", why: "A change of any prop makes the list render, `extraData` too. The old value in the function is the problem." }
+    - name: "Recycled rows and their state"
+      read: ["FlashList v2: recycling instead of unmounting", "Recycling means state follows the cell, not the item"]
+      quiz: "Explain FlashList's recycling. How is it different from FlatList?"
+    - name: "Sections, keys and other platforms"
+      read: ["Comparison with UIKit and Flutter", "SectionList", "Keys"]
+      id: deleted-row-was-open
+      ask: "A `FlatList` uses the index as the key, and each row keeps `open` in `useState`. The user opens the third row and deletes it. The data is updated correctly. What do they see?"
+      right: { text: "The next item moves up and is open", why: "For React, the row with key 2 is still there and only got new props. With the item's id as the key, the state goes with the item." }
+      wrong:
+        - { text: "The next item moves up and is closed", why: "That is what happens with ids as keys. With the index, React can't tell that the third item has gone." }
+        - { text: "The third row stays until the list is mounted again", why: "The rows get the new data at once, so the text is right. Only the state is at the wrong item." }
+        - { text: "All rows close, because their keys have changed", why: "The keys 0, 1, 2 and so on are the same as before. Only the last one is gone." }
+    - name: "Loading more without loading twice"
+      read: ["Pitfalls and interview traps"]
+      quiz: "Why does `onEndReached` fire more than once, and how do you build reliable infinite scroll?"
+
+- topic: javascript-typescript/event-loop-microtasks-and-timers
+  steps:
+    - name: "Why a polite loop blocks everything"
+      read: ["Overview"]
+      id: import-with-cancel-button
+      ask: "An `async` import works through 5,000 rows. After every 100 rows it does `await null`, so that the Cancel button can react. Still, taps wait until the end. What helps?"
+      right: { text: "Awaiting a promise that a `setTimeout` resolves", why: "A timer is a new task. Before it starts, the thread can take the tap that's waiting." }
+      wrong:
+        - { text: "Awaiting after each row, so that there are more breaks", why: "Each of these breaks only lets other microtasks run. 5,000 of them still don't let a tap through." }
+        - { text: "Starting each group of rows with `queueMicrotask`", why: "That is the same queue that `await` uses. It's emptied completely before the next tap is handled." }
+        - { text: "Awaiting `Promise.resolve()`, because `null` isn't a promise", why: "`await` pauses the function for any value. In both cases it goes on in a microtask." }
+    - name: "Tasks, microtasks and one thread"
+      read: ["One thread, run to completion", "Tasks and microtasks"]
+      quiz: "What is the difference between a task and a microtask?"
+    - name: "What await does to the order"
+      read: ["What async and await turn into"]
+      code: loading-guard-order
+    - name: "Why timers come late"
+      read: ["Timers"]
+      id: workout-clock-falls-behind
+      ask: "A workout clock adds 1 to `seconds` in a one-second interval. After five minutes in the background it's far behind. How do you get the right time?"
+      right: { text: "Store the start time, and compute the seconds from the current time", why: "Then it doesn't matter how many callbacks were late or missing. The interval only refreshes the display." }
+      wrong:
+        - { text: "Run the interval every 100 ms, so that the count is more exact", why: "While the app is suspended, no interval runs. A shorter one also drifts when the thread is busy." }
+        - { text: "Use a chain of `setTimeout` calls, because each one starts from the right time", why: "A chain avoids overlapping work, but it's late too. And it also stands still while the app is suspended." }
+        - { text: "Restart the interval when `AppState` becomes active again", why: "Then it counts again, but the five minutes are still missing." }
+    - name: "How React Native picks the next task"
+      read: ["React Native's event loop (New Architecture, bridgeless)"]
+      quiz: "How does React Native's event loop work in the New Architecture?"
+    - name: "What each scheduling call really does"
+      read: ["Where Hermes fits", "Timer and scheduling APIs in React Native 0.89"]
+      id: immediate-in-jest-and-on-phone
+      ask: "A function calls `setImmediate(a)` and then `Promise.resolve().then(b)`. In a Jest test, `b` runs before `a`. In which order do they run on a phone with React Native 0.89?"
+      right: { text: "`a`, then `b`: both are microtasks and run in the order of the calls", why: "React Native builds `setImmediate` on `queueMicrotask`. In Node, it's a task of its own that comes after the promises." }
+      wrong:
+        - { text: "`b`, then `a`: promises always run before `setImmediate`", why: "That is true in Node. On the phone, both wait in the same queue, and `a` was there first." }
+        - { text: "`b`, then `a`: `setImmediate` is a timer with a delay of 0", why: "That describes `requestAnimationFrame` in React Native 0.89. `setImmediate` runs before any timer." }
+        - { text: "`a`, then `b`: `setImmediate` runs its callback at once", why: "The order is right, but nothing runs inside the call. The function ends first, then both callbacks run." }
+    - name: "Long tasks and endless microtasks"
+      read: ["Starvation and blocking", "Comparing the three runtimes you know"]
+      quiz: "What is the event loop, and why does JavaScript need one?"
+    - name: "What people get wrong about timers"
+      read: ["Pitfalls and interview traps"]
+      id: delivered-then-on-its-way
+      ask: "An app loads the status of a parcel every two seconds with `setInterval` and an `async` callback. On a slow network, the screen goes from Delivered back to On its way. What prevents that?"
+      right: { text: "Starting the next timer only after the response to the last request has arrived", why: "Then there is never more than one request on its way, so an older answer can't come after a newer one." }
+      wrong:
+        - { text: "Awaiting the request in the callback, so that the interval waits for it", why: "`setInterval` ignores the promise that the callback returns. The next request starts after two seconds anyway." }
+        - { text: "A longer interval of five seconds, so that requests don't overlap", why: "It happens less often, but a request that takes six seconds still overlaps with the next one." }
+        - { text: "Setting the state in `queueMicrotask`, so that updates stay in order", why: "The updates are in the order in which the responses arrive. That order is already wrong." }
+
+- topic: state-management/state-management-landscape-and-choosing
+  steps:
+    - name: "Sort the state before you pick a library"
+      read: ["Overview"]
+      id: what-is-left-for-the-store
+      ask: "In a shopping app, server data is in a query cache, input in a form library, and the current screen in navigation. Which of these is left for the client store?"
+      right: { text: "The items in a cart that the server doesn't know about", why: "The app itself owns this cart, and several screens need it. What's left after the split is often this small." }
+      wrong:
+        - { text: "The past orders, because three screens show them", why: "They belong to the server. All three screens can read the same entry of the query cache." }
+        - { text: "The address that the customer is typing at checkout", why: "That is form input. It lives as long as the form, and other screens don't need each letter." }
+        - { text: "The product that is open on the detail screen", why: "The product is server data, and which one is open belongs to navigation. A copy in the store gets old." }
+    - name: "Who renders when a value changes"
+      read: ["What \"state\" means in React", "The re-render rule you must know cold"]
+      id: avatar-under-a-memoised-header
+      ask: "`Header` is wrapped in `memo` and gets no props. Its child `Avatar` reads a context, `Header` doesn't. A provider above both gets a new value, and nothing else changes. Who renders?"
+      right: { text: "Only `Avatar`, because React finds the readers of the context", why: "`memo` protects `Header`, but it's no wall for the components below. That's good here and expensive with 300 readers." }
+      wrong:
+        - { text: "Both, because React has to call `Header` to get to `Avatar`", why: "React can go past a component without calling it. `Header` has equal props, so it's skipped." }
+        - { text: "Neither, because `memo` on `Header` stops the update for its children", why: "That is true for renders that come from a parent. A new context value goes straight to its readers." }
+        - { text: "Both, because a new context value renders all that is below the provider", why: "Only components that read the context have to render. The others can be skipped." }
+    - name: "How a store updates only one component"
+      read: ["How an external store notifies a component", "Tearing and why useSyncExternalStore exists"]
+      quiz: "When is Context the right choice, and when is it not?"
+    - name: "Seven kinds of state and their homes"
+      read: ["The seven kinds of state"]
+      quiz: "What kinds of state exist in a typical React Native app, and where does each belong?"
+    - name: "A path through the decision"
+      read: ["Mapping to what you already know", "A decision guide"]
+      quiz: "What is derived state, and why should you avoid storing it?"
+    - name: "State that outlives the app"
+      read: ["Where persisted state fits"]
+      id: crash-only-after-an-update
+      ask: "A release renames `city` to `cityId` in the saved settings. New installs work. People who update from the last version get a crash at launch. What was missing?"
+      right: { text: "A version number in the saved data and a migration", why: "The new code reads JSON that the old version wrote. The version number tells it to convert that first." }
+      wrong:
+        - { text: "A splash screen until the saved settings are loaded", why: "The screen would wait, and then get the old shape anyway. The time isn't the problem, the content is." }
+        - { text: "MMKV in place of AsyncStorage, because it reads synchronously", why: "It would read the same old JSON, only faster. A rename needs a conversion in any storage." }
+        - { text: "A list of the fields that may be saved, so that less is on the disk", why: "Such a list is a good idea, but `city` would be on it. Its old name would still be on the phone." }
+    - name: "Where stores go wrong"
+      read: ["Pitfalls and interview traps"]
+      quiz: "What is server state, and why should it not live in Redux or Zustand?"
+
+- topic: system-design/system-design-framework
+  steps:
+    - name: "What is different in this round"
+      read: ["Overview", "How the React Native round differs from a backend round and a native round"]
+      id: who-still-needs-the-old-field
+      ask: "Versions 5.2 and 5.3 of your app are in use, and both got over-the-air updates this month. The backend team wants to drop a field and asks which clients they have to check. What do you say?"
+      right: { text: "Both versions, each with every bundle that can still run on it", why: "A phone that hasn't loaded the update runs older JavaScript. So there are more clients than versions in the store." }
+      wrong:
+        - { text: "Both versions, each with the newest bundle, since updates load at launch", why: "A phone may be offline, or may load an update now and use it at the next launch. Older bundles stay in use for a while." }
+        - { text: "The two versions as they are in the store, since API calls are native code", why: "The API calls are in the JavaScript, and that's what an update replaces. The store version alone doesn't tell you enough." }
+        - { text: "Only 5.2 with its first bundle, since newer clients accept what old ones do", why: "Newer code can need the field more than old code does. An update may even have started to use it." }
+    - name: "The plan, and what to ask first"
+      read: ["The framework at a glance", "Step 1: Clarify the product and the platform setup"]
+      quiz: "Which clarifying questions change a React Native architecture the most?"
+    - name: "Numbers and the contract"
+      read: ["Step 2: Requirements and the numbers that matter", "Step 3: The API contract"]
+      id: null-price-in-a-typed-app
+      ask: "The TypeScript types come from the OpenAPI schema, and the app compiles. One day the server sends `null` for a price that the schema calls a number, and a list crashes. What was missing in the design?"
+      right: { text: "A check of the response at runtime, before the app uses it", why: "Types are gone at runtime. A schema library finds the bad field at the API layer, where you can log it and use a fallback." }
+      wrong:
+        - { text: "The strict mode of TypeScript, which doesn't allow `null` for a number", why: "It checks your code, not the data that arrives. The compiler believes that the price is a number." }
+        - { text: "A build step that creates the types again before each release", why: "The types match the schema already. It's the server that doesn't keep to it." }
+        - { text: "A cast of the response to the generated type in the API client", why: "A cast tells the compiler what to believe. It changes and checks nothing at runtime." }
+    - name: "The layers you draw from memory"
+      read: ["Step 4: A reference client architecture for React Native"]
+      id: where-a-new-message-goes
+      ask: "In your chat design, people can read and write messages offline, so they are in SQLite. The chat is open, and a new message arrives over the socket. Where does it go first?"
+      right: { text: "Into the database, and the screen watches the database", why: "Then a message takes the same way from the socket, a push or the keyboard, and there is only one copy of it." }
+      wrong:
+        - { text: "Into the query cache, and into the database when the app closes", why: "The app can be killed without a chance to save. And until then you have two lists that differ." }
+        - { text: "Into the database and a client store, so that the screen updates at once", why: "Now there are two copies that can differ. A screen that watches the database updates fast enough." }
+        - { text: "Into the state of the chat screen, which saves it in an effect", why: "Then a message is only saved while that screen is open. Saving isn't the job of a screen." }
+    - name: "The choices only React Native has"
+      read: ["Step 5: The axes that only exist in React Native"]
+      quiz: "How do you decide whether something should be JavaScript or native?"
+    - name: "Building blocks, offline and realtime"
+      read: ["Step 6: The standard building blocks", "Step 7: Offline and realtime choices"]
+      id: note-and-outbox-together
+      ask: "Your design saves an offline note and its outbox row in one transaction. The interviewer asks what could go wrong if you wrote the note first and the outbox row after it. What do you say?"
+      right: { text: "After a crash in between, the note is never sent", why: "The person sees the note on the phone and believes it's safe. But no row tells the worker to send it." }
+      wrong:
+        - { text: "After a crash in between, the note is sent twice", why: "The worker sends what is in the outbox, and there is no row yet. An idempotency key protects against sending twice." }
+        - { text: "The screen can't show the note until the server has it", why: "The screen reads the note from the database at once. It doesn't wait for the outbox." }
+        - { text: "The server can get two notes in the wrong order", why: "One worker sends the rows in their order. A transaction for each note doesn't change that order." }
+    - name: "Speed, security and a safe release"
+      read: ["Step 8: Performance, memory and battery", "Step 9: Security and privacy", "Step 10: Testing, observability and rollout", "Versioning and compatibility"]
+      quiz: "How do you roll out a risky change?"
+    - name: "What gets you the senior level"
+      read: ["How to talk about trade-offs", "Mistakes that level you down", "What interviewers score: senior versus staff", "The checklist before you say \"done\""]
+      id: half-a-trade-off
+      ask: "You say: \"I use MMKV for the settings, because I can read them synchronously at launch.\" Which addition makes a complete trade-off out of this?"
+      right: { text: "What this choice costs you, and when you would choose something else", why: "Decision, reason, cost and what would change your mind: that shows judgement. You have given only the first two." }
+      wrong:
+        - { text: "The other storage libraries you know, and how long you have used each", why: "A list of names shows no decision. Naming many libraries without choosing one even costs you points." }
+        - { text: "A second and a third reason why MMKV is the best choice here", why: "More reasons for one side aren't a trade-off. The interviewer wants to hear that you see the price too." }
+        - { text: "How you would set it up, with the calls for reading and writing", why: "That is a detail of the code. It doesn't show why the choice is right for this app." }
+    - name: "What people get wrong about updates"
+      read: ["Pitfalls and interview traps"]
+      id: crash-after-the-rollback
+      ask: "An over-the-air update saves the cart in a new format and converts the old ones. It has a bug, so you roll back to the previous update. Now the app crashes at launch for some people. Why?"
+      right: { text: "The older JavaScript reads carts that are already converted", why: "A rollback brings back code, not data. Keep a new format readable for the version before it." }
+      wrong:
+        - { text: "The rollback went to phones with a different runtime version", why: "An update only goes to binaries with its own runtime version, and a rollback too. The previous update ran on these phones before." }
+        - { text: "The older JavaScript needs a native module that the update removed", why: "An update can't add or remove native code. The binary on the phone is the same all the time." }
+        - { text: "The phones have to get the previous version from the store first", why: "A rollback of an update needs no store. The older JavaScript is already running, and that's when it crashes." }
+
+- topic: architecture/jsi-and-hermes
+  steps:
+    - name: "Two pieces under your JavaScript"
+      read: ["Overview"]
+      id: parameter-names-from-source
+      ask: "A library finds the parameter names of your handlers by reading the text of `handler.toString()`. Its Jest tests in Node pass. On a phone with Hermes it never gets the real names, not even in a debug build. Why?"
+      right: { text: "Hermes runs bytecode and doesn't keep the source of a function", why: "`toString()` gives a placeholder like `function f(a0) { [bytecode] }`. Code that needs the source has to get it at build time, for example with a Babel plugin." }
+      wrong:
+        - { text: "Metro makes the names shorter, so that the library can't find them", why: "A debug build doesn't shorten names, and it fails there too. With Hermes, the text of the function isn't there to read." }
+        - { text: "Hermes has no `toString()` for functions, so the call fails", why: "The method is there and returns a string. The string just doesn't contain your code." }
+        - { text: "JSI passes the handler to C++, where its text can't be read", why: "The handler is a normal JavaScript function here, and no native code is part of this call." }
+    - name: "Calling C++ like a function"
+      read: ["JSI: an engine-neutral C++ interface", "Host functions"]
+      quiz: "What is JSI?"
+    - name: "Two ways to give JavaScript an object"
+      read: ["Host objects", "Native state"]
+      id: fifty-thousand-points
+      ask: "A C++ library gives JavaScript 50,000 points. A loop reads `x` and `y` of each one, and now and then a point goes back to C++. Which design suits that?"
+      right: { text: "Normal objects with native state, because reading `x` stays in the engine", why: "The C++ part is only looked up when a point goes back to native code. The loop never leaves JavaScript." }
+      wrong:
+        - { text: "Host objects, because a property read through JSI costs nothing", why: "It's cheap, but not free. Each read of `x` calls the C++ `get`, and here that's 100,000 calls." }
+        - { text: "Host objects, because a normal JavaScript object can't hold C++ data", why: "It can: `setNativeState` attaches C++ data to an ordinary object." }
+        - { text: "Normal objects with native state, because JavaScript can then read C++ memory", why: "JavaScript can't see native state. Only your C++ functions can get it from the object." }
+    - name: "Which thread may touch the runtime"
+      read: ["The threading rule"]
+      id: scan-result-from-a-worker
+      ask: "Your C++ code scans a document on a worker thread. The result is a `std::string`, and a JavaScript callback waits for it. What is the safe way to deliver it?"
+      right: { text: "Schedule a lambda with the `CallInvoker`, and call the callback in it", why: "The lambda runs on the JS thread. Only there may you create the `jsi::String` and call the function." }
+      wrong:
+        - { text: "Lock a mutex, and call the callback from the worker thread", why: "The JS thread doesn't know your mutex and goes on using the runtime. The rule is about the thread, not only about the timing." }
+        - { text: "Create the `jsi::String` on the worker, then switch to the JS thread", why: "Creating a value touches the runtime too. Take the plain `std::string` across, and convert it there." }
+        - { text: "Call the callback directly, because JSI calls are synchronous", why: "They're synchronous on the JS thread only. From another thread, this call can corrupt the runtime." }
+    - name: "How long a handle may live"
+      read: ["Lifetimes", "Errors", "JSI compared with the alternatives"]
+      id: crash-after-a-full-reload
+      ask: "A C++ module keeps a JavaScript callback as a `jsi::Function` in a static variable, and calls it on the JS thread. After a full reload in development, the next call crashes. Why?"
+      right: { text: "The function belongs to a runtime that no longer exists", why: "A reload destroys the runtime and creates a new one. Tie the handle to the module, and clear it when the module goes away." }
+      wrong:
+        - { text: "The garbage collector freed the function, since no JavaScript used it", why: "A `jsi::Function` keeps its function alive as long as the runtime lives. The collector counts it as in use." }
+        - { text: "The garbage collector moved the function, so the handle points to the wrong place", why: "Handles aren't raw pointers. The engine tracks them, so it can move the object behind them." }
+        - { text: "The new bundle has no function with this name", why: "A handle doesn't look for a name. It refers to one function object, and that went away with its runtime." }
+    - name: "What Hermes does with your code"
+      read: ["Hermes: from source to bytecode", "No JIT, by design", "Hermes V1"]
+      quiz: "What is Hermes and why did Meta build it?"
+    - name: "Memory, tools and small surprises"
+      read: ["Garbage collection: Hades", "Debugging and profiling", "Language support and quirks"]
+      id: twenty-galleries-in-the-heap
+      ask: "After 20 visits to a gallery screen, a heap snapshot in React Native DevTools shows the photo lists of all 20 visits. The user is back on the home screen. What do you look for?"
+      right: { text: "A listener or a cache that still refers to the lists of earlier visits", why: "The collector only frees what nothing refers to. The snapshot also shows who holds the object." }
+      wrong:
+        - { text: "Long tasks on the JS thread that keep Hades from running", why: "Hades collects the old generation mostly on a background thread. And after 20 visits it had many chances." }
+        - { text: "Too many short-lived objects that fill the young generation", why: "Those are the easy case: they're collected often and fast. These lists are kept, and that needs a reference." }
+        - { text: "A missing call that tells Hermes to free a screen when it unmounts", why: "There is no such step. When nothing refers to the data any more, it's collected by itself." }
+    - name: "Bytecode has a version too"
+      read: ["Bytecode, versions and over-the-air updates", "Hermes compared with other engines"]
+      id: newer-bytecode-on-old-binary
+      ask: "A new React Native release brings a Hermes with a newer bytecode version. You compile only the JavaScript with it and send it over the air to phones with the old binary. What happens there?"
+      right: { text: "The bundle doesn't load, because the old Hermes can't run its bytecode", why: "The engine is part of the binary. That's why an update has a runtime version that must match." }
+      wrong:
+        - { text: "The bundle runs more slowly, because the phone compiles it again", why: "The bundle has no source that the phone could compile. It holds only bytecode, and this version is unknown to the engine." }
+        - { text: "The bundle runs until it calls a native function that is missing", why: "That can happen when the bytecode version is the same. Here not even the first line runs." }
+        - { text: "The bundle runs, because bytecode is the same for all Hermes versions", why: "It's the same for all phones with that Hermes, but its format changes between versions of the engine." }
+    - name: "What people get wrong about JSI"
+      read: ["Pitfalls and interview traps"]
+      id: half-a-million-samples
+      ask: "You pass 500,000 audio samples as a normal JavaScript array to a host function. It takes much longer than you expected from a call without serialisation. Why?"
+      right: { text: "Native code has to read each number as a separate JavaScript value", why: "The call is direct, but the array isn't one block of bytes. Pass an `ArrayBuffer`, and C++ can read the memory directly." }
+      wrong:
+        - { text: "JSI turns large arrays into JSON before it passes them on", why: "The old bridge worked in a similar way. JSI never does, whatever the size of the array." }
+        - { text: "The array is first copied to the thread of the native module", why: "A host function runs on the thread that calls it. Nothing moves to another thread by itself." }
+        - { text: "Hermes compiles the host function when it's called for the first time", why: "A host function is C++ that was compiled with the app. Hermes only calls it." }
+
+- topic: react-fundamentals/memoization-and-the-react-compiler
+  steps:
+    - name: "A cache needs the right rule"
+      read: ["Overview"]
+      id: search-list-that-ignores-typing
+      ask: "There is no React Compiler. A shop screen computes `visible` with `useMemo(() => search(items, query), [items])`. Both values are state, and `items` is loaded already. What do people see while they type?"
+      right: { text: "The results for the text that was there when `items` last changed", why: "React only looks at the dependency array. `query` isn't in it, so typing never makes the cache out of date." }
+      wrong:
+        - { text: "The right results, but the search runs again for every letter", why: "That is what happens with `query` in the array, or without `useMemo`. Here the search doesn't run at all." }
+        - { text: "The right results, because a state change clears the cache of a component", why: "The component does render again, but the cache stays. Only a changed dependency replaces the value." }
+        - { text: "All items, because React ignores a cache with missing dependencies", why: "React can't know that one is missing. Only the lint rule `exhaustive-deps` tells you." }
+    - name: "Why a component renders again"
+      read: ["When React re-renders a component"]
+      code: order-status-stays-old
+    - name: "What the three tools store and compare"
+      read: ["What memo, useMemo and useCallback store", "Referential equality in one table"]
+      quiz: "What is the difference between `memo`, `useMemo` and `useCallback`?"
+    - name: "Skip work without a hook"
+      read: ["Composition first: the \"same element\" bailout"]
+      id: map-renders-while-typing
+      ask: "A screen holds the text of a search field in state and also shows a slow `Map`, which doesn't use that text. There is no compiler. The map renders at every letter. Which change stops that without `memo`?"
+      right: { text: "Move the field and its state into a small component of their own", why: "Then only that small component renders at each letter. The screen, and with it the map, is left alone." }
+      wrong:
+        - { text: "Move the map into a small component of its own", why: "The state is still in the screen. The screen renders at each letter, and so does every child it creates." }
+        - { text: "Pass the text and its setter to the field as props", why: "The owner of the state decides what renders. That is still the screen, so the map is still included." }
+        - { text: "Keep the text in a context that the screen provides and the field reads", why: "The screen still owns the state, so it renders at each letter and creates a new `Map` element each time." }
+    - name: "What the compiler adds to your code"
+      read: ["What the React Compiler does"]
+      quiz: "What is the React Compiler and what does it emit?"
+    - name: "When the compiler gives up"
+      read: ["The contract: the Rules of React", "Configuration options worth knowing"]
+      id: ref-written-during-render
+      ask: "The compiler runs with its default options. One of your 300 components writes to a ref during render, and the compiler notices it. What happens in the build?"
+      right: { text: "That component is left as you wrote it, and the others are compiled", why: "It skips code that breaks the rules rather than guess. The component works as before, but without the automatic cache." }
+      wrong:
+        - { text: "The build stops and names the component that breaks the rule", why: "That needs a stricter `panicThreshold`. The default is `'none'`, so the build goes on." }
+        - { text: "That component is compiled too, but it can show old data", why: "That is the risk with a mutation that the compiler can't see. This one was detected." }
+        - { text: "The whole file is left out, with every component and hook in it", why: "The compiler works function by function. Other components in the same file are still compiled." }
+    - name: "Switching the compiler on"
+      read: ["Enabling it in React Native and Expo", "Lint rules"]
+      id: upgraded-app-without-badge
+      ask: "An Expo app from 2023 was upgraded to SDK 55. A colleague then deletes every `useCallback`, \"because the compiler does it now\". Rows render too often, and DevTools shows no Memo badge anywhere. Why?"
+      right: { text: "The upgrade doesn't set `reactCompiler` in the app config", why: "Only new projects are created with it. An older app has to switch it on under `experiments`." }
+      wrong:
+        - { text: "The plugin has to be added to `babel.config.js` by hand", why: "That is true for a bare app. In Expo, `babel-preset-expo` brings the plugin, and the app config switches it on." }
+        - { text: "The compiler only caches values and JSX, but not callbacks", why: "It caches callbacks too. If it were on, compiled components would show the badge." }
+        - { text: "The rows need `memo`, or the compiler leaves them out", why: "It finds components by their name and content. A compiled component behaves as if it were wrapped in `memo`." }
+    - name: "When caching costs more than it saves"
+      read: ["Pitfalls and interview traps"]
+      quiz: "When does memoisation hurt performance?"
+
+- topic: architecture/turbomodules-and-codegen
+  steps:
+    - name: "What a native module is for"
+      read: ["Overview"]
+      id: ticket-that-needs-native
+      ask: "Four tickets are on your board. For which one is JavaScript with React Native's own APIs not enough, so that you need a native module?"
+      right: { text: "Show whether a Bluetooth headset is connected", why: "Only the platform knows that, and React Native has no API for it. Someone has to write Swift and Kotlin, you or a library." }
+      wrong:
+        - { text: "Check the checksum of a bank account number offline", why: "That is plain arithmetic on a string. It needs no server and nothing from the platform." }
+        - { text: "Keep a countdown right after a stay in the background", why: "Timers may pause there, but you can store the end time and compare it with `Date.now()` on return." }
+        - { text: "Read the expiry date in a login token (JWT)", why: "The payload is Base64 text with JSON in it. JavaScript can decode it. Checking the signature is the server's job." }
+    - name: "The old way, and who writes what now"
+      read: ["What the old architecture did", "The pieces of a TurboModule"]
+      id: one-more-method-in-the-spec
+      ask: "Your TurboModule works on both platforms. Now you add a method `clear()` to its TypeScript spec. What else do you have to write by hand?"
+      right: { text: "The code of `clear` in your iOS and your Android class", why: "Codegen gives you the interface and the glue. What the method does on each platform is yours." }
+      wrong:
+        - { text: "The C++ code that passes the call from JavaScript to your classes", why: "Codegen writes that glue from the spec, for every method in it." }
+        - { text: "An entry for `clear` in the Android package and in `codegenConfig`", why: "You register a module by its name, once. Its methods come from the spec." }
+        - { text: "The method in the iOS protocol and in the abstract Java class", why: "Both are generated again from the spec. You only implement them." }
+    - name: "How JavaScript finds a module"
+      read: ["From getEnforcing to a native call"]
+      id: module-only-on-android
+      ask: "A module exists only on Android. On iOS, the app already crashes when a file imports the spec, which uses `getEnforcing`. The iOS app should run without the module. What do you change?"
+      right: { text: "Use `TurboModuleRegistry.get`, and handle `null` before each use", why: "`getEnforcing` throws if nothing is registered under the name. `get` lets you decide what to do without it." }
+      wrong:
+        - { text: "Use `TurboModuleRegistry.get`, whose methods do nothing on iOS", why: "It returns `null`, not an empty object. A call on it would still crash." }
+        - { text: "Keep `getEnforcing`, and put each call of a method into `try`/`catch`", why: "The error comes when the spec file is evaluated, before anyone calls a method." }
+        - { text: "Keep `getEnforcing`, and mark the methods as optional in the spec", why: "The types don't matter here. The lookup of the module by its name fails." }
+    - name: "Which thread does the work"
+      read: ["Synchronous versus asynchronous methods"]
+      code: taps-dead-during-pdf
+    - name: "Modules that wait until you need them"
+      read: ["Lazy loading and why it matters"]
+      quiz: "What is a TurboModule, and how does it differ from a legacy native module?"
+    - name: "What Codegen writes for you"
+      read: ["What Codegen is and when it runs"]
+      quiz: "What is Codegen, and what does it generate?"
+    - name: "Types that can cross the border"
+      read: ["Spec types and what they become"]
+      id: bytes-used-after-the-return
+      ask: "On React Native 0.89, a synchronous Kotlin method gets a photo as an `ArrayBuffer`. It hands the buffer to a background thread for the upload and returns an ID. Some photos arrive damaged. What is the likely cause?"
+      right: { text: "The bytes belong to JavaScript and are only lent until the method returns", why: "After that, the memory can be used for something else. The method has to copy the bytes before it returns." }
+      wrong:
+        - { text: "The bytes travel as a Base64 string, which is cut above a certain size", why: "Base64 was the old workaround. An `ArrayBuffer` passes the bytes themselves, without a string." }
+        - { text: "A background thread can't read data that was created on another thread", why: "Threads of one process share memory. A copy made during the call can be read from any thread." }
+        - { text: "An `ArrayBuffer` becomes a `ReadableArray`, which rounds each byte", why: "`ReadableArray` is for lists such as `Array<T>`. Kotlin gets an `ArrayBuffer` with the raw bytes." }
+    - name: "C++ modules, events and old modules"
+      read: ["C++ TurboModules", "Events from native to JavaScript", "The interop layer: legacy modules on the New Architecture"]
+      id: old-library-most-at-risk
+      ask: "You update an app to React Native 0.89. It uses four old libraries that will get no new version. Which one is most likely to break?"
+      right: { text: "One whose native code works with `RCTBridge` itself", why: "The interop layer covers exported methods. Bridge classes that a library uses inside are being removed, release by release." }
+      wrong:
+        - { text: "One that your code calls through `NativeModules`", why: "That still works without the bridge. The interop layer finds the module behind it." }
+        - { text: "One that has no TypeScript spec for Codegen", why: "The interop layer finds the methods through their exported metadata. You lose the type checks, not the module." }
+        - { text: "One whose methods are marked with `@ReactMethod`", why: "That is exactly what the interop layer looks for. Such a module is wrapped at runtime." }
+    - name: "What people get wrong about TurboModules"
+      read: ["Pitfalls and interview traps"]
+      id: new-module-not-found
+      ask: "You write your first Kotlin TurboModule: spec, class, package and names are right. The app on your phone reloads and shows your new button, but says the module \"could not be found\". What do you do?"
+      right: { text: "Build and install the app again", why: "A reload only brings new JavaScript. The app on the phone was built before your Kotlin class existed." }
+      wrong:
+        - { text: "Restart Metro with an empty cache", why: "Metro has already sent the new JavaScript. It never compiles or sends Kotlin." }
+        - { text: "Ask for the module after the first render", why: "Modules are created when you first ask, so waiting changes nothing. This class isn't in the installed app at all." }
+        - { text: "Run Codegen by hand and reload", why: "Codegen only writes source files. They still have to be compiled into the app, and the build runs Codegen anyway." }
+
+- topic: javascript-typescript/scope-closures-and-this
+  steps:
+    - name: "Two ways a function finds its data"
+      read: ["Overview"]
+      id: cart-without-this
+      ask: "`createCart()` returns an object whose `clear` function empties a local variable `items` of `createCart` and never uses `this`. Someone changes `onPress={() => cart.clear()}` to `onPress={cart.clear}`. What happens on a tap?"
+      right: { text: "It works, because `clear` still reaches `items` through its closure", why: "A lost object only hurts a function that uses `this`. The scope where a function was created always stays with it." }
+      wrong:
+        - { text: "It fails, because the button calls `clear` without an object in front", why: "There is no object in front, but `clear` doesn't need one. It would fail if it read `this.items`." }
+        - { text: "It works, because the button calls `clear` with `cart` as its `this`", why: "The button only got the function. It knows nothing about `cart`." }
+        - { text: "It fails, because `items` was removed when `createCart` was done", why: "A variable stays in memory as long as a function that uses it can still be called." }
+    - name: "Which names a piece of code can see"
+      read: ["Lexical scope and environment records", "var, let and const"]
+      id: helper-that-reads-locale
+      ask: "In plain JavaScript, `format()` in file A reads a name `locale` that file A never declares. There is no such global. File B has `const locale = \"de\"` and calls `format()`. What does `format` read?"
+      right: { text: "Nothing: it throws a `ReferenceError`", why: "The search goes outward from the place where the code is written: function, file A, global scope. File B isn't on that way." }
+      wrong:
+        - { text: "`\"de\"`, because file B makes the call", why: "The caller doesn't matter for names. It would only matter for `this`." }
+        - { text: "`undefined`, because file A has no value for it", why: "`undefined` is what you get for a missing property, or for a `var` that is read too early. An unknown name throws." }
+        - { text: "`\"de\"`, if Metro puts both files into one bundle", why: "Metro wraps each file in a function of its own, so its top-level names stay private in the bundle too." }
+    - name: "Reading a variable too early"
+      read: ["Hoisting and the temporal dead zone"]
+      id: function-above-its-constant
+      ask: "In one file, `function total(x) { return x * rate; }` starts on line 1, and `const rate = 1.2;` is on line 20. By the rules of the language, which calls of `total` at the top level of this file work?"
+      right: { text: "Those below line 20, because `rate` has its value by then", why: "What counts is when a function runs, not where it is written. `total` looks up `rate` at each call." }
+      wrong:
+        - { text: "None, because `total` is written above `rate`", why: "A function may mention a name that is declared further down. The name is only looked up when the function runs." }
+        - { text: "All, because function declarations are hoisted", why: "The function itself is ready everywhere. But a call above line 20 reads `rate` too early, and that throws." }
+        - { text: "All, but those above line 20 give `NaN`", why: "That would be so with `var rate`, which starts as `undefined`. Reading a `const` too early throws." }
+    - name: "A function keeps the variable itself"
+      read: ["Closures: functions capture bindings, not values"]
+      quiz: "What is a closure? Give a practical example."
+    - name: "Old closures in memory and in React"
+      read: ["What closures keep alive", "Stale closures in React: a preview"]
+      quiz: "What is a stale closure in React, and how do you avoid it?"
+    - name: "The call decides what this is"
+      read: ["this: decided at the call site"]
+      id: method-borrowed-by-admin
+      ask: "`api` has `base: \"/v1\"` and a normal method `url() { return this.base; }`. Then `const admin = { base: \"/admin\", url: api.url }`. What does `admin.url()` give?"
+      right: { text: "`\"/admin\"`, because `admin` is in front of the dot", why: "Both objects hold the same function. `this` is set new at each call, from the way the call is written." }
+      wrong:
+        - { text: "`\"/v1\"`, because `url` was written inside `api`", why: "That would be true in Swift or Dart, where a method belongs to its instance. Here, the place of the code doesn't matter." }
+        - { text: "`\"/v1\"`, because `url: api.url` ties the method to `api`", why: "This only copies a reference to the function. To tie it, you would write `api.url.bind(api)`." }
+        - { text: "It throws, because `url` lost its object when it was copied", why: "It would throw if you called it alone: `const f = api.url; f()`. This call has an object in front." }
+    - name: "Arrow functions, bind and class fields"
+      read: ["Arrow functions", "bind, call and apply", "Class fields and methods"]
+      id: sdk-that-sets-this
+      ask: "An SDK promises to call your listener with `this` set to the client. You pass `() => log(this.id)`, but `this` isn't the client. How do you get the client's id?"
+      right: { text: "Pass a `function`, which takes `this` from the call", why: "The SDK sets `this` with something like `call`. An arrow function ignores that and keeps the `this` of the code around it." }
+      wrong:
+        - { text: "Pass the same arrow, but bind it to the client first", why: "`bind` can't change the `this` of an arrow function. It ignores the value you give." }
+        - { text: "Pass an arrow that is a method of an object with an `id`", why: "An object literal doesn't create a `this`. The arrow still takes it from the scope around the object." }
+        - { text: "Pass an arrow that is stored in a class field", why: "Then `this` is the instance of your class for good. The client still can't get in." }
+    - name: "What people get wrong about closures"
+      read: ["Pitfalls and interview traps"]
+      code: session-token-copies
+
+- topic: performance-debugging/startup-time-bundle-size-and-memory
+  steps:
+    - name: "Startup, size and memory"
+      read: ["Overview"]
+      id: gone-without-a-report
+      ask: "Reviews say that your release app \"closes by itself\" after long scrolling through photos. Your crash tool works, catches JavaScript and native crashes, and shows nothing. What do you suspect?"
+      right: { text: "The system ended the app because it used too much memory", why: "Such an end often leaves no crash report. Look at the memory of the whole process while you scroll." }
+      wrong:
+        - { text: "A promise was rejected, and nobody handled the error", why: "In a release build that doesn't close the app. It goes on, often with something missing on the screen." }
+        - { text: "The JS thread was blocked, so React Native started the app again", why: "React Native has no such rule. A blocked JS thread means dead buttons, not a closed app." }
+        - { text: "An error in a render closed the app before a report was written", why: "Crash tools store an error first and send it at the next start. You would see at least some of these." }
+    - name: "From the icon to the first screen"
+      read: ["The phases of a cold start"]
+      quiz: "Walk me through what happens during a React Native cold start."
+    - name: "Measuring the right moment"
+      read: ["Metrics and what they mean"]
+      id: fast-number-slow-app
+      ask: "Android vitals says 0.9 seconds to the initial display. People still wait four seconds, looking at a skeleton. How do you get their wait into the numbers?"
+      right: { text: "Have native code call `reportFullyDrawn()` when the real content is there", why: "The first frame is the skeleton, and the platform can't know that. Only your app knows when it is usable." }
+      wrong:
+        - { text: "Have native code call `reportFullyDrawn()` after the first React render", why: "The first render shows the skeleton. The number would stay low, and the wait would still be hidden." }
+        - { text: "Use the \"Displayed\" line in Logcat, which waits for the data", why: "That line gives the time to the first frame too. It knows nothing about your data." }
+        - { text: "Use the warm start, which ends when the app can be used", why: "Warm and cold say how the start begins: with or without a living process. Neither says that content is there." }
+    - name: "What bytecode changes"
+      read: ["Why Hermes bytecode helps"]
+      id: two-megabytes-never-run
+      ask: "You remove 2 MB of code from a release bundle. It was in there, but never ran at launch. What does that do to the start with Hermes?"
+      right: { text: "Almost nothing, because Hermes only reads the parts that run", why: "The file is mapped into memory and read page by page. For a faster start, run less code at launch." }
+      wrong:
+        - { text: "It gets faster, because Hermes has less code to parse on the phone", why: "Parsing is done at build time. This was true for engines that load JavaScript source." }
+        - { text: "It gets faster, because the whole file is read before the first line runs", why: "Hermes maps the file and reads pages when they are needed. Code that never runs mostly stays on disk." }
+        - { text: "Almost nothing, because Hermes compiles unused code after the first frame", why: "Hermes compiles nothing on the phone in a release build. The bytecode is ready before the app is installed." }
+    - name: "Code that runs before anyone needs it"
+      read: ["Module evaluation is the hidden cost"]
+      code: chart-flashes-spinner
+    - name: "Your own work at launch"
+      read: ["Startup work in your own code", "Native startup costs"]
+      quiz: "A cold start takes 3.5 seconds on a mid-range Android phone. How do you bring it down?"
+    - name: "Two sizes that people mix up"
+      read: ["Bundle size and app size"]
+      id: ninety-megabyte-download
+      ask: "Your app is older than App Bundles, and Google Play still delivers it as one APK of 90 MB. Native libraries for four CPU types take 60 MB of it. What makes the download much smaller?"
+      right: { text: "An App Bundle, so that each phone only gets the libraries for its CPU", why: "Each phone needs one of the four sets. Play builds a package with just that one." }
+      wrong:
+        - { text: "R8, so that the libraries for other CPUs are removed as unused code", why: "R8 shrinks Java and Kotlin code. It can't know which CPU a phone has, and native libraries stay as they are." }
+        - { text: "Lazy screens, so that a library is downloaded when a screen needs it", why: "On native, everything is still in the package. Lazy loading only delays when JavaScript runs." }
+        - { text: "Tree shaking, so that Metro drops native code that nobody imports", why: "Tree shaking works on JavaScript modules. Native libraries are linked by Gradle, not by Metro." }
+    - name: "Where the memory goes"
+      read: ["Memory: where it goes", "OS limits"]
+      quiz: "How do you find a memory leak in the JavaScript heap?"
+    - name: "What people get wrong about startup"
+      read: ["Pitfalls and interview traps"]
+      id: push-handler-registers-late
+      ask: "`push.ts` registers a handler at its top level. It also exports a constant that only the settings screen uses. After you turn on inline requires, pushes are ignored until someone opens the settings. What is the best fix?"
+      right: { text: "Export a function that registers the handler, and call it at launch", why: "The file now runs at the first use of something from it. A call on purpose no longer depends on who imports what." }
+      wrong:
+        - { text: "Move the import of the constant to the first line of the entry file", why: "With inline requires, a named import runs the file only where the name is used. The entry file doesn't use the constant." }
+        - { text: "Load the settings screen with `React.lazy`, so that it is ready earlier", why: "`lazy` loads the screen when it first renders. That is no earlier than now." }
+        - { text: "Register the handler in an effect of the settings screen", why: "An effect runs when the screen is shown. People who never open the settings still get no pushes." }
+
+- topic: state-management/tanstack-query-and-server-state
+  steps:
+    - name: "A copy of what the server knows"
+      read: ["Overview"]
+      id: which-state-leaves-the-store
+      ask: "Four things are in your Zustand store today. Which one would you move to TanStack Query?"
+      right: { text: "The delivery addresses of the account, which the app loads at login", why: "The server owns them, and the app only has a copy that gets old. Fetching and refreshing that copy is the library's job." }
+      wrong:
+        - { text: "The colour theme, which the phone stores and every screen reads", why: "Many readers don't make it server state. The app itself owns this value, so it can't get out of date." }
+        - { text: "The draft of a new address, which is shared by two form screens", why: "Until it is sent, the server knows nothing about it. It is the app's own state." }
+        - { text: "The filter of the order list, which goes to the server as a parameter", why: "The orders are server state, but the filter is a choice made in the app. It belongs in the query key." }
+    - name: "Keys name the cached copies"
+      read: ["The objects: QueryClient, QueryCache, Query, QueryObserver", "Query keys and hashing", "Deduplication"]
+      id: what-the-list-key-reaches
+      ask: "Your keys are `['trips', 'list', filters]` and `['trips', 'detail', id]`. After a trip is cancelled, you call `invalidateQueries({ queryKey: ['trips', 'list'] })`. What becomes stale?"
+      right: { text: "Every list, with any filter, but no detail", why: "A key matches everything that starts with it. To reach the details too, invalidate `['trips']` or the detail's own key." }
+      wrong:
+        - { text: "Every list and every detail", why: "Only `['trips']` reaches both. The second part, `'list'`, leaves the details out." }
+        - { text: "Only a list that was loaded without a filter", why: "The key doesn't have to match exactly, unless you ask for it with `exact: true`." }
+        - { text: "Nothing, because the filters are missing in the key", why: "For reading, the key must be complete. For invalidating, the beginning is enough." }
+    - name: "How long data counts as fresh"
+      read: ["Freshness: staleTime versus gcTime"]
+      quiz: "Explain `staleTime` and `gcTime` and give production values."
+    - name: "What starts a refetch"
+      read: ["Refetch triggers"]
+      id: web-refetches-phone-does-not
+      ask: "With default options, your website loads fresh data when people return to its tab. The React Native app uses the same queries, but loads nothing when it comes back from the background. What is missing?"
+      right: { text: "Code that tells `focusManager` about changes of `AppState`", why: "The library listens to a browser event that doesn't exist on a phone. You have to report the focus yourself." }
+      wrong:
+        - { text: "Code that tells `onlineManager` about changes in NetInfo", why: "You need that too, but for a lost and found network. Coming back to the app isn't a reconnect." }
+        - { text: "The option `refetchOnWindowFocus`, which is off on a phone", why: "It is on by default everywhere. On a phone, nothing reports a focus to it." }
+        - { text: "A higher `gcTime`, so that the queries survive the background", why: "Queries of a mounted screen have observers, so they aren't collected. They are there, but nobody starts a refetch." }
+    - name: "Do we have data, and is a request running?"
+      read: ["Status versus fetch status"]
+      code: empty-list-no-request
+    - name: "Cheap updates, retries and no network"
+      read: ["Structural sharing and tracked properties", "Retries, cancellation and network modes"]
+      id: local-database-waits-for-network
+      ask: "A query reads saved trips from a SQLite database on the phone. NetInfo is connected to `onlineManager`. After a cold start in flight mode, the screen shows its spinner forever. What do you change for this query?"
+      right: { text: "Set `networkMode` to `'always'`, because it needs no network", why: "By default a query doesn't start while the app is offline. It is paused, even if its function never uses the network." }
+      wrong:
+        - { text: "Set `staleTime` to `Infinity`, because the rows don't get old", why: "That stops refetches of data you have. Here the first read never starts." }
+        - { text: "Set `retry` to `0`, because each try has to wait for the network", why: "Nothing has failed yet, so there is nothing to retry. The query is paused before its first try." }
+        - { text: "Set `gcTime` to `Infinity`, because the rows were removed from memory", why: "After a cold start the cache is empty in any case. `gcTime` only matters for data that was loaded." }
+    - name: "What people get wrong about the cache"
+      read: ["Pitfalls and interview traps"]
+      quiz: "Write and explain an optimistic update with rollback."
+
+- topic: networking-data/networking-and-api-layer
+  steps:
+    - name: "A failure that fetch does not report"
+      read: ["Overview"]
+      id: failure-nobody-sees
+      ask: "A form saves with `await fetch(...)` inside `try`, and `catch` shows an error. The code does nothing else with the result. Which problem does nobody notice?"
+      right: { text: "The login is no longer valid, and the server answers 401", why: "An answer came back, so `fetch` is satisfied. Only a check of `response.ok` would find this." }
+      wrong:
+        - { text: "The phone is in flight mode when the form is sent", why: "No answer can arrive, so `fetch` rejects and `catch` shows the error." }
+        - { text: "The server's certificate has expired, so there is no connection", why: "The connection fails before any answer. `fetch` rejects, and `catch` runs." }
+        - { text: "The request is aborted by your own timer after ten seconds", why: "An abort makes `fetch` reject, so `catch` runs here too." }
+    - name: "Where the work of a request happens"
+      read: ["From fetch to the native stack"]
+      id: freeze-at-the-end
+      ask: "A JavaScript animation runs while a 5 MB feed loads for three seconds. It is smooth all the time, then freezes for a moment just before the feed appears. The list renders only ten rows. What is the likely cause?"
+      right: { text: "`response.json()` turns the whole text into objects on the JS thread", why: "Waiting costs the JS thread nothing, but parsing does. Ask for smaller pages, or for fewer fields." }
+      wrong:
+        - { text: "The network data is received on the JS thread, and the last part is large", why: "Native threads receive the data. If that were on the JS thread, the animation would stutter during the whole download." }
+        - { text: "The old bridge copies the response, because `fetch` doesn't use JSI", why: "There is no bridge in a current app. The text does cross to JavaScript, but the parsing is what takes long." }
+        - { text: "The promise can only continue when the main thread has a free moment", why: "Promises continue on the JS thread. The main thread doesn't have to be free for that." }
+    - name: "Streaming and what XHR can still do"
+      read: ["XMLHttpRequest is still useful", "Streaming and expo/fetch"]
+      quiz: "How do you implement timeouts and cancellation with `fetch`?"
+    - name: "Files, and errors that say little"
+      read: ["FormData, files and binary data", "Where errors come from"]
+      id: abort-that-looks-like-an-error
+      ask: "A search aborts the old request at each new letter. The `catch` stays silent if `error.name` is `\"AbortError\"`. Since the update to Expo SDK 56, people see \"Search failed\" while they type. Which test should keep the `catch` silent?"
+      right: { text: "Is the `signal` of this request aborted?", why: "Expo's `fetch` gives aborts another name. Your own signal tells you the truth with any `fetch`." }
+      wrong:
+        - { text: "Is the error an instance of `TypeError`?", why: "Expo's `fetch` doesn't reject with it. React Native's own `fetch` uses it for a lost network, which people should hear about." }
+        - { text: "Is `ok` false on the response of this request?", why: "An aborted request has no response. This test is for answers such as 404 or 500." }
+        - { text: "Is the error an instance of `FetchError`?", why: "Expo uses this type for a lost network too. A real failure would then be hidden as well." }
+    - name: "One client for the whole app"
+      read: ["Layers of a production API client", "fetch versus axios versus ky"]
+      quiz: "How do you design the error model for an API layer?"
+    - name: "One refresh for many requests"
+      read: ["Authentication and token refresh"]
+      quiz: "How do you handle access token refresh when many requests fail with 401 at the same time?"
+    - name: "What you may send twice"
+      read: ["Retries, idempotency and backoff"]
+      code: charged-twice
+    - name: "Data that is not what the type says"
+      read: ["Validating responses", "Code generation from OpenAPI"]
+      id: price-turns-into-text
+      ask: "Your types are generated from the backend's OpenAPI schema, where `price` is a number. By mistake, the server now sends `\"12.50\"`. The schema hasn't changed. What finds the mistake first?"
+      right: { text: "A zod schema that checks the response in the app", why: "Only a check at runtime sees the real data. Report it with the name of the endpoint, so that someone can fix the server." }
+      wrong:
+        - { text: "The TypeScript compiler at the next build of the app", why: "It compares your code with the generated types, and they still agree. It never sees a response." }
+        - { text: "The CI job that compares the schema with the types", why: "It finds a schema that has moved on. Here the server breaks its own schema, and that hasn't changed." }
+        - { text: "The call of `response.json()`, which knows the type", why: "It only fails for text that isn't valid JSON. `as Ride` or a generic type adds no check." }
+    - name: "What people get wrong about networking"
+      read: ["Pitfalls and interview traps"]
+      id: refresh-answers-503
+      ask: "The access token has expired. The app sends the refresh token, and the login server answers 503. What should happen to the session?"
+      right: { text: "Keep it, and try the refresh again later", why: "The server has a problem, but it hasn't refused the token. Show an error for now, not the login screen." }
+      wrong:
+        - { text: "End it, because the app has no valid token left", why: "The refresh token may still be good. Only a clear no, such as 400 or 401 from the refresh, ends the session." }
+        - { text: "End it, because a refresh token works only once", why: "With rotation, a new token replaces the old one when a refresh succeeds. This refresh didn't." }
+        - { text: "Keep it, and send the old access token until it works", why: "An expired token doesn't become valid again. Every request would come back with 401." }
+
+- topic: javascript-typescript/promises-and-async-await
+  steps:
+    - name: "A promise settles only once"
+      read: ["Overview"]
+      code: cached-rejection
+    - name: "What runs now and what runs later"
+      read: ["The three states and the word \"resolved\"", "The constructor runs synchronously", "Reactions always run asynchronously, as microtasks"]
+      id: then-on-a-finished-promise
+      ask: "`userPromise` was fulfilled a minute ago. A handler calls `userPromise.then(showUser)`, and its next line is `hideSpinner()`. Which function runs first?"
+      right: { text: "`hideSpinner`, because `showUser` only goes into a queue", why: "A callback of `then` never runs inside the call, even if the value is there. The current code finishes first." }
+      wrong:
+        - { text: "`showUser`, because the value is there already", why: "The value is there, but the callback is still queued. That keeps the order the same in every case." }
+        - { text: "`showUser`, because microtasks go before all other code", why: "They go before timers and the next event. They don't interrupt code that is running now." }
+        - { text: "`hideSpinner`, because `then` waits for the next timer tick", why: "The order is right, but not the reason. `showUser` runs as a microtask, before any timer." }
+    - name: "How errors travel along a chain"
+      read: ["Chaining: every then returns a new promise"]
+      quiz: "How do errors propagate through a promise chain? Where should `.catch` go?"
+    - name: "What await really does"
+      read: ["What async and await compile to"]
+      id: work-before-the-first-await
+      ask: "`async function sync()` first sorts a big list for 300 ms, then awaits a `fetch`. A tap handler calls `sync();` without `await`, and then `closeMenu();`. When does `closeMenu` run?"
+      right: { text: "After the sorting, but before the answer of the server", why: "The code up to the first `await` runs inside the call. Only then does `sync` give control back." }
+      wrong:
+        - { text: "At once, because the handler doesn't wait for `sync`", why: "Without `await` it doesn't wait for the promise. But it still has to get that promise, and the sorting comes first." }
+        - { text: "At once, because an `async` function starts in a microtask", why: "Only the part after an `await` runs in a microtask. The start is a normal call." }
+        - { text: "After the answer of the server, because there is one JS thread", why: "The thread is free while the request is on its way. That is when `closeMenu` can run." }
+    - name: "Work that starts, errors nobody hears"
+      read: ["Eager start and no cancellation", "Unhandled rejections"]
+      id: save-button-stays-silent
+      ask: "The `async` handler of a Save button throws in a release build. There is no `catch`, and the app has no crash reporter. What happens?"
+      right: { text: "The app goes on, and nobody is told that saving failed", why: "The error only rejects a promise that no one looks at. Catch it in the handler, and show a message." }
+      wrong:
+        - { text: "The app goes on, and LogBox shows the error on the screen", why: "LogBox and the tracking of rejections are there in development only. That's why the bug looks different in the store version." }
+        - { text: "The app closes, as with every error that nobody catches", why: "That can happen with an error in normal code, such as a render. A rejected promise doesn't close the app." }
+        - { text: "The app closes, but only at the next garbage collection", why: "The collector just removes the promise. The error is lost with it, and nothing crashes." }
+    - name: "Stopping work that has started"
+      read: ["Cancellation with AbortController"]
+      id: export-that-never-looks
+      ask: "`exportAll(files, signal)` saves 200 files in a loop and awaits each one. It never uses `signal`. You call `controller.abort()` during the third file. What happens?"
+      right: { text: "All 200 files are saved, as if nothing had happened", why: "`abort` only sets a flag and sends an event. The loop has to check `signal.aborted` before each file." }
+      wrong:
+        - { text: "The third file is finished, and the loop ends at its next `await`", why: "`await` knows nothing about the signal. Swift doesn't stop at an `await` by itself either." }
+        - { text: "The third file is broken off, and `exportAll` rejects at once", why: "That is how `fetch` behaves when you pass it the signal. Your own function has to do this itself." }
+        - { text: "No more files are saved, and the promise stays pending", why: "Nothing stops the loop. It goes on to the end, and the promise is fulfilled as usual." }
+    - name: "Waiting for several promises"
+      read: ["The combinators"]
+      quiz: "Compare `Promise.all`, `allSettled`, `race` and `any`."
+    - name: "What people get wrong about promises"
+      read: ["Pitfalls and interview traps"]
+      id: catch-that-never-runs
+      ask: "An `async` function has `try { return upload(photo); } catch { return saveForLater(photo); }`. `upload` returns a promise. Without a network it rejects, but nothing is saved for later. What do you change?"
+      right: { text: "Write `return await upload(photo)` in the `try`", why: "Then the function is still inside `try` when the promise rejects. Without `await` it has left the block before that." }
+      wrong:
+        - { text: "Store the promise in a variable, and return that from the `try`", why: "It is the same promise, and the function still leaves the block before it rejects." }
+        - { text: "Declare `upload` as `async`, so that its error is thrown", why: "An `async` function never throws to its caller. It gives back a rejected promise, as `upload` does now." }
+        - { text: "Write `return await saveForLater(photo)` in the `catch`", why: "The `catch` block isn't reached at all, so nothing in it can help." }
+
+- topic: animations-gestures/reanimated-and-worklets
+  steps:
+    - name: "Your code on every frame"
+      read: ["Overview"]
+      quiz: "Why does Reanimated exist when React Native has Animated?"
+    - name: "A function that moves to the UI thread"
+      read: ["Two runtimes, two threads", "What a worklet is and what the Babel plugin does"]
+      quiz: "What exactly is a worklet?"
+    - name: "From a shared value to the view"
+      read: ["Shared values", "Mappers: how useAnimatedStyle updates a view"]
+      code: sticker-never-moves
+    - name: "What one animated frame costs"
+      read: ["How animated props reach Fabric"]
+      id: card-height-stutters
+      ask: "A big card opens by animating `height` in `useAnimatedStyle`. The JS thread is idle, but on cheap Android phones it stutters. A version with `transform` is smooth. What makes `height` expensive?"
+      right: { text: "Each frame needs a new layout of the card and all that is in it", why: "Size is a layout prop, so every frame commits the shadow tree and Yoga runs. A transform leaves the layout as it is." }
+      wrong:
+        - { text: "Each frame renders the component of the card again in React", why: "A shared value never causes a render, whatever prop it drives. All of this happens on the UI thread." }
+        - { text: "Each frame has to be computed on the JS thread for layout props", why: "That is a limit of the old Animated driver. In Reanimated, the style function runs on the UI thread for every prop." }
+        - { text: "Each frame copies the new height from JavaScript to the UI thread", why: "The shared value can be read on the UI thread directly. The number is cheap, but what follows from it isn't." }
+    - name: "Animations and calls between threads"
+      read: ["Animations are objects that run on the UI runtime", "Threading APIs in Reanimated 4"]
+      id: callback-back-to-react
+      ask: "The callback of `withTiming` should call `close(id)`, a normal function of your component that navigates back. How do you write it with Reanimated 4?"
+      right: { text: "`scheduleOnRN(close, id)`", why: "The callback runs on the UI runtime. This passes the function and its argument to the runtime where React lives." }
+      wrong:
+        - { text: "`scheduleOnRN(close)(id)`", why: "This is the shape of the old `runOnJS(close)(id)`. The new function takes the arguments in the same call and returns nothing to call." }
+        - { text: "`scheduleOnRN(close(id))`", why: "This calls `close` right there, on the UI runtime, and that fails. You have to pass the function itself." }
+        - { text: "`scheduleOnUI(close, id)`", why: "The callback is on the UI runtime already. Your function has to go the other way." }
+    - name: "Animations without worklets"
+      read: ["CSS animations and transitions"]
+      id: pick-the-css-transition
+      ask: "You build four things with Reanimated 4. For which one is a CSS transition enough, without shared values?"
+      right: { text: "A switch whose thumb slides over when `on` changes in state", why: "The style changes between two renders, and that starts a transition. It is the cheapest way for changes of state." }
+      wrong:
+        - { text: "A sheet that flies on with the speed of the finger", why: "A transition only knows the old and the new style. The speed at release needs `withSpring` or `withDecay`." }
+        - { text: "A header that shrinks with the scroll position", why: "That changes on every frame, not between two renders. Use a scroll handler and an animated style." }
+        - { text: "A dot whose place is computed from a shared value", why: "A shared value never causes a render, so a transition doesn't notice it." }
+    - name: "Rows that leave, pictures that travel"
+      read: ["Layout animations", "Shared element transitions"]
+      id: deleted-row-fades-out
+      ask: "A deleted row should fade out with `exiting={FadeOut}`. Do you have to keep the item in your React state until the fade is over?"
+      right: { text: "No, because Reanimated keeps the native view until then", why: "Remove the item at once, so that your state stays true. The view that fades is no longer part of the React tree." }
+      wrong:
+        - { text: "No, because React waits for the animation before it unmounts the row", why: "React unmounts the row at once. It is Reanimated that holds on to the native view." }
+        - { text: "Yes, because a view disappears together with its component", why: "That is normal in React Native. An `Animated` component with `exiting` is the exception." }
+        - { text: "Yes, and you remove it in the callback at the end of the fade", why: "This was usual before `exiting` existed. Now it would start the fade only when the item leaves the state." }
+    - name: "What people get wrong about Reanimated"
+      read: ["Pitfalls and interview traps"]
+      id: number-that-follows-the-value
+      ask: "On Reanimated 4.9, a text should show a shared value `seconds` as it changes, without React renders. What do you write?"
+      right: { text: "`seconds` itself as the child of an `Animated.Text`", why: "Since 4.8, the text then follows the value without a render. Older versions need `useAnimatedProps` on a `TextInput`." }
+      wrong:
+        - { text: "`seconds.value` as the child of an `Animated.Text`", why: "This reads the number once, when React renders. The text gets a plain number that never changes." }
+        - { text: "`seconds.get()` as the child of a normal `Text`", why: "`get()` is the same read in a form that the React Compiler accepts. It doesn't make the text follow the value." }
+        - { text: "A `useDerivedValue` of it, with `.value` read in the JSX", why: "The derived value changes on the UI thread, but `.value` in the JSX is only read when React renders." }
+
+- topic: navigation/deep-links-auth-flows-and-navigation-state
+  steps:
+    - name: "Three kinds of links into your app"
+      read: ["Overview"]
+      id: link-lost-in-the-store
+      ask: "Somebody taps an invitation link, but doesn't have the app yet. They install it from the store and open it. They see the normal start screen, not the invitation. Links work for everyone who has the app. What is missing?"
+      right: { text: "Something that keeps the link across the install, such as an attribution service", why: "The store starts the app without the link. That's called a deferred deep link, and neither the system nor your domain file does it for you." }
+      wrong:
+        - { text: "An entry in the file on your domain that covers phones without the app", why: "The file says which app may open a link. If that app isn't installed, the link opens the website, and the story ends there." }
+        - { text: "A call that asks for the initial URL on the very first launch", why: "The first launch comes from the store or the icon, so there is no URL to ask for. The link was tapped before the app existed." }
+        - { text: "A custom scheme as the second address, for phones without the app", why: "A custom scheme needs an installed app as well. Without one, the link opens nothing at all." }
+    - name: "How a tap reaches the app on iOS"
+      read: ["From a tap to a screen", "Universal links (iOS)"]
+      id: new-path-opens-safari
+      ask: "You add the path `/gifts` to the association file on your server and send a mail an hour later. On iPhones that have had the app for weeks, the gift links open Safari. On new installs they open the app. Why?"
+      right: { text: "The older installs still use an older copy of the file", why: "iOS gets the file through Apple's CDN when the app is installed or updated, not at each tap. Publish the file well before the links." }
+      wrong:
+        - { text: "The app needs a release that lists the new path in its entitlement", why: "The entitlement names only the domain. The paths are in the file, and that's why new installs work without a release." }
+        - { text: "Safari opens a new path until the user has chosen the app for it once", why: "There is no such first choice. iOS only remembers it when somebody chose Safari for your domain." }
+        - { text: "The app was in the background, and links only work on a cold start", why: "Both ways work. On a warm start the URL arrives as an event, on a cold start with the launch." }
+    - name: "App Links and custom schemes"
+      read: ["App Links (Android)", "Custom schemes"]
+      quiz: "What is the difference between a custom URL scheme and a universal link or App Link?"
+    - name: "How a path becomes a screen"
+      read: ["URL to state in React Navigation"]
+      id: old-links-in-old-mails
+      ask: "Mails from last year link to `https://shop.example.com/o/42`. The app now only knows `/orders/42`. The operating system still opens the app for the old links. Where do you repair them for React Navigation?"
+      right: { text: "In `getStateFromPath`, which can rewrite the path before it is matched", why: "It is the function that turns a path into screens. You change `/o/42` to `/orders/42` and pass it on to the default one." }
+      wrong:
+        - { text: "On the web server, with a redirect from the old path to the new one", why: "The app opens without asking the server, so nobody sees the redirect. It only helps people who land in the browser." }
+        - { text: "In `prefixes`, with the old path as one more address of the shop", why: "A prefix is only cut off. What is left of the link is `42`, and no screen has that path." }
+        - { text: "In `filter`, which can send the old path to the screen that replaced it", why: "A filter says yes or no to a URL. It can ignore the old links, but it can't change them." }
+    - name: "Signing in changes which screens exist"
+      read: ["Auth flows are declarative"]
+      code: navigate-after-sign-in
+    - name: "A link that has to wait for the sign-in"
+      read: ["The pending link problem"]
+      quiz: "A signed-out user opens a link to their order. What should happen, and how do you implement it?"
+    - name: "Saved state and calls from outside React"
+      read: ["State persistence", "Navigating from outside React"]
+      id: link-against-saved-state
+      ask: "Your app saves the navigation state and passes it as `initialState` at the next launch. Now links tapped while the app is closed open yesterday's screen. What do you change?"
+      right: { text: "Restore the saved state only if no link opened the app", why: "A saved state takes the place of the one that the link would build. The link is what the user wants now, so it wins." }
+      wrong:
+        - { text: "Save the state with the app's build number, and compare it", why: "That protects you from screens that an update renamed. Here the build is the same, and the state is valid." }
+        - { text: "Wait for `isReady()` before you restore the saved state", why: "`isReady()` is for calls through the ref. The initial state is read before that, when the container starts." }
+        - { text: "Save the state on each change, not only in the background", why: "Then yesterday's screen is saved more exactly. The link still loses against it." }
+    - name: "The back button and screen views"
+      read: ["Back handling on Android", "Screen tracking"]
+      id: back-clears-the-wrong-screen
+      ask: "A search screen clears its field on the hardware back button. It subscribes in `useEffect`, unsubscribes on unmount and returns `true`. You open a result, press back, and stay there. Later the field is empty. What do you change?"
+      right: { text: "Subscribe only while the search screen has the focus", why: "The search screen stays mounted below the result, so its handler still took the event. Unsubscribe on blur, not on unmount." }
+      wrong:
+        - { text: "Return `false`, so that the navigator gets the event too", why: "Then back would work on the result, but the field below is still cleared. And on the search screen, one press would clear and leave." }
+        - { text: "Add `usePreventRemove` to the screen with the result", why: "That hook stops a screen from being left, for example to confirm. Here the user should be able to leave it." }
+        - { text: "Subscribe in the result screen too, and return `true` there", why: "Then that handler takes the event, and still nobody goes back. Each new screen would need the same repair." }
+    - name: "What a link must never do"
+      read: ["Pitfalls and interview traps"]
+      id: link-that-switches-on-a-plan
+      ask: "Marketing wants a mail link that switches on the paid plan as soon as the app opens. The users are signed in, and you have universal links. What do you build?"
+      right: { text: "The link opens the plan's screen, and the user confirms there", why: "Anybody can write such a link and send it to your users. A link may choose a screen, but the change needs a tap in the app." }
+      wrong:
+        - { text: "The link switches it on, but only as a universal link, never as a scheme", why: "A universal link proves which app may open it. It says nothing about who wrote the link or sent it." }
+        - { text: "The link switches it on, but only after the app has checked the session", why: "The victim of a false link is signed in too. The session shows who the user is, not that they want this." }
+        - { text: "The link switches it on, but only if a schema accepts its parameters", why: "Do check them, but a false link can have perfectly valid parameters." }
+
+- topic: networking-data/storage-asyncstorage-mmkv-and-secure-storage
+  steps:
+    - name: "Three families of storage"
+      read: ["Overview"]
+      id: delete-the-app-to-sign-out
+      ask: "A test plan says: \"Delete the app, install it again, check that the sign-in screen appears.\" The refresh token is in `expo-secure-store`. On which phones can the old session come back?"
+      right: { text: "On iPhones, because Keychain items can outlive the app", why: "The Keychain isn't part of the app's folder. Apple promises neither behaviour, so your app has to handle an old token." }
+      wrong:
+        - { text: "On Android phones, because the Keystore belongs to the system", why: "Android removes the app's data and its keys with the app. The same call returns `null` after a new install." }
+        - { text: "On both, because secure storage lies outside the app's folder", why: "That is only true of the Keychain. On Android, the encrypted value is a normal file of the app and goes with it." }
+        - { text: "On neither, because the system deletes all that an app has stored", why: "It deletes the app's files. An item in the iOS Keychain isn't one of them." }
+    - name: "Which data goes where"
+      read: ["Kinds of local data and where they belong"]
+      quiz: "Where would you store a refresh token, user settings, a cached feed and downloaded images, and why?"
+    - name: "AsyncStorage keeps only strings"
+      read: ["AsyncStorage"]
+      code: draft-round-trip
+    - name: "Why MMKV is fast, and what it costs"
+      read: ["MMKV", "expo-sqlite/kv-store"]
+      quiz: "Why is MMKV so much faster than AsyncStorage?"
+    - name: "Keychain and Keystore from the inside"
+      read: ["The iOS Keychain", "The Android Keystore"]
+      id: token-in-the-pocket
+      ask: "A background task on iOS reads the token from `expo-secure-store` with its default settings. It works on your desk and fails while the phone is locked in a pocket. The task must run there too. What do you change?"
+      right: { text: "Store the token as `AFTER_FIRST_UNLOCK`", why: "The default lets the item be read only while the phone is unlocked. With this class, one unlock since the restart is enough." }
+      wrong:
+        - { text: "Store the token with `requireAuthentication`", why: "Then each read asks for a face or a finger. In a pocket there is nobody to answer." }
+        - { text: "Store the token in a shared access group", why: "An access group lets an extension or a second app of your team read the item. It doesn't change when it can be read." }
+        - { text: "Store the token as `THIS_DEVICE_ONLY`", why: "That keeps the item from moving to another phone with a backup. The locked phone still refuses to give it out." }
+    - name: "A key for everything else"
+      read: ["expo-secure-store and react-native-keychain", "Encrypting everything else"]
+      id: where-the-mmkv-key-comes-from
+      ask: "A health app keeps thousands of notes in an MMKV store with an `encryptionKey`. Where should that key come from?"
+      right: { text: "From a random generator at the first launch, then from secure storage", why: "Each phone has its own key, and only a small value has to be in the slow, protected place." }
+      wrong:
+        - { text: "From a constant in the code, which Hermes compiles to bytecode", why: "Strings stay readable in the bytecode. One person who finds the key can open the notes of every phone." }
+        - { text: "From a hash of the user's id, so that it never has to be stored", why: "A hash of something known is known too. Anybody with the file and the id can compute the key." }
+        - { text: "From a second MMKV store, which is kept apart from the notes", why: "Both files lie in the same folder. Whoever copies one of them also gets the key." }
+    - name: "Old data, new code and signing out"
+      read: ["Versioning and migrating persisted data", "Clearing on logout and after reinstall"]
+      id: migration-fails-on-drafts
+      ask: "An update migrates the unsent reports that people wrote offline. For a few of them the migration throws an error. What should the app do with these reports?"
+      right: { text: "Start without them, keep the old data and report the error", why: "The user wrote them, and there is no other copy. With the old data still there, the next version can repair it." }
+      wrong:
+        - { text: "Start with an empty list, as it does for a cache that can't be read", why: "A cache can be loaded again from the server. These reports exist only on this phone." }
+        - { text: "Load them in the old shape, since most of the fields are still right", why: "The new code expects the new shape. It would crash later, far away from the cause." }
+        - { text: "Stop at launch with a message, so that nothing can be overwritten", why: "Then one bad report locks the user out of the whole app. The data is safe if you simply don't delete it." }
+    - name: "Where stored secrets go wrong"
+      read: ["Pitfalls and interview traps"]
+      id: crash-after-a-new-phone
+      ask: "People who move to a new Android phone get a crash at launch, while the app decrypts its token. Your project has its own backup rules, and they include all SharedPreferences. What happened?"
+      right: { text: "The backup brought the encrypted value, but not the key for it", why: "Keystore keys never leave the phone. Leave the entry out of the backup, and treat a failed decryption as signed out." }
+      wrong:
+        - { text: "The backup brought the key, but it waits for a new fingerprint", why: "The key can't be in a backup. A key that depends on a fingerprint is a different case, and it breaks on the same phone." }
+        - { text: "The value was encrypted with the screen lock of the old phone", why: "It was encrypted with a key from the Keystore. The screen lock may protect the use of that key, but it isn't the key." }
+        - { text: "The backup keeps text only, so the encrypted bytes were damaged", why: "The value comes back exactly as it was. It is useless because nothing on the new phone can decrypt it." }
+
+- topic: delivery-security/ota-updates-and-release-strategy
+  steps:
+    - name: "What an update brings with it"
+      read: ["Overview"]
+      id: one-word-and-a-half-screen
+      ask: "You correct one word on `main` and run `eas update` from there. Yesterday somebody merged a half-finished JavaScript screen into `main`. What do users get?"
+      right: { text: "Both, because an update holds the whole JavaScript of the project", why: "There is no update for just one line. Publish from a branch that contains only what users may see, or hide the screen behind a flag." }
+      wrong:
+        - { text: "Only the word, because an update holds the difference to the last one", why: "A download can be sent as a patch to save data. After it, the phone still has the complete new bundle." }
+        - { text: "Only the word, because a new screen has to come with a store build", why: "A screen in JavaScript needs no store build, if the native parts it uses are already in the app." }
+        - { text: "Only the word, because `eas update` publishes just your last commit", why: "It bundles the project as it is on your disk now, with everything that was merged before." }
+    - name: "What can change without the store"
+      read: ["What can and cannot change over the air", "What an update is"]
+      quiz: "What is an OTA update in React Native and what can it change?"
+    - name: "What the app does at launch"
+      read: ["How the client launches"]
+      id: crash-behind-the-map-button
+      ask: "A new update starts without a problem. But it crashes every time somebody opens the map. What does `expo-updates` do about it by itself?"
+      right: { text: "Nothing, because the app had already started without an error", why: "It watches the start only, so the update counts as good. You have to publish a fix or roll back." }
+      wrong:
+        - { text: "It goes back to the update before, at the next launch", why: "It does that for an update that crashes before the app is usable. This crash comes later." }
+        - { text: "It goes back to the bundle in the store build", why: "That is the last resort when an update can't start and there is no earlier good one. This one starts." }
+        - { text: "It marks the update as failed after a few crashes", why: "There is no such counter for crashes later on. Only a failed start marks an update." }
+    - name: "Which builds an update may reach"
+      read: ["Runtime versions: the compatibility contract"]
+      quiz: "What is a runtime version and why does it matter?"
+    - name: "A version that is computed for you"
+      read: ["The fingerprint and its presets"]
+      code: update-crashes-old-builds
+    - name: "Channels, small steps and the way back"
+      read: ["Channels and branches", "Rollouts", "Rollbacks"]
+      quiz: "How do you roll out an update gradually, and how do you roll it back?"
+    - name: "Signed updates, and life after CodePush"
+      read: ["Smaller and safer updates: bundle diffing and code signing", "App Center and CodePush retirement"]
+      id: stolen-hosting-account
+      ask: "Somebody steals the login of your update service and publishes a changed bundle to `production`. Your app uses end-to-end code signing, and your private key is only in your CI. What happens on the phones?"
+      right: { text: "They refuse it, because the signature doesn't fit the certificate in the app", why: "The attacker has the account, but not the key. That's why the key must not lie in the same service." }
+      wrong:
+        - { text: "They run it, because the service signs each update when it is published", why: "Then the login alone would be enough. With end-to-end signing, your own CLI signs, before the upload." }
+        - { text: "They refuse it, because the store's signature covers the bundle as well", why: "The store signs what it delivers. A bundle that is loaded later is outside of that signature." }
+        - { text: "They run it, because the signature only protects the download", why: "HTTPS protects the download. The signature answers who made the update, wherever it comes from." }
+    - name: "Store rules and two release speeds"
+      read: ["What the stores allow", "Release strategy: two speeds"]
+      id: when-the-old-endpoint-can-go
+      ask: "An update moves the app from `/v1/orders` to `/v2/orders`. You publish it for all users. When can the backend delete `/v1`?"
+      right: { text: "When no build or update that you still support calls it", why: "Some phones stay on old builds and old updates for weeks. A minimum version in remote config puts an end to that." }
+      wrong:
+        - { text: "When the rollout is at 100%, because each phone then has the new code", why: "100% means that each matching phone may get it. Phones that aren't opened, and builds with another runtime, don't have it." }
+        - { text: "When Apple's phased release is over, which takes seven days", why: "That is for builds from the App Store. It has nothing to do with an over-the-air update." }
+        - { text: "When a day has passed, because each app has had a cold start by then", why: "Many people open an app once a week or less. And the first start after that often still runs the old code." }
+    - name: "What people get wrong about updates"
+      read: ["Pitfalls and interview traps"]
+      id: only-new-users-see-the-bug
+      ask: "The sign-up form in the current store build is broken. You fixed it over the air last week, and all is well for people who had the app. But new users still report the bug. Why?"
+      right: { text: "Their first launch runs the bundle that is inside the store build", why: "The update is downloaded during that launch and runs at the next one. What new users see first needs a new store build." }
+      wrong:
+        - { text: "An update only goes to phones that had the app when it was published", why: "Each launch asks for the newest update that fits. New phones get it too, only not in time for their first screen." }
+        - { text: "New installs get a newer runtime version than the one of the fix", why: "The runtime version is part of the build. It is the same store build for old and new users." }
+        - { text: "The store holds updates back until its phased release has ended", why: "Over-the-air updates don't pass through the store, so it can't hold them back." }
+
+- topic: delivery-security/security
+  steps:
+    - name: "What you protect, and from whom"
+      read: ["Overview", "Start with a threat model"]
+      quiz: "Is a React Native app less secure than a native app?"
+    - name: "What anybody can read in your app"
+      read: ["What is inside a release build", "Secrets: what can and cannot ship"]
+      quiz: "Our app needs a third-party API that requires a secret key. How do you call it from the app?"
+    - name: "Tokens and the sign-in page"
+      read: ["Storage: where sensitive data lives", "Authentication on mobile"]
+      id: sign-in-page-in-a-webview
+      ask: "Your users sign in on the page of an identity provider. The designer wants that page in a WebView inside the app, not in the system browser. What is the security argument against it?"
+      right: { text: "The app could read the password while the user types it", why: "The system browser keeps the password away from the app. It also shares an existing sign-in, and many providers refuse a WebView." }
+      wrong:
+        - { text: "A WebView can't use PKCE, so the code could be stolen", why: "PKCE is a value that the app sends along. It works with any browser, but it doesn't protect what is typed into the page." }
+        - { text: "A WebView doesn't check the certificate of the page", why: "It does check it, as the system browser does. The problem is the app around the page, not the connection." }
+        - { text: "A WebView saves the password in the app's local files", why: "It doesn't do that by itself. The risk is that code of the app can look into the page at any time." }
+    - name: "Face ID as a gate or as a key"
+      read: ["Biometrics: a gate or a key"]
+      code: cancelled-face-id
+    - name: "Safe connections and pinning"
+      read: ["Data in transit: TLS, ATS and network security config", "Certificate and public-key pinning"]
+      quiz: "Should our app use certificate pinning?"
+    - name: "Is this really my app"
+      read: ["Obfuscation and code protection", "Jailbreak and root detection", "App Attest and Play Integrity"]
+      id: scripts-buy-the-tickets
+      ask: "Scripts that never start your app call your ticket API and buy the best seats. What gives the server good evidence that a request comes from your real app?"
+      right: { text: "An App Attest or Play Integrity result that the server checks", why: "Apple or Google vouch for the app and the device. A script can't make such a result up by itself." }
+      wrong:
+        - { text: "A pinned public key, so that nothing else can open a connection", why: "Pinning is a check inside your app. It doesn't stop another program from calling the server." }
+        - { text: "A signature with a key that is well hidden in the obfuscated bundle", why: "Whoever has the app has the key. Obfuscation makes the search longer, and then the script can sign too." }
+        - { text: "A header with the result of the root and jailbreak check", why: "A script can send the same header with any value. Nobody outside the phone vouches for it." }
+    - name: "Links, WebViews and logs"
+      read: ["Platform surfaces: deep links, WebViews, clipboard, screenshots", "Logging hygiene"]
+      id: help-page-needs-the-user
+      ask: "The help centre in your WebView is run by another company. It has to know which customer is asking, so that it can show their tickets. What do you give the page?"
+      right: { text: "A token that ends soon and is only good for the help centre", why: "If the page leaks it, the thief gets a few minutes of help tickets, not the account." }
+      wrong:
+        - { text: "The access token, because it ends after a few minutes anyway", why: "For these minutes, a page that you don't control could do all that the user can do in your API." }
+        - { text: "The user's id in the address, because an id isn't a secret", why: "Exactly for that reason it proves nothing. With another id in the address, anybody would see other people's tickets." }
+        - { text: "The refresh token in a cookie that scripts can't read", why: "The cookie still goes to the other company's server. With it they could get new access tokens for weeks." }
+    - name: "Code that comes from other people"
+      read: ["OTA updates: a new code delivery channel", "Supply chain", "OWASP MASVS v2 mapping"]
+      id: two-bad-hours-on-npm
+      ask: "For two hours, npm has a harmful version of a package that one of your packages depends on. Your CI builds the app during that time. What keeps the harmful version out of the build?"
+      right: { text: "Installing with `npm ci` from a committed lockfile", why: "It installs exactly the versions in the file, also deep down in the tree. A new version comes in only with a change that you can review." }
+      wrong:
+        - { text: "Exact versions without `^` in your `package.json`", why: "They fix only the packages that you list yourself. This one comes in through another package." }
+        - { text: "Running `npm audit` as the step after the install", why: "By then the install scripts have already run. And a new attack often isn't in the database during the first hours." }
+        - { text: "CI secrets that are short-lived and have few rights", why: "That limits the damage, and you should do it. But the harmful code still ends up in the app." }
+    - name: "Controls that protect less than you think"
+      read: ["Pitfalls and interview traps"]
+      id: export-for-paying-users
+      ask: "Only paying users may export data. The app hides the button for the others, but the export endpoint works for any signed-in user. People share a patched app that shows the button. What stops them?"
+      right: { text: "A check of the plan in the export endpoint, on each request", why: "The server is the only place that the user can't change. The hidden button is only there for a tidy screen." }
+      wrong:
+        - { text: "Root detection that refuses to start on changed phones", why: "Whoever can patch the button can patch this check too. And the patched app also runs on phones without root." }
+        - { text: "Public-key pinning, so that nobody can see the request", why: "The owner of a phone can switch pinning off. The endpoint would still answer everybody." }
+        - { text: "Obfuscation, so that the check for the button can't be found", why: "It costs the attacker some hours, once. After that, everybody can use the patched app." }
+
+- topic: testing/test-strategy-mocking-and-ci
+  steps:
+    - name: "A green test and a broken app"
+      read: ["Overview"]
+      id: scanner-sdk-sends-something-else
+      ask: "A new version of the barcode SDK reports results in a different format, and scanning is broken. All tests mock the SDK with `jest.mock`, and all are green. Which test could have failed?"
+      right: { text: "An end-to-end test that scans a code in a real build", why: "Only there does the real SDK run. Every test with the mock still gets the answers of the old version." }
+      wrong:
+        - { text: "A component test that renders the whole scan screen", why: "It runs more of your code, which is good. But the SDK below is still the mock with the old format." }
+        - { text: "A snapshot test of the screen after a scan", why: "The snapshot shows what your code makes of the mock's answer, and that hasn't changed." }
+        - { text: "A unit test for each format that the old SDK could send", why: "These tests know only the old formats. Nobody told them that there is a new one." }
+    - name: "Which layer catches what"
+      read: ["The shape of a React Native suite"]
+      quiz: "How would you structure the test suite for a React Native app?"
+    - name: "Replace the edges, keep the inside"
+      read: ["What to mock: boundaries, not internals"]
+      quiz: "What do you mock, and what do you keep real?"
+    - name: "Mocks for many native modules"
+      read: ["Native module mocks at scale"]
+      id: pause-is-missing-in-the-mock
+      ask: "Your own recorder Turbo Module gets a new method, `pause`. Nobody adds it to the mock. Weeks later a test fails with a confusing message. What would have shown the gap on the first day?"
+      right: { text: "A mock with the type of the module's Codegen spec", why: "Then a method without a mock is a type error, and the check in CI names it." }
+      wrong:
+        - { text: "A mock that returns `undefined` for unknown methods", why: "That hides the gap even longer. A call that isn't mocked should fail loudly, with a helpful message." }
+        - { text: "A separate mock in each test file that uses the module", why: "Then there are many mocks, and each one can miss the method. One shared registry is easier to keep right." }
+        - { text: "A mock that Jest resets before each of the tests", why: "A reset clears calls and return values between tests. It doesn't compare the mock with the module." }
+    - name: "Snapshots are not pictures"
+      read: ["Snapshot testing", "Visual regression testing"]
+      id: price-cut-off-with-large-text
+      ask: "With the largest text size, the price on a ticket card is cut off. The tests should catch this kind of bug from now on. Which one can?"
+      right: { text: "A screenshot from a fixed simulator, compared with an approved one", why: "Only a real renderer measures text and cuts it off. Fix the device, the fonts and the data, or the comparison gets noisy." }
+      wrong:
+        - { text: "A Jest snapshot of the whole card, with the styles of each element", why: "It holds props and styles, not the result of the layout. The tree looks the same, cut off or not." }
+        - { text: "A component test that looks for the full price with `getByText`", why: "The text is complete in the tree, so the test finds it. Jest has no layout that could cut it off." }
+        - { text: "An end-to-end flow that opens the ticket and taps on the card", why: "The flow uses the real layout, but nobody looks at it. The tap works on a price that is cut off too." }
+    - name: "What coverage tells you"
+      read: ["Coverage"]
+      id: plus-becomes-minus
+      ask: "The refund module has 96% line coverage, and its calculation counts as covered. To try the tests out, you change a plus into a minus there. All tests stay green. What have you learned?"
+      right: { text: "The tests run this code, but they don't check its result", why: "Coverage counts what ran. A test without a useful assertion counts just as much as a good one." }
+      wrong:
+        - { text: "The module needs branch coverage too, since lines hide untested paths", why: "Branches can show you a missing path. But this line did run, and nobody noticed the wrong sum." }
+        - { text: "The number is wrong, because covered code can't break unseen", why: "The number is right. It only says that the line ran, not that somebody compared the result." }
+        - { text: "The goal is too low, and 100% would have caught the change", why: "Tests without assertions can reach 100% too. A better assertion helps here, not more lines." }
+    - name: "A pipeline that stays fast"
+      read: ["CI pipeline"]
+      id: thirty-minutes-for-two-files
+      ask: "A pull request changes two TypeScript files. Its end-to-end job takes 40 minutes, and 30 of them go into the native build. What removes most of the wait and still tests the change?"
+      right: { text: "Reuse the last binary if the native fingerprint is the same, with a new JS bundle", why: "The fingerprint covers all that goes into the native build. If it hasn't changed, a new build would give the same native app." }
+      wrong:
+        - { text: "Skip the job if only TypeScript has changed, because Jest covers those files", why: "That is fast, but the flows no longer test the change. JavaScript can break a journey that Jest never plays through." }
+        - { text: "Split the flows over four simulators, so that they run at the same time", why: "That shortens the 10 minutes of testing. The 30 minutes of building stay as they are." }
+        - { text: "Keep the packages and the pods in a cache, so that the install is quick", why: "It helps a little and is worth doing. But the native app is still built again for two TypeScript files." }
+    - name: "Gaps that a green pipeline hides"
+      read: ["Pitfalls and interview traps"]
+      id: only-the-store-version-crashes
+      ask: "All end-to-end tests run on the debug build and are green. The Android version from the store, built with R8, crashes at launch. What can cause a crash that this suite can't see?"
+      right: { text: "R8 has removed a class that a library finds by its name", why: "R8 runs only in the release build. Run at least a short end-to-end suite on that build before you send it to the store." }
+      wrong:
+        - { text: "Hermes runs only in release, and debug builds use another engine", why: "Both use Hermes. The release build has bytecode that was made before, while debug gets its JavaScript from Metro." }
+        - { text: "The New Architecture is only switched on in release builds", why: "Debug and release have the same architecture. A difference there would be seen on the first day." }
+        - { text: "Turbo Modules load at launch in release, but on first use in debug", why: "They load when they are first used, in both kinds of build." }
+
+- topic: react-fundamentals/reconciliation-keys-and-fiber
+  steps:
+    - name: "Why a component forgets its state"
+      read: ["Overview"]
+      id: wrapped-inside-the-render
+      ask: "A screen has the line `const ThemedCard = withTheme(Card)` inside its component function and renders `<ThemedCard />`. An open card closes each time the screen renders. Why?"
+      right: { text: "Each render makes a new component type, so React mounts a new card", why: "React compares the type by reference. Move the line out of the component, and there is one type for good." }
+      wrong:
+        - { text: "The theme is a new object each time, so the card starts from the beginning", why: "New props make a component render again. They don't take its state away." }
+        - { text: "The card has no key, so React can't find its state in the next render", why: "A single child doesn't need a key. React finds it by its position, if the type is the same." }
+        - { text: "A wrapped component loses its state when the component around it renders", why: "Wrapping is fine. The card keeps its state if the wrapped component is created once, outside of the render." }
+    - name: "Same place, same type, same state"
+      read: ["Why heuristics: the diffing problem", "The rules at one position", "Position is part of identity"]
+      quiz: "What is reconciliation?"
+    - name: "Keys, and how React matches a list"
+      read: ["Keys", "Reconciling a list of children"]
+      id: quiz-keeps-the-last-answer
+      ask: "A quiz screen renders `<Question data={question} />`. The chosen answer is in a `useState` inside `Question`. After Next, the new question shows the old choice. What gives each question a fresh start?"
+      right: { text: "Passing `question.id` as the `key` of `Question`, next to the data", why: "A new key means a new component, so all state in it starts again. A key works on a single child too, not only in lists." }
+      wrong:
+        - { text: "Passing the empty choice as the initial value of `useState`", why: "React uses the initial value only when the component mounts. Here it stays mounted, with new props." }
+        - { text: "Wrapping `Question` in `memo`, so that new data resets it", why: "`memo` decides whether a component renders again. It never touches the state." }
+        - { text: "Moving the choice from `Question` up into the quiz screen", why: "The screen stays mounted as well, so the choice stays too. You would still have to reset it by hand." }
+    - name: "Why the index is a bad key"
+      read: ["Why index keys break"]
+      quiz: "Why do lists need keys, and why is the index a bad key?"
+    - name: "Work that can stop and start again"
+      read: ["Fiber: what problem it solved", "The fiber node"]
+      id: letter-during-a-long-render
+      ask: "React is halfway through rendering a long result list in a transition. The user types the next letter, and that changes the list too. What happens to the half-finished work?"
+      right: { text: "React leaves it, renders the letter, and then starts the list again", why: "Nothing of the list was committed, so it can be thrown away. That is what Fiber made possible." }
+      wrong:
+        - { text: "React finishes the list, because a render can't be stopped once it runs", why: "That was true before React 16, when the work lived on the call stack. A transition can be interrupted." }
+        - { text: "React goes on with the list on a second thread, next to the letter", why: "There is one JavaScript thread for both. Fiber takes turns, it doesn't work in parallel." }
+        - { text: "React shows the finished half, and adds the other rows after the letter", why: "Half a render never reaches the screen. A commit takes the whole new tree or nothing." }
+    - name: "From the finished render to the views"
+      read: ["Double buffering", "The work loop: begin and complete", "Commit: synchronous and in phases"]
+      id: two-hundred-new-rows
+      ask: "The render phase is done, and the new tree has 200 more rows. The user doesn't see them yet. Which work in React Native puts them on the screen?"
+      right: { text: "Fabric lays out the new shadow tree, compares it and mounts the changes", why: "There are two comparisons. React's finds what changed in your components, and Fabric's finds the operations for the native views." }
+      wrong:
+        - { text: "React moves its pointer to the new tree, and with that the rows are visible", why: "The swap makes the new fibers the current ones. Fibers are JavaScript objects, and nobody can see them." }
+        - { text: "React runs the effects of the new rows, and these create the native views", why: "Effects are your own code, after the commit. Views don't wait for them." }
+        - { text: "Fabric calls the components of the new rows and builds a view for each one", why: "Components are only called in React's render phase. Fabric gets shadow nodes and knows nothing of your components." }
+    - name: "What goes first, and what is skipped"
+      read: ["Lanes and priorities", "Bailouts in the tree"]
+      id: chart-inside-a-collapsible
+      ask: "`Collapsible` has its own `open` state and returns `<View>{children}</View>`. A screen puts a slow chart into it as a child. The user taps, and only `open` changes. Does the chart render again?"
+      right: { text: "No, because its element is the same object as before", why: "The screen made the element, and the screen didn't render. React sees identical props and skips the chart." }
+      wrong:
+        - { text: "No, because React finds that each of its props is equal", why: "Comparing prop by prop is what `memo` does. Without it, React only checks whether the props object is the same one." }
+        - { text: "Yes, because all that is below a changed component renders", why: "That is true for elements that `Collapsible` creates itself. This one comes from outside and hasn't changed." }
+        - { text: "Yes, because the chart isn't wrapped in `memo`", why: "`memo` helps when the parent creates a new element each time. Here the element stays the same." }
+    - name: "Key mistakes you will meet"
+      read: ["Pitfalls and interview traps"]
+      id: same-post-on-two-pages
+      ask: "A feed uses `key={post.id}`. When new posts arrive between two page requests, a post comes back on both pages. React warns about duplicate keys. Each post should be there once. What do you change?"
+      right: { text: "Drop posts with a known id when you join the pages", why: "The key is right, the data isn't. Without the double entry, the warning and the strange rows are both gone." }
+      wrong:
+        - { text: "Use the page number and the id together as the key", why: "The warning goes away, but the post is still shown twice. The warning was the useful part." }
+        - { text: "Use the index together with the id as the key", why: "The keys are unique again, but the post is still there twice. And after an insert at the top, all rows are mounted again." }
+        - { text: "Use a new random id as the key of each row", why: "Then each render mounts all rows again. Images reload, typed text is lost, and the post is still there twice." }
+
+- topic: javascript-typescript/typescript-essentials
+  steps:
+    - name: "Shapes, not names, and gone at runtime"
+      read: ["Overview"]
+      id: instanceof-an-interface
+      ask: "A push message arrives as `payload: unknown`. A colleague who knows Swift writes `if (payload instanceof Voucher)`. `Voucher` is an `interface`. What does the type checker say?"
+      right: { text: "An error, because `Voucher` is only a type and not a value", why: "`instanceof` needs something that exists while the app runs, such as a class. For an interface, check the fields or use a schema." }
+      wrong:
+        - { text: "An error, because `payload` must be narrowed before `instanceof`", why: "`instanceof` works on `unknown` and is a way to narrow it. With a class on the right, the line would be fine." }
+        - { text: "Nothing, and at runtime the check looks for the fields of `Voucher`", why: "Comparing shapes is the checker's work, before the app runs. At runtime, nobody knows the fields any more." }
+        - { text: "Nothing, and at runtime the check is false for each payload", why: "It doesn't get that far. The checker sees that there is no value with the name `Voucher`." }
+    - name: "Who checks the types, and who doesn't"
+      read: ["Checking and erasing are separate jobs"]
+      id: missing-prop-in-ci
+      ask: "A commit forgets a required prop on a `Button`. Your CI runs Jest with React Native's own preset and then makes a release build. Which of the two reports the type error?"
+      right: { text: "Neither, because Babel removes the types without looking at them", why: "Both use Babel, file by file. Add `tsc --noEmit` as its own required step." }
+      wrong:
+        - { text: "Jest, because it compiles the files with TypeScript for each test", why: "This preset compiles with Babel too. The test fails only if the missing prop breaks something that it checks." }
+        - { text: "The release build, because Hermes needs the types for its bytecode", why: "Hermes gets plain JavaScript. The types were removed long before that." }
+        - { text: "The release build, because Metro checks more strictly than in debug", why: "Metro never checks types, in no mode. It only joins and transforms files." }
+    - name: "When two types fit together"
+      read: ["Structural typing", "Excess property checks: a non-structural rule"]
+      quiz: "What is structural typing? How does it differ from Swift and Dart?"
+    - name: "What TypeScript works out by itself"
+      read: ["Inference and literal widening", "Unions, intersections and narrowing"]
+      id: const-object-becomes-string
+      ask: "`applyTheme` accepts `'dark' | 'light'`. You write `const settings = { theme: 'dark' }` and call `applyTheme(settings.theme)`. The checker complains that `string` doesn't fit. Why is it `string`?"
+      right: { text: "`const` protects only the variable, and the property can still change", why: "Somebody could write `settings.theme = 'blue'` later. With `as const`, the property is read-only and keeps its literal type." }
+      wrong:
+        - { text: "A literal type exists only where you write an annotation for it", why: "`const theme = 'dark'` has the literal type `'dark'` without any annotation. A property of an object is different." }
+        - { text: "A union accepts only values that you write directly into the call", why: "A variable is fine too, if its type fits. `const theme = 'dark'` can be passed on without a problem." }
+        - { text: "The checker forgets the exact value when an object is passed on", why: "Nothing is forgotten in the call. The property had the type `string` from the moment the object was created." }
+    - name: "The types for everything and for nothing"
+      read: ["any, unknown, never and void"]
+      quiz: "What is the difference between `any` and `unknown`?"
+    - name: "Interfaces, aliases and generics"
+      read: ["interface versus type", "Generics basics"]
+      id: add-a-colour-to-the-library
+      ask: "A library exports `interface Theme { dark: boolean }`, and its `useTheme()` returns a `Theme`. You want `useTheme().brand` to be a known `string` in your whole app. What do you write?"
+      right: { text: "`interface Theme { brand: string }` in a `declare module` block", why: "Two interfaces with the same name are merged, so the library's own functions know the new field. With a `type`, this wouldn't work." }
+      wrong:
+        - { text: "`interface AppTheme extends Theme { brand: string }` in your code", why: "That is a new type, next to the old one. `useTheme()` still returns the library's `Theme`, without `brand`." }
+        - { text: "`type Theme = Theme & { brand: string }` in a file of your own", why: "An alias can't refer to itself like this. And an alias in your file never changes a type of the library." }
+        - { text: "`type Theme = { brand: string }` in a `declare module` block", why: "Aliases aren't merged. The name is already taken there, so you get a duplicate name error." }
+    - name: "Strict mode, and where it stops"
+      read: ["Strict mode and the flags that matter", "Where TypeScript is unsound on purpose"]
+      code: cast-converts-nothing
+    - name: "Errors that the checker lets through"
+      read: ["Pitfalls and interview traps"]
+      id: first-ride-of-a-new-user
+      ask: "`rides[0].price` crashes for people without rides. `rides` is a `Ride[]`, `strict` is on, and there was no error. Which change makes the checker report all places like this one?"
+      right: { text: "Switch on `noUncheckedIndexedAccess`", why: "Then `rides[0]` has the type `Ride | undefined`, and you have to handle the empty list. The flag isn't part of `strict`." }
+      wrong:
+        - { text: "Switch on `strictNullChecks` as well", why: "It is already on, because it is part of `strict`. It trusts the array type, which says that each item is a `Ride`." }
+        - { text: "Write `rides[0]!.price` in these places", why: "The `!` tells the checker to be quiet. It adds no check, and the crash stays." }
+        - { text: "Declare the list as `readonly Ride[]`", why: "That forbids changes to the list. An empty one still gives `undefined` with the type `Ride`." }
+
+- topic: architecture-patterns/app-architecture-mvvm-and-clean-architecture
+  steps:
+    - name: "One rule, one home"
+      read: ["Overview"]
+      id: free-delivery-in-three-places
+      ask: "\"Free delivery from 30 euros\" is written into the product page, the basket and the checkout. After a change, one of them is wrong. Where does the rule belong, if the app has to know it?"
+      right: { text: "In a pure function in the domain, which all three call", why: "It is a business rule, so it doesn't belong to a screen. As a plain function it is also the easiest thing in the app to test." }
+      wrong:
+        - { text: "In the checkout's screen hook, which the other two import", why: "Then two screens depend on a third one, with all its state and effects. The rule is still at home in a screen." }
+        - { text: "In a shared `Price` component that works it out and shows it", why: "The rule would be tied to one way of showing it. The checkout also needs it where nothing is drawn." }
+        - { text: "In a global store, where each screen writes its result", why: "A store holds state, and this is a rule. Three screens would still work it out in three ways." }
+    - name: "Data flow and folders"
+      read: ["Data flow in React: the constraint every architecture works within", "Organising by feature, then by layer"]
+      quiz: "Feature-based or layer-based folders? Justify your choice."
+    - name: "Which layer may know which"
+      read: ["The three layers"]
+      id: use-case-has-to-save
+      ask: "A use case in the domain has to save a finished ride. The storage is MMKV today. What does the use case's file import, if you follow the dependency rule?"
+      right: { text: "A repository interface from the domain, which the data layer implements", why: "The domain says what it needs, and the composition root passes in the real thing. A new storage library changes nothing here." }
+      wrong:
+        - { text: "The MMKV repository from the data layer, but only its public functions", why: "The domain would still depend on the data layer. The arrow has to point the other way." }
+        - { text: "The MMKV instance from `shared`, because saving is a single line of code", why: "One line is enough to tie the rule to a native library. Now it can't be tested or shared without that library." }
+        - { text: "Nothing, because the screen hook has to save the ride after the use case", why: "Then the hook has to know a business step, and the next screen can forget it. The use case may ask for a repository." }
+    - name: "Checking and mapping at the edges"
+      read: ["Mapping at the boundaries"]
+      quiz: "Why validate API responses at runtime in a TypeScript app?"
+    - name: "A hook as the view model"
+      read: ["MVVM with hooks as view models"]
+      id: two-calls-two-filters
+      ask: "A list and a header both call `useFilterViewModel()`, which keeps the filter in `useState`. The user changes the filter in the header, and the list doesn't react. Why?"
+      right: { text: "Each call has its own state, because a hook isn't a shared object", why: "Call it once in the screen and pass the result down, or put the filter into a store or a context." }
+      wrong:
+        - { text: "The hook returns a new object each time, so React can't compare it", why: "A new object would cause more renders, not fewer. The list has a filter of its own, and that one never changed." }
+        - { text: "The list needs an effect that listens to the filter of the header", why: "There is nothing to listen to. The list can't reach the state of another component's hook." }
+        - { text: "State flows down only, and the header isn't above the list", why: "Being above isn't enough. Even a parent's call of the hook shares nothing, unless it passes the value on." }
+    - name: "Where the query cache sits"
+      read: ["Where server-state libraries fit"]
+      quiz: "React Native has no official architecture. How do you structure a new production app?"
+    - name: "Who decides what comes next"
+      read: ["Navigation: who decides what comes next", "Unidirectional data flow and how it maps to TCA and Bloc", "How the iOS and Flutter architectures map"]
+      id: ticket-in-a-side-panel
+      ask: "After a booking, phones open a new ticket screen, and tablets show the ticket in a side panel. Both layouts use `useBooking()`. How do you keep the hook simple and easy to test?"
+      right: { text: "It reports the finished booking, and each layout decides what to show", why: "The hook needs no navigator, and a test only checks that it reports the booking. The next layout won't change it either." }
+      wrong:
+        - { text: "It calls `useNavigation()` and picks the route from the screen's width", why: "Now the hook knows the navigator and the layout. Each of its tests needs a navigation container." }
+        - { text: "It takes an `isTablet` option and navigates only if that is false", why: "Half of the decision is still in the hook, and so is the navigator. The next layout brings the next option." }
+        - { text: "It passes on the name of the next route, which the use case returns", why: "Then the domain knows your screens. A use case should give back the booking, not where to go." }
+    - name: "Structure that helps, and structure that doesn't"
+      read: ["Pitfalls and interview traps"]
+      id: date-text-fails-in-ci
+      ask: "A domain function returns \"Fri, 3 May\", formatted with the locale and the time zone of the device. Its test is green on your Mac and red in CI. What removes the cause?"
+      right: { text: "Return the date, and format it in the view model", why: "The domain is pure again and gives the same result everywhere. Text for people belongs to the presentation layer." }
+      wrong:
+        - { text: "Set the locale and the time zone in the CI job", why: "The test is green again, but the function still depends on the machine. The next laptop or a backend shows it again." }
+        - { text: "Move the function into the `shared` package", why: "It would depend on the device there too. Only its address has changed." }
+        - { text: "Mock the date library in the function's test", why: "Then the test checks the mock. The function still reads settings that the domain shouldn't know." }
+
+- topic: senior-behavioral/ai-in-react-native-work
+  steps:
+    - name: "When the fix removes the feature"
+      read: ["Overview"]
+      id: agent-replaces-local-storage
+      ask: "An agent copies a hook for drafts from your web app. It crashes in React Native at `localStorage`. The agent puts a `Map` at the top of the file in its place. No crash, types and tests are green. What do users lose?"
+      right: { text: "Their drafts, as soon as the app is closed and started again", why: "A `Map` lives in memory only. The error is gone and so is the reason for the hook, and no quick check says so." }
+      wrong:
+        - { text: "Their drafts, as soon as they go to another screen and come back", why: "A variable at the top of a file lives as long as the JavaScript does. A change of screen doesn't clear it." }
+        - { text: "Their drafts, as soon as the component with the hook renders again", why: "That would be true for a normal variable inside the component. This one is outside of it." }
+        - { text: "Nothing, because React Native saves such variables with the app's state", why: "React Native saves no variables. What has to stay needs a storage library, such as MMKV." }
+    - name: "Checks for the code of an agent"
+      read: ["Working with a coding agent on React Native"]
+      quiz: "How do you use AI coding tools in your work, and how do you check what they write?"
+    - name: "An answer that appears bit by bit"
+      read: ["An AI feature in the app"]
+      id: old-answer-under-the-new-question
+      ask: "A chat hook puts a new `AbortController` into a ref for each question and aborts the old one. Its timer paints if `running.current.signal.aborted` is false. Sometimes text of the old answer appears under the new question. Why?"
+      right: { text: "The ref now holds the new signal, so the old run checks the wrong one", why: "The old run has to keep its own signal in a local variable. That one stays aborted, whatever the ref holds later." }
+      wrong:
+        - { text: "The ref gets its new value only with the next render, so the check is late", why: "That is how state works. A ref changes at once, and here that is exactly the problem." }
+        - { text: "The abort only reaches the server, and `aborted` turns true after its answer", why: "`aborted` is true as soon as `abort()` is called. Nobody has to answer first." }
+        - { text: "The old signal is only aborted when the component with the hook unmounts", why: "The hook aborts it with each new question as well. The abort happened, but the old run looks at another signal." }
+    - name: "Streaming mistakes on the phone"
+      read: ["Pitfalls and interview traps"]
+      id: stop-button-reacts-late
+      ask: "An answer comes in at 50 tokens a second. Each token calls `setText`, and the bubble parses its Markdown again. The Stop button reacts late. What takes the load off the JS thread?"
+      right: { text: "Collecting the tokens in a variable, and setting the state on a timer", why: "With a pause of 60 ms, there are far fewer renders and parses, and the text still seems to flow." }
+      wrong:
+        - { text: "Leaving it as it is, because React joins these updates into one render", why: "React joins updates that are made at the same moment. These arrive one after the other, so each one renders." }
+        - { text: "Calling `setText((old) => old + token)`, so that React only adds the token", why: "That is a safe way to add text, but it is still one render and one parse for each token." }
+        - { text: "Reading the stream with `expo/fetch`, because it works in native code", why: "It gives you a stream that you can read. The renders and the parsing still happen on the JS thread." }
