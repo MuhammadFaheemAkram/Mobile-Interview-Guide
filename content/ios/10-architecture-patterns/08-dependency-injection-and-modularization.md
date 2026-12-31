@@ -524,9 +524,12 @@ package enum BookingFormat {
 The app target wires concrete entries:
 
 ```swift
-// App target: the only place that imports Booking and Payments implementations
+// App target: the only place that imports the Booking and Payments implementations.
+// It names the protocols too, so it also imports the interfaces: `public import` doesn't re-export them.
 import Booking
+import BookingInterface
 import Payments
+import PaymentsInterface
 
 @MainActor
 func makeEntries(container: AppContainer) -> (booking: any BookingEntry, payments: any PaymentsEntry) {
@@ -748,7 +751,7 @@ func dependencyNames(of target: [String: Any]) -> [String] {
 }
 
 let input = FileHandle.standardInput.readDataToEndOfFile()
-guard let manifest = try JSONSerialization.jsonObject(with: input) as? [String: Any],
+guard let manifest = try? JSONSerialization.jsonObject(with: input) as? [String: Any],
       let targets = manifest["targets"] as? [[String: Any]] else {
     FileHandle.standardError.write(Data("Could not parse package description\n".utf8))
     exit(2)

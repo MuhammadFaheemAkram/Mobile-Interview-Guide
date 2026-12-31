@@ -283,7 +283,7 @@ final class SearchModel {
     let results: AnyPublisher<[String], Never>
 
     init(search: @escaping (String) -> [String]) {
-        results = $query
+        results = _query.projectedValue   // `$query` would read self before `results` is set
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .removeDuplicates()
             .filter { !$0.isEmpty }
@@ -522,7 +522,7 @@ With a controlled clock the test can also assert the debounce itself: nothing is
 By never using real time in them. Production code sleeps through an injected `Clock`:
 
 ```swift
-final class Debouncer<C: Clock<Duration>> {
+final class Debouncer<C: Clock<Duration>>: Sendable {
     private let clock: C
     private let interval: Duration
     init(clock: C, interval: Duration) { self.clock = clock; self.interval = interval }
@@ -593,6 +593,7 @@ Check that the system under test is deallocated when the test drops its referenc
 In **XCTest**, add a helper in an `XCTestCase` extension that registers a teardown block with a weak reference:
 
 ```swift
+@MainActor   // in Swift 6 mode, a nonisolated helper could not pass the instance to the teardown block
 func trackForMemoryLeaks(_ instance: AnyObject, file: StaticString = #filePath, line: UInt = #line) {
     addTeardownBlock { [weak instance] in
         XCTAssertNil(instance, "Potential retain cycle", file: file, line: line)

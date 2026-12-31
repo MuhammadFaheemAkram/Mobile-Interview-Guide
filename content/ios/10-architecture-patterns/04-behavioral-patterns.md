@@ -294,7 +294,8 @@ struct Checkout {
     func quote(_ context: PriceContext) -> Decimal { pricing.total(for: context) }
 }
 
-let checkout = Checkout(pricing: PeakPricing(base: StandardPricing(deliveryFee: 2.49), cap: 1.5))
+// A string, because the literal 2.49 would go through Double and become 2.490000000000000512
+let checkout = Checkout(pricing: PeakPricing(base: StandardPricing(deliveryFee: Decimal(string: "2.49")!), cap: 1.5))
 ```
 
 Each strategy is a pure function of its input, so testing is a table of inputs and expected totals. When a strategy is a single function with no configuration, a closure is a lighter strategy: `struct Validator { let rule: @Sendable (String) -> ValidationError? }`.

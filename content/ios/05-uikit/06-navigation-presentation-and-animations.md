@@ -36,7 +36,7 @@ flowchart LR
   N --> D["delegate: custom animator and interaction controller"]
 ```
 
-The swipe-back gesture from the screen edge is `interactivePopGestureRecognizer`; iOS 26 added `interactiveContentPopGestureRecognizer`, which pops from a swipe anywhere in the content. Swipe-back is commonly broken by hiding the navigation bar or replacing the back button with a custom `leftBarButtonItem`; the fix is to keep the system back button and customise it (`backButtonTitle`, `backButtonDisplayMode`, `backAction` on iOS 16+) rather than replacing it, or to restore the gesture's delegate carefully. Pushing while a push is still animating is another classic source of corrupted stacks: guard against double taps.
+The swipe-back gesture from the screen edge is `interactivePopGestureRecognizer`; iOS 26 added `interactiveContentPopGestureRecognizer`, which pops from a swipe anywhere in the content. Swipe-back is commonly broken by hiding the navigation bar or replacing the back button with a custom `leftBarButtonItem`; the fix is to keep the system back button and customise it (`backButtonTitle`, `backButtonDisplayMode`, `backAction` on iOS 16+) rather than replacing it, or to restore the gesture's delegate carefully. Pushing while a push is still animating used to be another source of corrupted stacks. On iOS 26 and 27 both screens arrive, so a double tap shows the same screen twice: guard against double taps.
 
 ### Modal presentation
 
@@ -593,7 +593,7 @@ final class SafeNavigationController: UINavigationController, UINavigationContro
 }
 ```
 
-The root cause is starting a second push while the first transition is running, which UIKit does not queue and which can leave the bar and the stack out of sync. Dropping pushes until `didShow` fixes it for the whole app. Also handle it at the source: the row's action can ignore taps while a request for the detail is loading. Only pushes set the flag, so a cancelled swipe-back, which ends without a `didShow` for a new controller, cannot leave it stuck.
+The root cause is a second push while the first transition is running. On iOS 26 and 27 UIKit accepts it: both screens arrive and the bar matches the stack. Older versions could also leave the bar and the stack out of sync. Dropping pushes until `didShow` fixes it for the whole app, but it also drops pushes you want, such as the second screen of a deep link, and Apple's advice since iOS 18 is to push whether a transition is running or not. So prefer to handle it at the source: the row's action can ignore taps while a request for the detail is loading. Only pushes set the flag, so a cancelled swipe-back, which ends without a `didShow` for a new controller, cannot leave it stuck.
 
 ### Problem 3: A pull-to-expand card with a scrubbable animation
 

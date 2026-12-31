@@ -41,7 +41,7 @@ Consequences:
 - UI tests are **black box**. You cannot `@testable import` the app or reach its objects. To control state you pass **launch arguments** and **launch environment**, which the app reads at startup.
 - Elements are found through the **accessibility hierarchy**, so what XCUITest sees is what VoiceOver sees: labels, values, traits, frames and `accessibilityIdentifier`.
 - **Queries are lazy**. `app.buttons["login.submit"]` is a description, not an element. It is resolved against a fresh snapshot each time you use it, so it always reflects the current screen. The cost is that every resolution takes a round trip.
-- Before each action, XCTest **waits for the app to become idle**: the main run loop quiet and animations finished. Endless animations (a looping shimmer, a spinner that never stops) make every action wait until a timeout, which is a common cause of very slow UI tests.
+- Before each action, XCTest **waits for the app to become idle**: the main run loop quiet and animations finished. A `UIView.animate` with `.repeat` never finishes, so every action waits until a timeout (two minutes per tap on iOS 26 and 27), which is a common cause of very slow UI tests. Repeating layer animations, `UIActivityIndicatorView` and SwiftUI's `repeatForever` don't hold it up.
 
 ### Finding elements
 
@@ -377,7 +377,7 @@ The `.xctestrun` file name includes the test plan name when the scheme uses test
 > "Find the button by its label." Labels are localised and should change when copy changes. Tests should use accessibility identifiers, which users never see.
 
 > [!WARNING]
-> An infinite animation (a skeleton shimmer, a looping Lottie) keeps the app from ever becoming idle, so every XCUITest action waits for the idle timeout. Disable such animations in UI test mode.
+> A skeleton shimmer built with `UIView.animate` and `.repeat` keeps the app from ever becoming idle, so every XCUITest action waits for the idle timeout. Disable such animations in UI test mode with `UIView.setAnimationsEnabled(false)`.
 
 > [!TRAP]
 > "Snapshot tests failed on CI but pass on my Mac, so CI is broken." Image snapshots depend on the simulator model, OS version and rendering stack. Record and verify on the same pinned configuration, use perceptual precision for tiny rendering noise, and treat OS upgrades as a deliberate re-record.
@@ -425,7 +425,7 @@ Wait for **conditions**, not time:
 - `wait(for: \.isHittable, toEqual: true, timeout:)` (Xcode 16+) for any key path, such as a button becoming enabled.
 - `XCTNSPredicateExpectation` for compound conditions.
 
-A wait returns as soon as the condition holds, so generous timeouts cost nothing on fast runs. `sleep(2)` always costs two seconds and still fails when CI needs three. If waits regularly approach their timeouts, the real fix is in the app: stubbed responses that return immediately, and no endless animations in test mode.
+A wait returns as soon as the condition holds, so generous timeouts cost nothing on fast runs. `sleep(2)` always costs two seconds and still fails when CI needs three. If waits regularly approach their timeouts, the real fix is in the app: stubbed responses that return immediately, and no endless `UIView` animations in test mode.
 
 ### Q5. How do you make the app start in a known state for UI tests?
 
@@ -443,7 +443,7 @@ The usual causes, roughly in order of frequency:
 
 1. **Real network or shared backend data**: stub every request.
 2. **Timing**: fixed sleeps, or no wait for asynchronous updates. Wait for conditions.
-3. **Animations**: transitions that are still running when the next action happens, or endless animations that stop the app from becoming idle. Disable them in test mode.
+3. **Animations**: transitions that are still running when the next action happens, or endless `UIView` animations that stop the app from becoming idle. Disable them in test mode.
 4. **System alerts**: permission and notification prompts covering the UI. Pre-grant what `xcrun simctl privacy` supports (not notifications), handle with `addUIInterruptionMonitor`, or tap through the springboard application.
 5. **Leaked state**: Keychain, defaults or files from a previous test. Reset at launch.
 6. **Hit-testing**: the element exists but is off screen, behind the keyboard or covered. Scroll to it and check `isHittable`.
@@ -615,7 +615,7 @@ final class CheckoutUITests: XCTestCase {
 }
 ```
 
-The scenario makes the app serve fixtures and start with an empty cart and a saved card, so the test needs no backend. Identifiers replace labels and positions. Each step waits for the specific state it depends on, so the test is as fast as the app allows and tolerant of a slow CI machine. In a larger suite, the steps would move into page objects.
+The scenario makes the app serve fixtures and start with an empty cart and a saved card, so the test needs no backend. Identifiers replace labels and positions. The tab bar button gets its identifier from `tabBarItem.accessibilityIdentifier` in UIKit. In SwiftUI, a `Tab` with a `value` passes its identifier on in iOS 27, but not in iOS 26, where you look the button up by its label. Each step waits for the specific state it depends on, so the test is as fast as the app allows and tolerant of a slow CI machine. In a larger suite, the steps would move into page objects.
 
 ### Problem 2: A snapshot helper for a team-wide matrix
 
