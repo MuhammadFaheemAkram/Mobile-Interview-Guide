@@ -1,0 +1,511 @@
+# Code questions of the drill. See "Code questions" in docs/content-guide.md.
+- id: correction-overwritten-by-model
+  topic: phone-or-cloud/phone-cloud-both-or-none
+  language: dart
+  ask: "A model read the colour \"blue\". Ada wasn't sure, so she emptied the field by hand. After the next run, it says \"blue\" again. Tap the line to change."
+  code: |
+    enum Origin { rules, phone, cloud, person }
+    typedef Field = ({String? value, Origin origin});
+
+    Field merge(Field? saved, Field fresh) {
+      if (saved == null) return fresh;
+      final byHand = saved.origin == Origin.person;
+      if (byHand && saved.value != null) return saved;
+      if (fresh.value == null) return saved;
+      return fresh;
+    }
+  bug: 7
+  why: "An empty field that a person emptied is an answer too: \"I don't know\". This line protects only corrections with a value, so the next run fills in what Ada had removed."
+  fix: "  if (byHand) return saved;"
+  fine:
+    - line: 5
+      why: "No saved field means that this is the first run, so there's nothing to protect."
+    - line: 8
+      why: "The new run found nothing, so the older value stays. That's better than losing a result because of one weak run."
+    - line: 6
+      why: "Asking for the origin is right. It's stored for each field, because people often correct only one of them."
+
+- id: retry-against-the-limit
+  topic: phone-or-cloud/cloud-models-from-an-app
+  language: python
+  ask: "Each account gets 2 answers a day. The network is bad, so the app sends a tap again with the same id. What does this print?"
+  code: |
+    used, answers = {}, {}
+
+    def explain(user, tap, word):
+        if used.get(user, 0) >= 2:
+            return "limit"
+        used[user] = used.get(user, 0) + 1
+        if tap not in answers:
+            answers[tap] = f"about {word}"
+        return answers[tap]
+
+    for tap, word in [("t1", "gehen"), ("t1", "gehen"),
+                      ("t2", "sehen"), ("t1", "gehen")]:
+        print(explain("ana", tap, word))
+  right:
+    text: |-
+      about gehen
+      about gehen
+      limit
+      limit
+    why: "The count goes up before the code looks for a stored answer. So Ana pays for the retry, and her second word gets nothing. Look for the stored answer first, then check the limit."
+  wrong:
+    - text: |-
+        about gehen
+        about gehen
+        about sehen
+        about gehen
+      why: "This is what you want, with free retries. For that, the stored answer must be found before the limit is checked and counted."
+    - text: |-
+        about gehen
+        about gehen
+        about sehen
+        limit
+      why: "The count isn't inside the `if`. It goes up for each call that passes the limit, new answer or not."
+    - text: |-
+        about gehen
+        about gehen
+        limit
+        about gehen
+      why: "The answer for `t1` is stored, but the function returns at the limit before it looks there."
+
+- id: same-text-five-times
+  topic: system-models/foundation-models-in-depth
+  language: swift
+  ask: "For `.later`, the app sends the same text again, up to five times. With a few texts all five tries fail, day after day. Tap the line to change."
+  code: |
+    func reaction(to error: any Error) -> Reaction {
+        switch error {
+        case LanguageModelError.contextSizeExceeded:
+            return .shorten
+        case LanguageModelError.rateLimited(let info):
+            return .later(info.resetDate)
+        case LanguageModelError.timeout:
+            return .later(nil)
+        case LanguageModelError.guardrailViolation:
+            return .later(nil)
+        case LanguageModelError.refusal:
+            return .explain("Please fill in the form.")
+        default:
+            return .bug
+        }
+    }
+  bug: 10
+  why: "A guardrail looks at the text, and the text is the same each time. Trying again costs battery and usually ends the same way. The person needs a friendly sentence and a way to go on without the model."
+  fix: "        return .explain(\"Please fill in the form.\")"
+  fine:
+    - line: 6
+      why: "The rate limit is over at some point, and the error can say when. The same text can work after that."
+    - line: 8
+      why: "A timeout depends on the moment and not on the text, so a later try makes sense."
+    - line: 4
+      why: "A text that's too long fails each time as well, but it isn't sent again unchanged. It's made shorter first."
+
+- id: error-flash-on-second-tap
+  topic: system-models/gemini-nano-in-depth
+  language: kotlin
+  ask: "Whoever taps \"Shorten\" twice, quickly, sees \"Try again later\" for a moment. Then the second text appears as it should. Tap the line to change."
+  code: |
+    fun shorten(recipe: String) {
+        job?.cancel()
+        job = viewModelScope.launch {
+            try {
+                var text = ""
+                model.generateContentStream(ask(recipe))
+                    .collect { part ->
+                        text += part.candidates[0].text
+                        ui.value = ShortenUi.Writing(text)
+                    }
+                ui.value = ShortenUi.Done(text)
+            } catch (e: Exception) {
+                ui.value = ShortenUi.Ready(Hint.TRY_LATER)
+            }
+        }
+    }
+  bug: 12
+  why: "Cancelling a coroutine throws a `CancellationException` inside it, and `Exception` catches that too. So the first job, which nobody wants any more, still paints an error on the screen. Catch only the errors of the model."
+  fix: "        } catch (e: GenAiException) {"
+  fine:
+    - line: 2
+      why: "The second tap must stop the first answer, or two texts mix on the screen."
+    - line: 8
+      why: "This stream sends pieces and not the whole text so far, so adding them up is right."
+    - line: 5
+      why: "The text belongs to one request. As a field of the class, it would still hold the first answer."
+
+- id: vote-over-three-frames
+  topic: your-own-models/small-classic-models
+  language: python
+  ask: "A camera app shows a label when it has the majority in the last three frames. What does this print?"
+  code: |
+    from collections import deque
+
+    frames = deque(maxlen=3)
+    shown = "?"
+
+    def see(label):
+        global shown
+        frames.append(label)
+        if frames.count(label) >= 2:
+            shown = label
+        return shown
+
+    camera = ["ripe", "ripe", "green", "ripe",
+              "green", "green"]
+    print(*[see(label) for label in camera])
+  right:
+    text: "? ripe ripe ripe green green"
+    why: "At the fifth frame, the last three are green, ripe, green, so green has two votes. A single green frame in the middle changes nothing."
+  wrong:
+    - text: "? ripe ripe ripe ripe green"
+      why: "This would need two equal frames in a row. The vote counts two of the last three, with another one between them."
+    - text: "ripe ripe green ripe green green"
+      why: "That's the raw result of each frame, with all its flicker. The first frame alone has only one vote."
+    - text: "? ripe ? ripe green green"
+      why: "One green frame has too few votes, but `shown` isn't reset then. The last clear label stays on the screen."
+
+- id: count-the-try-too-late
+  topic: your-own-models/shipping-your-own-language-model
+  language: dart
+  ask: "On small phones, the system ends the app while the model loads. After two such tries, the app should show a form without the model. But it dies at every start. Tap the line that's in the wrong place."
+  code: |
+    Future<Model?> openModel(Store store) async {
+      final lost = await store.read('lost') ?? 0;
+      if (lost >= 2) return null;    // form without model
+      try {
+        final model = await loadModel();
+        await store.write('lost', 0);
+        return model;
+      } catch (_) {
+        await store.write('lost', lost + 1);
+        return null;
+      }
+    }
+  bug: 9
+  why: "When the system ends the process, no `catch` runs, so the count stays 0 for ever. Write the try down before loading, and take it back after a success."
+  fix: |-
+    // moved up, before the line with loadModel()
+    await store.write('lost', lost + 1);
+  fine:
+    - line: 6
+      why: "This one is in the right place. A model that has loaded proves that the phone can do it, so the count starts again."
+    - line: 3
+      why: "The check comes before loading, as it should. It only never gets to see a 2."
+    - line: 8
+      why: "A damaged file does throw an error that you can catch. It just isn't what happens here."
+
+- id: old-half-new-whole
+  topic: your-own-models/downloading-and-updating-models
+  language: python
+  ask: "A download of 586 MB pauses at 200 MB. Meanwhile, a new model of the same size gets the same address. After going on, the file has 786 MB. Tap the line to change."
+  code: |
+    def resume(part, url, tag, wanted_sha):
+        have = part.stat().st_size
+        reply = get(url, headers={
+            "Range": f"bytes={have}-",
+            "If-Range": tag,
+        })
+        with part.open("ab") as file:
+            for block in reply.blocks():
+                file.write(block)
+        if sha256_of(part) != wanted_sha:
+            part.unlink()
+            return "start again"
+        part.rename(part.with_suffix(".ready"))
+        return "ready"
+  bug: 7
+  why: "The tag no longer fits, so the server rightly sends the whole new file with status 200. This line appends it to the old 200 MB. Only status 206 means \"here is the rest\"."
+  fix: |-
+    mode = "ab" if reply.status == 206 else "wb"
+    with part.open(mode) as file:
+  fine:
+    - line: 5
+      why: "This header saves you. Without it, the server would send the last 386 MB of the new file, and the size would even look right."
+    - line: 11
+      why: "Nobody can repair a mixed file, because it isn't known where it's wrong. Deleting it is right."
+    - line: 4
+      why: "The first missing byte has the number `have`, since bytes are counted from 0."
+
+- id: long-vector-wins
+  topic: your-own-models/search-on-the-phone
+  language: python
+  ask: "Small invented vectors for three notes: the first number stands for engine, the second for kitchen. What does this print?"
+  code: |
+    def dot(a, b):
+        return sum(x * y for x, y in zip(a, b))
+
+    notes = {
+        "engine is dead": [2, 0],
+        "clean the stove": [0, 3],
+        "whole trip": [4, 6],
+    }
+    question = [1, 0]            # "motor won't start"
+
+    ranking = sorted(
+        notes, reverse=True,
+        key=lambda name: dot(question, notes[name]))
+    print(ranking[0], "|", ranking[-1])
+  right:
+    text: "whole trip | clean the stove"
+    why: "The products are 2, 0 and 4. A long vector wins although its direction is mostly kitchen. Bring each vector to length 1 when you save it, and the engine note comes first."
+  wrong:
+    - text: "engine is dead | clean the stove"
+      why: "This is the ranking by direction, which you want. The plain product gives it only when all vectors have the same length."
+    - text: "engine is dead | whole trip"
+      why: "This is the ranking by distance between the points. The product rewards the long vector and doesn't punish it."
+    - text: "clean the stove | whole trip"
+      why: "That's the order from small to large. `reverse=True` puts the largest product first."
+
+- id: mila-was-asked-anyway
+  topic: siri-and-gemini/app-intents-for-siri
+  language: swift
+  ask: "Siri asks: \"Ask Mila to take Saturday?\" Lena says no. Mila gets the message anyway. Tap the line to change."
+  code: |
+    func perform() async throws
+        -> some IntentResult & ProvidesDialog {
+        guard let colleague else {
+            throw $colleague.needsValueError("Who?")
+        }
+        try? await requestConfirmation(
+            dialog: "Ask \(colleague.name)?")
+        try await rota.offer(
+            shiftID: shift.id, to: colleague.id)
+        return .result(dialog: "Done, I asked.")
+    }
+  bug: 6
+  why: "A no arrives as an error: `requestConfirmation` throws, and that should end `perform()`. The question mark in `try?` turns the error into nothing, so the code goes on as if Lena had said yes."
+  fix: "    try await requestConfirmation("
+  fine:
+    - line: 4
+      why: "This error isn't a failure. It makes the system ask \"Who?\" and then run the intent again with the answer."
+    - line: 8
+      why: "`try` is right here. If the server refuses, the person mustn't hear \"Done\"."
+    - line: 10
+      why: "This line runs only after a successful offer. It's wrong today only because the no was swallowed before."
+
+- id: no-basil-found
+  topic: siri-and-gemini/appfunctions-for-gemini
+  language: kotlin
+  ask: "In the unit test, `findPlants(\"basil\")` finds two plants. When the assistant calls the function with the same name and nothing else, it gets an empty list. Tap a line that has to change."
+  code: |
+    /**
+     * Finds plants by name, such as "basil".
+     *
+     * @param name Part of the name.
+     * @param limit The most plants to return.
+     */
+    @AppFunctionDeclaration(isDescribedByKDoc = true)
+    suspend fun findPlants(
+        name: String,
+        limit: Int = 20,
+    ): List<PlantHit> = withContext(Dispatchers.IO) {
+        plants.search(name).take(limit)
+    }
+  bug: [10, 12]
+  why: "Kotlin fills in a default where the call is compiled, as in the unit test. The assistant isn't such a caller: a missing number arrives as 0, and `take(0)` gives an empty list. Make it nullable and choose the 20 inside."
+  fix: |-
+    limit: Int? = null,
+    // and below:
+    plants.search(name).take(limit ?: 20)
+  fine:
+    - line: 9
+      why: "The assistant did send the name. A parameter without a default says that it's needed, and that's right."
+    - line: 11
+      why: "The database works on another thread, so the app doesn't freeze. The result is the same."
+    - line: 5
+      why: "The model reads this text, so it could say more, such as \"leave it out for 20\". But the 0 would still arrive."
+
+- id: undo-after-a-repeat
+  topic: siri-and-gemini/actions-an-assistant-may-take
+  language: dart
+  ask: "The sauna is at 20 degrees. An assistant sets it to 80, and the person taps \"Undo\" once. What does this print?"
+  code: |
+    var target = 20;
+    final before = <int>[];
+
+    void heat(int degrees) {
+      before.add(target);
+      target = degrees;
+    }
+
+    void undo() {
+      if (before.isNotEmpty) target = before.removeLast();
+    }
+
+    void main() {
+      heat(80);     // the answer gets lost on the way
+      heat(80);     // so the assistant calls again
+      undo();
+      print('$target $before');
+    }
+  right:
+    text: "80 [20]"
+    why: "Setting 80 twice is harmless, but the second call saves 80 as the state from before. So one undo goes from 80 to 80. Save the old state only when the value really changes."
+  wrong:
+    - text: "20 []"
+      why: "This is what the person expects. For that, the repeated call mustn't add an entry of its own."
+    - text: "20 [80]"
+      why: "This would take back the oldest entry first. `removeLast` takes the newest, and that's the 80 of the repeated call."
+    - text: "80 [20, 80]"
+      why: "`removeLast` returns the entry and also takes it out of the list, so only the 20 is left."
+
+- id: last-words-never-shown
+  topic: flutter-and-react-native/ai-in-a-flutter-app
+  language: dart
+  ask: "Each event holds the whole text so far. To save repaints, the screen gets at most ten a second. Now many answers end in the middle of a sentence. Tap the line that loses the end."
+  code: |
+    Stream<String> calm(Stream<String> source) async* {
+      const slot = Duration(milliseconds: 100);
+      final watch = Stopwatch()..start();
+      var shownAt = -slot;
+      await for (final text in source) {
+        if (watch.elapsed - shownAt < slot) continue;
+        shownAt = watch.elapsed;
+        yield text;
+      }
+    }
+  bug: 6
+  why: "If the last event comes less than 100 milliseconds after the last shown text, it's dropped, and no later event brings its words. Keep the newest dropped text, and send it when the source ends."
+  fix: |-
+    if (watch.elapsed - shownAt < slot) {
+      held = text;
+      continue;
+    }
+    held = null;
+    // after the loop:
+    // if (held != null) yield held;
+  fine:
+    - line: 4
+      why: "This lets the first text through at once. With zero, the first words would have to wait for the first slot."
+    - line: 8
+      why: "Sending only the newest text is right. Each event holds everything before it, so skipped ones in the middle lose nothing."
+    - line: 7
+      why: "The slot counts from the last text that was shown. Counting from each event would let nothing through in a fast stream."
+
+- id: one-error-blocks-the-line
+  topic: flutter-and-react-native/ai-in-a-react-native-app
+  language: typescript
+  ask: "The model can answer one question at a time, so this class lets them wait in line. One answer failed. Since then, every question fails with the same old error. Tap the line to change."
+  code: |
+    class OneAtATime {
+      #tail: Promise<unknown> = Promise.resolve();
+
+      run<T>(
+        job: (signal: AbortSignal) => Promise<T>,
+        signal: AbortSignal,
+      ): Promise<T> {
+        const turn = this.#tail.then(() => {
+          signal.throwIfAborted();
+          return job(signal);
+        });
+        this.#tail = turn;
+        return turn;
+      }
+    }
+  bug: 12
+  why: "`then` with one function skips that function when the promise before it failed, and passes the error on. So no later job starts. The end of the line must be a promise that never fails."
+  fix: "    this.#tail = turn.catch(() => {});"
+  fine:
+    - line: 13
+      why: "The caller gets the promise with the error, because their screen has to react to it. Only the line must forget it."
+    - line: 9
+      why: "Whoever left the screen while waiting shouldn't start the model any more. This error belongs to that one caller."
+    - line: 8
+      why: "Waiting for the end of the line is the whole idea. Without it, two jobs would run at the same time."
+
+- id: busy-counted-as-wrong
+  topic: quality-and-trust/testing-ai-in-an-app
+  language: python
+  ask: "Each night, 100 cases run on a phone. Last night the score fell from 88 to 71, with the same prompt and model. For 19 cases, the phone was busy and gave no answer. Tap the line to change."
+  code: |
+    def score(cases, ask_phone):
+        results = []
+        for case in cases:
+            try:
+                answer = ask_phone(case.text)
+                results.append(answer == case.expected)
+            except PhoneBusy:
+                results.append(False)
+        if len(results) < len(cases):
+            return "not valid, run again"
+        return f"{sum(results)} of {len(results)}"
+  bug: 8
+  why: "`False` says that the answer was wrong, but there was no answer. The score then measures how busy the phone was. Without this entry, the check below notices the missing cases and calls the run invalid."
+  fix: "            pass   # no answer, so no result"
+  fine:
+    - line: 9
+      why: "A run with missing answers can't be compared with last night's. This check is right, but line 8 keeps it from ever working."
+    - line: 6
+      why: "Comparing exactly is fine when the answer is one value from a fixed list, such as the animal."
+    - line: 7
+      why: "Catching this one error is right, or a single busy moment would end the whole night's run."
+
+- id: unknown-models-first
+  topic: quality-and-trust/releasing-and-watching-ai-features
+  language: dart
+  ask: "The rules say for which share of phones the AI feature is on. The star stands for models that nobody has tested. What does this print?"
+  code: |
+    const rules = [
+      ('core3', 100),
+      ('*', 10),
+      ('nano3', 0),     // swaps names, switched off
+    ];
+
+    int share(String model) {
+      for (final (name, percent) in rules) {
+        if (name == model || name == '*') return percent;
+      }
+      return 0;
+    }
+
+    void main() {
+      final models = ['core3', 'nano3', 'core4'];
+      print(models.map(share).join(' '));
+    }
+  right:
+    text: "100 10 10"
+    why: "The first rule that fits wins, and the star fits every model. So the rule for `nano3` is never reached, and 10 percent of these phones still swap names. The star belongs in the last line."
+  wrong:
+    - text: "100 0 10"
+      why: "This is what the author wanted. It needs the star in the last line, or code that looks for the exact name first."
+    - text: "100 10 0"
+      why: "`core4` has no line of its own, but the star catches it. The 0 at the end is only reached when no rule fits."
+    - text: "100 0 0"
+      why: "The loop returns at the first rule that fits. For `nano3` and for `core4`, that's the star with its 10."
+
+- id: diary-text-in-the-error
+  topic: quality-and-trust/privacy-and-store-rules
+  language: typescript
+  ask: "Only allowed fields may leave this diary app. Still, the crash service shows: `Unexpected token 'W', \"Wine at Marta's\" is not valid JSON`. Tap the line that lets the text out."
+  code: |
+    const ALLOWED = ['feature', 'ms', 'error', 'model'];
+
+    function clean(event: Record<string, unknown>) {
+      return Object.fromEntries(
+        Object.entries(event)
+          .filter(([key]) => ALLOWED.includes(key)));
+    }
+
+    function readAnswer(answer: string, ms: number) {
+      try {
+        return JSON.parse(answer);
+      } catch (error) {
+        send(clean({
+          feature: 'sort-entry', ms,
+          error: String(error),
+          answer,
+        }));
+        return null;
+      }
+    }
+  bug: 15
+  why: "The key `error` is allowed, but its value is free text, and the parser quotes what it couldn't read. Send a code from a short fixed list, and let `clean` check the value too."
+  fix: "      error: 'bad_json',"
+  fine:
+    - line: 16
+      why: "It looks worse, but `answer` isn't on the list, so `clean` takes it out. Better not to pass it at all."
+    - line: 6
+      why: "Letting through only known keys is safer than searching for forbidden ones. It just doesn't look at the values."
+    - line: 11
+      why: "Parsing may fail, since a model can answer with plain text. The `catch` below is there for that."

@@ -4,10 +4,11 @@ group: Into AI
 from: [ios, android, flutter, react-native]
 summary: >-
   For engineers who stay in mobile and want to own the AI features in their app. You learn enough about models to make good
-  decisions, and a lot about screens, streaming, on-device models and privacy.
+  decisions, and a lot about models on the phone, screens, Siri and Gemini, tests and privacy.
 outcome:
   - Choose between a model on the phone, a model on the server and no model at all
   - Build a chat or summary feature that feels fast and admits when it is unsure
+  - Let Siri and Gemini use your app, and decide what they may do
   - Talk with the backend team about cost, limits and safety as an equal
 gaps:
   - The samples for the server side are in Python. You can read them with app experience, but this path doesn't teach the language.
@@ -36,6 +37,21 @@ stages:
       - ai-engineering/tool-calling/tool-calling-fundamentals
     build: Pick one feature of your app and write one page about it. What would the model do, what must it never do, and what would a thousand uses cost?
     ready: You can say no to a bad AI idea, and give a better one.
+  - stage: phone-or-cloud
+    title: Decide where it runs
+    why: >-
+      This is the first question of nearly every interview about AI in apps, and the most expensive mistake in a real one. You
+      learn to answer it with your own numbers.
+    know:
+      mobile: You know your users' phones, the crash reports and the release cycle. Those facts decide more here than model rankings.
+    topics:
+      - mobile-ai/phone-or-cloud/phone-cloud-both-or-none
+      - mobile-ai/phone-or-cloud/cloud-models-from-an-app
+      - mobile-ai/phone-or-cloud/memory-battery-and-heat
+    more:
+      - mobile-ai/start-here/what-mobile-ai-work-looks-like
+    build: Take your feature from the last stage. Count how many of your users have a phone with a system model, and write down what the others get.
+    ready: You can defend phone, cloud, both or none for your feature, with three numbers.
   - stage: ai-screens
     title: Screens people trust
     why: >-
@@ -62,11 +78,38 @@ stages:
       mobile: Memory, battery, app size and old devices are your subjects. They decide more here than the quality of the model.
     topics:
       - ai-engineering/open-models-and-fine-tuning/on-device-ai-for-mobile
-      - ai-engineering/open-models-and-fine-tuning/open-weight-models
+      - for: [ios, flutter, react-native]
+        topic: mobile-ai/system-models/foundation-models-in-depth
+      - for: [android, flutter, react-native]
+        topic: mobile-ai/system-models/gemini-nano-in-depth
+      - for: flutter
+        topic: mobile-ai/flutter-and-react-native/ai-in-a-flutter-app
+      - for: react-native
+        topic: mobile-ai/flutter-and-react-native/ai-in-a-react-native-app
+      - mobile-ai/your-own-models/small-classic-models
     more:
-      - ai-engineering/open-models-and-fine-tuning/serving-models
+      - mobile-ai/system-models/tools-images-and-larger-models
+      - mobile-ai/your-own-models/shipping-your-own-language-model
+      - mobile-ai/your-own-models/downloading-and-updating-models
+      - mobile-ai/your-own-models/search-on-the-phone
+      - ai-engineering/open-models-and-fine-tuning/open-weight-models
     build: Add one small on-device feature, such as a summary or a title, with a fallback for phones that don't support it.
     ready: You can draw which requests stay on the phone, which go to the server and why.
+  - stage: siri-and-gemini
+    title: Let the assistant use your app
+    why: >-
+      Siri and Gemini are starting to run functions of apps. Much of it is still in preview, so you learn what to build today,
+      what can wait, and which actions need a question first.
+    know:
+      mobile: You know deep links, shortcuts and widgets. An assistant is one more way in, but it guesses what the person meant.
+    topics:
+      - for: [ios, flutter, react-native]
+        topic: mobile-ai/siri-and-gemini/app-intents-for-siri
+      - for: [android, flutter, react-native]
+        topic: mobile-ai/siri-and-gemini/appfunctions-for-gemini
+      - mobile-ai/siri-and-gemini/actions-an-assistant-may-take
+    build: Write the list of five actions that an assistant may run in your app. Mark which one needs a question, a screen or an unlocked phone, and build the simplest one.
+    ready: You can say who can use your actions today, and what happens when the assistant picks the wrong record.
   - stage: safe-ai-apps
     title: Private, safe and measured
     why: >-
@@ -75,11 +118,14 @@ stages:
     know:
       mobile: Secure storage, permissions and staged rollouts carry over. Old app versions never update, so keep prompts on the server.
     topics:
-      - ai-engineering/safety-and-security/privacy-and-data-handling
+      - mobile-ai/quality-and-trust/privacy-and-store-rules
       - ai-engineering/safety-and-security/prompt-injection
       - ai-engineering/evals/why-evals-and-how-to-start
-      - ai-engineering/production/releasing-and-changing-models
+      - mobile-ai/quality-and-trust/testing-ai-in-an-app
+      - mobile-ai/quality-and-trust/releasing-and-watching-ai-features
     more:
+      - ai-engineering/safety-and-security/privacy-and-data-handling
+      - ai-engineering/production/releasing-and-changing-models
       - ai-engineering/evals/building-a-test-set
       - ai-engineering/production/cost-control
       - ai-engineering/production/observability
@@ -99,8 +145,8 @@ stages:
       - system-design/the-method/the-45-minute-method
       - system-design/building-blocks/safe-retries
       - ai-engineering/production/architecture-of-an-ai-feature
-      - ai-engineering/system-design/ai-system-design-framework
-      - ai-engineering/system-design/design-a-personal-assistant-app
+      - mobile-ai/design-cases/design-private-voice-notes
+      - mobile-ai/design-cases/design-an-expense-scanner
       - for: ios
         topic: ios/senior-behavioral/ai-in-ios-work
       - for: android
@@ -110,6 +156,9 @@ stages:
       - for: react-native
         topic: react-native/senior-behavioral/ai-in-react-native-work
     more:
+      - ai-engineering/system-design/ai-system-design-framework
+      - ai-engineering/system-design/design-a-personal-assistant-app
+      - mobile-ai/senior-and-behavioural/behavioral-questions-with-star
       - ai-engineering/system-design/design-a-voice-booking-agent
       - ai-engineering/system-design/design-a-customer-support-assistant
     build: Draw your feature with what runs where, what it costs and what the user sees when each part fails.

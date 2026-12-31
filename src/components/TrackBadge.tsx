@@ -6,6 +6,7 @@ const BADGE_TEXT: Record<string, string> = {
   android: 'An',
   flutter: 'Fl',
   'react-native': 'RN',
+  'mobile-ai': 'MA',
   'system-design': 'SD',
   python: 'Py',
   devops: 'DO',

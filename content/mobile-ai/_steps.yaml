@@ -1,0 +1,599 @@
+# Short steps: what each one reads, and the question after it. See docs/content-guide.md.
+- topic: system-models/foundation-models-in-depth
+  steps:
+    - name: "What a session remembers"
+      read: ["Overview", "A session is a document"]
+      id: deleted-on-screen-only
+      ask: "In a recipe chat, someone deletes her second message on the screen: \"I'm allergic to nuts.\" The same session stays open, and the next recipe still avoids nuts. Why?"
+      right: { text: "The message is still in the transcript, which the model reads each time", why: "The list on the screen is yours, the transcript belongs to the session. Only a new session without the message forgets it." }
+      wrong:
+        - { text: "The model has learned the fact and keeps it for this person", why: "Its weights don't change while people use it. It knows only what is in the document of this session." }
+        - { text: "The framework copied the fact into the instructions of the session", why: "Instructions come from you. The framework doesn't collect facts from messages and move them there." }
+        - { text: "The phone's cache still holds the message, but the transcript doesn't", why: "The cache only saves reading time for text that is in the transcript. It's no second memory." }
+    - name: "Whose words get your authority"
+      read: ["Instructions and prompt aren't equal"]
+      id: mail-in-the-instructions
+      ask: "A mail app puts the opened mail into the session's instructions, so that the model takes it more seriously. The task itself stands in the prompt. What is the danger?"
+      right: { text: "A sentence in the mail can steer the model with your authority", why: "The model follows instructions more strongly than prompts. A stranger's text belongs in the prompt." }
+      wrong:
+        - { text: "The mail is cut, because instructions have a much smaller token limit", why: "There's one limit for the whole transcript. Instructions, prompts and answers share it." }
+        - { text: "The mail costs tokens in each request, which it wouldn't in a prompt", why: "Both stand in the transcript, and both count in each request of this session." }
+        - { text: "The model ignores the task, because it only follows the instructions", why: "It follows both. Instructions weigh more, and that's exactly why a stranger's text there is a risk." }
+    - name: "A form with a way out"
+      read: ["Typed answers have the right form, not the right content"]
+      id: due-date-that-nobody-wrote
+      ask: "An app reads letters into a `@Generable` type with the field `dueDate: String`. For letters without any date, the model returns an invented one. Which change makes an honest answer possible?"
+      right: { text: "Make the field optional, so that the model can leave it empty", why: "Now the form has a place for \"there is none\". As long as a value is demanded, the model has to write something." }
+      wrong:
+        - { text: "Describe the field as \"only a date from the letter\"", why: "A description is advice. The form still demands a text, so the model must write one, true or not." }
+        - { text: "Add a guide that allows only real calendar dates", why: "This limits the form. The invented date is then a real calendar date, and still invented." }
+        - { text: "Use greedy sampling, so that nothing is made up", why: "The model then takes the most likely token each time. The most likely date is still an invention." }
+    - name: "Drafts for the eyes only"
+      read: ["Streaming sends snapshots"]
+      id: save-button-too-early
+      ask: "A travel app streams a typed packing list. The button \"Save\" becomes active as soon as `items` is no longer nil, and it saves the snapshot on the screen. What will testers report?"
+      right: { text: "Some saved lists lack the last items they should have", why: "The list was still growing. The button should wait for the final value." }
+      wrong:
+        - { text: "Saved lists contain the first items several times", why: "That happens when code appends snapshots. Here one snapshot is saved, and each holds every item only once." }
+        - { text: "The button never becomes active during the stream", why: "It becomes active early: a partial field gets a value as soon as the model has begun to write it." }
+        - { text: "The app crashes when it reads a partial value", why: "Partial values are ordinary Swift values with optional fields. Reading them is safe, and trusting them isn't." }
+    - name: "Cutting a full conversation"
+      read: ["When the document is full"]
+      id: small-cuts-make-it-slow
+      ask: "To avoid a full context, a chat removes the oldest message after every turn. It never overflows, but now each answer starts later than before. What is the reason?"
+      right: { text: "Each cut changes the beginning, so the phone reads the rest again", why: "What was read before can only be reused while the beginning stays the same. One thorough cut costs this once." }
+      wrong:
+        - { text: "Each cut needs an extra call to the model before the next answer", why: "Making a summary costs such a call. Removing a message is done by your own code, without the model." }
+        - { text: "Each cut unloads the model, so it has to be loaded from storage", why: "Changing the transcript doesn't unload the model. What gets lost is the work of having read the text." }
+        - { text: "Each cut removes facts, so the model needs longer to find an answer", why: "Lost facts make answers worse. The time to the first word depends on loading and reading." }
+    - name: "Errors, sorted by reaction"
+      read: ["One error table for the whole team", "A refusal has two faces"]
+      id: two-taps-one-session
+      ask: "Crash-free, but the log is full of `concurrentRequests`: people tap \"Suggest\" twice, and both taps use the same session. A colleague adds a retry after one second. What is the better repair?"
+      right: { text: "Disable the button while an answer is being written", why: "This error means a mistake in the app's own code. A retry hides it and answers a question that nobody asked twice." }
+      wrong:
+        - { text: "Retry with growing pauses, as you do for `rateLimited`", why: "`rateLimited` comes from the system and passes. This one comes from the button, and comes back with each double tap." }
+        - { text: "Give the second tap a session of its own", why: "Two sessions are right for two independent jobs. Here the phone would do the same job twice." }
+        - { text: "Show \"Please try again later\" and log the case", why: "Nothing is wrong with the phone, and the first answer is on its way. The person did nothing wrong either." }
+    - name: "Hiding the wait"
+      read: ["Waiting, and how to hide it", "Language"]
+      id: best-moment-to-prewarm
+      ask: "In a note app, one person in twenty opens the AI panel. There, people type a wish for some seconds and tap \"Go\". The first answer is slow. Where does `prewarm()` belong?"
+      right: { text: "When the person begins to type in the panel", why: "It's clear by then that they want an answer, and typing gives the phone the second or more that it needs." }
+      wrong:
+        - { text: "At app start, in the background, so that the launch stays fast", why: "The launch may stay fast, but for nineteen of twenty people the model is loaded for nothing." }
+        - { text: "In the tap on \"Go\", directly before the request", why: "Then there's no time to win. Apple says to call it at least one second before the request." }
+        - { text: "After the first answer, so that the next ones are fast", why: "By then the model is loaded and the instructions are read. The slow one was the first." }
+    - name: "Traps, from pinned facts to cut answers"
+      read: ["Pitfalls and interview traps"]
+      id: token-limit-as-style
+      ask: "Summaries are too long for a small widget. A colleague changes nothing in the prompt and sets `maximumResponseTokens` to 40. What will the widget show?"
+      right: { text: "Some summaries that stop in the middle of a sentence", why: "The limit cuts, it doesn't plan. Ask for one sentence, and keep the limit as an emergency brake." }
+      wrong:
+        - { text: "Complete but shorter summaries, with fewer details", why: "For that, the model would have to plan for the limit. Ask for one short sentence in the prompt." }
+        - { text: "No summary for long notes, because the request throws", why: "An error comes when the whole context is full. This limit only ends the answer early." }
+        - { text: "The same long summaries, because the limit is only advice", why: "A description on a field is advice. This limit is enforced, and that's why sentences break off." }
+
+- topic: system-models/gemini-nano-in-depth
+  steps:
+    - name: "A guest of the system's model"
+      read: ["Overview", "Who does what"]
+      id: newer-library-same-model
+      ask: "Answers from Gemini Nano are too weak for a feature. The team updates the ML Kit GenAI library in the app to its newest version. What can this change?"
+      right: { text: "Which functions the app can call, but not the model on the phone", why: "The library belongs to your app, the model to AICore. The system decides when a phone gets another one." }
+      wrong:
+        - { text: "The model too, because the library brings its own version along", why: "The library contains no model. That's why such a feature costs almost no space in your app." }
+        - { text: "The model too, but only after the next download through the app", why: "Your app can ask for the download, but it can't choose the version. That's up to the system." }
+        - { text: "The quota, because the library counts the requests of the app", why: "AICore on the phone counts and decides. A newer library doesn't get you more requests." }
+    - name: "Ready task or own prompt"
+      read: ["Ready tasks or your own prompt", "Three model versions at the same time"]
+      id: proofreading-works-here
+      ask: "On a tester's phone, proofreading with ML Kit's ready task works. Your next feature uses the Prompt API. What does this tell you about the new feature on this phone?"
+      right: { text: "Nothing certain, because the Prompt API has a state of its own", why: "The ready tasks and the Prompt API have separate device lists. Check the state of the one you use." }
+      wrong:
+        - { text: "It will work, because both use the same model in AICore", why: "Both go through AICore, but support is listed for each API. One can be there without the other." }
+        - { text: "It will work, but only with prompts of the ready task's kind", why: "The Prompt API takes any prompt where it's available. The open question is whether it's available." }
+        - { text: "It will work if the phone is newer than a Pixel 9", why: "Age doesn't decide it. A newer phone can have an older model, or none for this API." }
+    - name: "Four states and a shared download"
+      read: ["Four states, and the time between them"]
+      id: download-nobody-started
+      ask: "At the first start of your app on a healthy phone, `checkStatus()` returns \"downloading\". Your app has never asked for a download. What do you make of it?"
+      right: { text: "Another app may have started it, so I show that it's getting ready", why: "The model is shared by all apps. Your screen must be able to begin in the middle of a download." }
+      wrong:
+        - { text: "The status is wrong at the first call, so I ask until it changes", why: "The status is right. It describes the phone's shared model, not what your app has done." }
+        - { text: "My app's own copy is coming, so I wait for the installation to end", why: "Apps have no copy of Gemini Nano. One model on the phone serves all of them." }
+        - { text: "An old download hangs, so I hide the feature until the next update", why: "Nothing points to a problem. The feature may be ready in some minutes, so say that." }
+    - name: "Errors by how long they last"
+      read: ["Errors, sorted by how long they last"]
+      id: wartime-letter-policy
+      ask: "A family archive app shortens old letters. One letter from a war fails with a policy error, twice. Other letters work. What does the screen offer for this one?"
+      right: { text: "The full letter, with the note that there's no short version", why: "The error belongs to this text, so the way without AI is the answer here. The feature stays for all others." }
+      wrong:
+        - { text: "A retry button, because the next answer may pass the check", why: "The same text will probably fail again. A retry makes sense for errors that pass with time." }
+        - { text: "A message that the letter breaks the rules for content", why: "It sounds like blame, and it may be false: an ordinary old letter can hit such a filter." }
+        - { text: "No AI button for any letter until the app starts again", why: "That's the reaction to \"not on this phone\". Here the phone and the model work." }
+    - name: "Only while somebody looks"
+      read: ["The foreground rule"]
+      id: four-hundred-articles
+      ask: "Product wants short versions of a user's 400 saved articles, made with the Prompt API of Gemini Nano on Android phones of December 2026. Which plan works?"
+      right: { text: "Shorten an article when it's opened, and store the result", why: "The user looks at the app then, so the call is allowed. The stored result saves the second call." }
+      wrong:
+        - { text: "A nightly job with WorkManager while the phone is charging", why: "The scheduler starts the job, and the call to the model is refused in the background." }
+        - { text: "A job with WorkManager that does ten articles an hour", why: "A slower pace helps against the quota. The background rule refuses the first call already." }
+        - { text: "A loop that starts with the app and goes on when the user leaves", why: "Once the app is in the background, calls are refused, and a loop of 400 also runs into the quota." }
+    - name: "One budget for both directions"
+      read: ["Tokens: one budget for both directions"]
+      id: room-for-the-text
+      ask: "`getTokenLimit()` returns 4,000. Your rules need 300 tokens, and the answer may get up to 500 long. Prefix caching works on this phone. How long may the user's text be?"
+      right: { text: "3,200 tokens, because rules and answer count too", why: "Input and output share one limit. Plan from the answer backwards, then subtract your own rules." }
+      wrong:
+        - { text: "3,700 tokens, because the answer has its own limit", why: "It hasn't. With 3,700 tokens of text and the rules, nothing is left, and the answer has no room." }
+        - { text: "3,500 tokens, because cached rules no longer count", why: "Caching saves the time of reading them again. The rules still take their place in the limit." }
+        - { text: "4,000 tokens, because the limit is for the user's text", why: "The limit is for everything: your rules, the text and the answer together." }
+    - name: "A valid object with a wrong number"
+      read: ["Typed answers without a guarantee"]
+      id: digits-swapped-in-the-form
+      ask: "An app fills a payment form from a mail. The typed object arrives complete and without an error. The mail says 4,280, the object says 4,820. Which check finds this?"
+      right: { text: "Look for the object's number in the text of the mail", why: "Plain code can do it, on every phone. A number that isn't in the source needs a person's eyes." }
+      wrong:
+        - { text: "Validate the object against the schema once more", why: "4,820 is a perfectly valid number. A schema knows the form and not the mail." }
+        - { text: "Catch the error codes for structured output", why: "They report broken or unfinished objects. This one is complete, so there's no error to catch." }
+        - { text: "Check each field for null before the form is shown", why: "This finds missing values. A wrong value is there, and it looks as tidy as a right one." }
+    - name: "Traps, from one catch to phone lists"
+      read: ["Pitfalls and interview traps"]
+      id: table-of-phone-limits
+      ask: "Your app contains a table of phone names with their token limits, copied from a web page. Half a year later, answers break off on some of these phones. What repairs it for good?"
+      right: { text: "Ask each phone for its limit at run time, and log the model's name with it", why: "The model on a phone can change through the system. The phone knows its current limit, a table doesn't." }
+      wrong:
+        - { text: "Load the table from your server, so that it can be corrected any day", why: "You'd correct it after users have noticed. And the same phone name can have different models." }
+        - { text: "Use the smallest limit in the table for all phones", why: "It wastes room on most phones, and nobody promises that the next model isn't below it." }
+        - { text: "Sort the table by Android version in place of phone names", why: "The model also depends on memory and on the state of AICore, so the version alone doesn't tell you." }
+
+- topic: phone-or-cloud/cloud-models-from-an-app
+  steps:
+    - name: "Two kinds of keys"
+      read: ["Overview", "A key in the app is a public key"]
+      id: firebase-key-in-the-scan
+      ask: "A security scan finds a Firebase key in your app package. It's restricted to Firebase's services, and calls to the model also need a check that they come from your app. No provider key is inside. What do you do about the finding?"
+      right: { text: "Leave the key in, and explain that it only names the project", why: "With this restriction, it doesn't authorise a call by itself. A key that also opens the Gemini API must never be in an app." }
+      wrong:
+        - { text: "Revoke the key today, as you would with a provider's key", why: "A provider key opens your whole account, so it must go. This one is made to be visible in an app." }
+        - { text: "Move the key into native code, where the scan doesn't find it", why: "Hiding changes nothing: the app has to send it, and the owner of the phone can watch that." }
+        - { text: "Load the key after login, so that only customers receive it", why: "Every customer could still copy it. And there's no need, because this key isn't a secret." }
+    - name: "Endpoints that nobody wants to steal"
+      read: ["An open proxy is the same mistake with a server"]
+      id: second-feature-second-endpoint
+      ask: "A travel app's server has the endpoint `explain_visa_rule`. A second AI feature shall write packing lists. A copied request should stay nearly worthless. What do you add?"
+      right: { text: "An endpoint `packing_list` that takes only the id of a trip", why: "The server chooses prompt, model and length. A thief gets packing lists for trips, and nothing else." }
+      wrong:
+        - { text: "An endpoint `generate` that takes the feature's prompt from the app", why: "Whoever copies the request can send another prompt. That's a free general model at your cost." }
+        - { text: "An endpoint `chat` for people with a login, with a length limit", why: "A login says who asks. One account is enough to use a free prompt for something else." }
+        - { text: "A field for extra instructions in the endpoint that exists", why: "The extra field is a free prompt with another name, and now the old feature is open too." }
+    - name: "Four questions for each request"
+      read: ["Four questions for each request"]
+      id: paid-twice-in-the-tunnel
+      ask: "A train enters a tunnel. The server has made the answer, but it never reaches the phone. The app tries again by itself, and you pay the model twice. What prevents the second payment?"
+      right: { text: "An id made once per tap, and the answer stored under user and id", why: "The retry carries the same id, so the server sends the stored answer without a new call." }
+      wrong:
+        - { text: "An id made for each request, and a list of the ids already seen", why: "The retry is a new request with a new id. The server can't see that it belongs to the same tap." }
+        - { text: "An attestation token that the server accepts only one time", why: "It stops recorded requests of strangers. Your own app gets a new token for the retry, and you pay again." }
+        - { text: "A longer waiting time in the app before it sends the request again", why: "It makes retries rarer. When the answer is lost, the second request still costs a second call." }
+    - name: "Limits that protect the bill"
+      read: ["Limits that match the feature"]
+      id: script-over-the-weekend
+      ask: "Each account may send 20 requests a minute. Honest people need at most 15 a day. A script takes over one account from Friday to Monday. Which one change reduces the cost most?"
+      right: { text: "30 requests a day for each account", why: "Today the script can send 28,800 a day. With this limit it's 30, and no honest user notices." }
+      wrong:
+        - { text: "5 requests a minute for each account", why: "It sounds strict and still allows 7,200 a day. A limit per minute protects the server, not the bill." }
+        - { text: "Attestation for each request of the account", why: "It asks whether it's your real app. A script can also tap the real app on a real phone." }
+        - { text: "Half the length for the text in each request", why: "Each call gets a little cheaper, and there are still 28,800 of them a day." }
+    - name: "Gateway or own backend"
+      read: ["Own backend or Firebase AI Logic", "Session tokens and tokens for one request"]
+      id: five-plans-or-fifty
+      ask: "A fitness app wants training plans from Gemini. Free members get 5 plans a week, paying ones 50. You choose between Firebase AI Logic by itself and an own backend. What fits?"
+      right: { text: "An own backend, because the limit depends on who asks", why: "The gateway has one limit for everybody. A rule per plan needs code that knows the customer." }
+      wrong:
+        - { text: "Firebase AI Logic, with a separate limit for each group in its settings", why: "Its limit per user is the same for all. You can lower it, but you can't give a group its own value." }
+        - { text: "Firebase AI Logic, because App Check tells paying members from free ones", why: "App Check says that a request comes from your app. It knows nothing about a member's plan." }
+        - { text: "An own backend, because Firebase would leave the Gemini key in the app", why: "The Gemini key stays on Firebase's side. The choice is right, but this isn't the reason." }
+    - name: "Prompts that you can still change"
+      read: ["Prompts and model names live on the server"]
+      id: list-in-place-of-text
+      ask: "New app versions shall show the answer as a list, old ones can only read one text. Both must work next week, and you want to be able to repair both prompts within minutes. How?"
+      right: { text: "The app sends the format it can read, and the server picks the prompt", why: "Both prompts stay on the server. An old app that names no format gets the text." }
+      wrong:
+        - { text: "The server sends lists to everybody, since a prompt change is instant", why: "Instant for old versions too, and they can't read a list. The form of the answer is a contract." }
+        - { text: "The new app brings its own prompt, and the old one stays on the server", why: "Then the new prompt is fixed for months in every installed copy. A mistake in it needs a release." }
+        - { text: "The server sends texts until all users have the new version, then lists", why: "Some people keep old versions for a year. The new screen would wait for the last of them." }
+    - name: "What the hybrid switch gives away"
+      read: ["The hybrid switch, and what it takes away"]
+      id: promise-and-prefer-on-device
+      ask: "A diary app says \"Your text stays on this phone\". It uses Firebase's hybrid mode `PREFER_ON_DEVICE`. On one phone, the model isn't there. What happens when this person taps \"Summarise\"?"
+      right: { text: "The text goes to the cloud, and nothing on the screen says so", why: "The mode prefers the phone and falls back in silence. The promise needs `ONLY_ON_DEVICE`." }
+      wrong:
+        - { text: "The request fails, and the app can offer the cloud as a second step", why: "That's how the mode without a fallback behaves. This one takes the second step by itself." }
+        - { text: "The request waits until the phone has downloaded its model", why: "The fallback exists so that nobody waits. The cloud model answers at once." }
+        - { text: "The text goes to the cloud after the SDK has asked for permission", why: "The SDK doesn't know your promise and doesn't ask. Asking people is the job of your app." }
+    - name: "Traps, from open servers to old names"
+      read: ["Pitfalls and interview traps"]
+      id: retired-model-in-old-apps
+      ask: "Your app sends the model's name to your server, which passes it on. In May the provider retires this model, and 20 percent still have that app version. What would have kept their feature working?"
+      right: { text: "The app names only the feature, and the server maps it to a model", why: "Then you change one line on the server, test it, and every app version gets the new model." }
+      wrong:
+        - { text: "The app names an exact model version, so that it can't be replaced", why: "Exact versions are retired too. The name protects against silent changes, not against the end." }
+        - { text: "The app has a second model's name and uses it when the first fails", why: "The second is retired some day as well, and you can't test or change the pair in old apps." }
+        - { text: "The app catches the error and shows the lesson without the feature", why: "That's a kind way to fail, and you need it anyway. The feature itself is still gone." }
+
+- topic: siri-and-gemini/app-intents-for-siri
+  steps:
+    - name: "Three ways, three groups"
+      read: ["Overview", "Three ways, three groups of users"]
+      id: voice-for-a-munich-pharmacy
+      ask: "A pharmacy in Munich wants customers to reorder by voice through Siri. All have an iPhone 17, bought in Germany, and it's December 2026. What can the app give them now?"
+      right: { text: "Fixed phrases with the app's name, written as App Shortcuts", why: "They work without Siri AI, and Siri AI isn't available on iPhones in the EU at this time." }
+      wrong:
+        - { text: "Free words through schemas, since the phones are new enough", why: "The phones are new enough, but the region decides too. In the EU, Siri AI is missing." }
+        - { text: "Free words through a tool, once the app is in the store", why: "In December 2026, tools reach developers and internal testers. A store release doesn't change that." }
+        - { text: "Nothing by voice before Siri AI comes to the EU", why: "The older way needs no Siri AI. It's less free, but it's there today." }
+    - name: "A form that Siri fills in"
+      read: ["Siri fills in a form"]
+      id: zoo-ticket-for-today
+      ask: "An intent buys zoo tickets. Its parameter `date` has today as the default. Somebody says \"a ticket for Sunday\", and Siri doesn't recognise the day. The app asks nothing itself. What happens?"
+      right: { text: "A ticket for today is bought, and nobody was asked", why: "A default fills the gap in silence. Without it, the system would have asked for the date." }
+      wrong:
+        - { text: "The system asks for the date, because the field is empty", why: "It asks when a required field has no default. Here the default has already filled it." }
+        - { text: "The system shows today's date and waits for a yes", why: "Nobody asks about a default. If you want a yes, your code has to request a confirmation." }
+        - { text: "The intent ends with an error, because the day is missing", why: "Nothing is missing from the system's view. `perform()` gets a normal date, and it's the wrong one." }
+    - name: "From a name to an id"
+      read: ["A name must become an id"]
+      id: shortcut-with-a-row-number
+      ask: "An app uses the place in the contact list as the entity's `id`. In May someone builds a shortcut \"Send my location to Mila\". In June the app sorts its 30 contacts in another way, and Mila gets another place. What does the shortcut do?"
+      right: { text: "It sends the location to somebody else", why: "The system kept the id, and place 12 is now another person. An id must belong to the same thing for good." }
+      wrong:
+        - { text: "It asks which contact is meant", why: "It asks when a name fits several things. Here it has an id, and this id finds exactly one person." }
+        - { text: "It stops, because Mila can't be found", why: "It doesn't look for \"Mila\". It looks for place 12, and somebody is there." }
+        - { text: "It still finds Mila, since the name was saved with it", why: "The name is for showing. The app's query gets the id and returns whoever has it now." }
+    - name: "Forms that Siri already knows"
+      read: ["Schemas: a contract that Siri already knows"]
+      id: paper-colour-in-a-note
+      ask: "You use Apple's schema for creating a note and add your own optional field `paperColour`. A person tells Siri: \"Create a note on yellow paper.\" What becomes of the colour?"
+      right: { text: "Siri doesn't use it, because added fields are only for the Shortcuts app", why: "Siri knows the meaning of Apple's fields. Your extra is offered to people who build shortcuts." }
+      wrong:
+        - { text: "Siri asks for the colour, because the field is still empty", why: "It doesn't ask for fields that you added, and they must be optional anyway." }
+        - { text: "Siri fills it in, if the field has a clear title and description", why: "That's how the fields of a custom tool work. In a schema, Siri knows only what Apple defined." }
+        - { text: "Siri no longer offers the action, because the schema was changed", why: "Optional additions are allowed. The action works, only without the colour." }
+    - name: "What Siri finds, and what \"this\" means"
+      read: ["Finding: Spotlight is Siri's memory of your app", "\"This one\": what's on the screen"]
+      id: wrong-this-after-scrolling
+      ask: "In a list of invoices, \"Send this to Jonas\" sometimes takes another invoice than the one on the screen. It only happens after scrolling. Where do you look first?"
+      right: { text: "At the reused cells, which may keep an old entity identifier", why: "The text of the cell is new and its identifier may still be the old one. Set both in the same place." }
+      wrong:
+        - { text: "At the Spotlight index, which may be out of date", why: "The index is for finding things by words. \"This\" comes from the annotation of what's on the screen." }
+        - { text: "At the query, which may find two invoices for one text", why: "Two matches for a text lead to a question. Here an identifier was given, and no text was searched." }
+        - { text: "At the intent's parameter, which may have a default value", why: "A wrong default would show up without scrolling too. Here the mistake follows the cells." }
+    - name: "Code that runs without your screens"
+      read: ["Where the code runs, and for how long"]
+      id: empty-answer-after-restart
+      ask: "\"When is my next shift?\" works while the app is open. After a restart of the phone, unlocked, Siri answers within a second: \"You have no shifts.\" The intent reads them from the view model of the first screen. Why?"
+      right: { text: "No screen has been opened, so nothing has loaded the shifts", why: "The app runs in the background without its window. The intent should get the data from a shared service." }
+      wrong:
+        - { text: "The background time was over before the shifts had arrived", why: "The answer came within a second, and there are about 30 seconds. Nobody had started to load." }
+        - { text: "The view model is blocked until the app itself is unlocked once", why: "The phone is unlocked, and a view model is ordinary memory. It's simply empty." }
+        - { text: "Siri runs the intent in a copy of the app without its stored data", why: "The intent can read the app's storage. It asked an object that only a screen fills." }
+    - name: "Asking before it's done"
+      read: ["Confirm and undo"]
+      id: siri-asks-so-you-dont
+      ask: "An intent moves a meeting and tells all guests. Your entity already says that it's shared with others, so Siri may ask by itself. Do you still call `requestConfirmation`?"
+      right: { text: "Yes, with the guests and the new time from your own data", why: "Siri may ask, or may not. Your question is certain, and it shows what will really change." }
+      wrong:
+        - { text: "No, because two questions in a row teach people to say yes", why: "Too many questions are a real problem. But this step reaches others, and Siri's question isn't promised." }
+        - { text: "No, because Siri knows the guests from the shared entity", why: "The entity only says that it's shared. That's an addition to your question and doesn't replace it." }
+        - { text: "Only on a locked phone, where another person may be speaking", why: "Locked phones are a matter of `authenticationPolicy`. This step needs a yes on an open phone too." }
+    - name: "Traps, from test builds to old names"
+      read: ["Pitfalls and interview traps"]
+      id: patients-after-logout
+      ask: "Nurses share an iPhone. One logs out, the next searches in Spotlight and sees the first one's patients. The app deletes the token at logout. What is missing?"
+      right: { text: "Deleting the app's index together with the token", why: "Spotlight keeps what your app has put there. It doesn't know that somebody logged out." }
+      wrong:
+        - { text: "An `authenticationPolicy` that demands an unlocked phone", why: "It protects the intent. Here the phone is unlocked, and the names come straight from the index." }
+        - { text: "A check of the login at the start of each `perform()`", why: "It's a good idea, but a search in Spotlight shows entries without running your intent." }
+        - { text: "A default query that returns nobody without a login", why: "The query answers for your entities. The entries in the index are copies, and they stay." }
+- topic: phone-or-cloud/phone-cloud-both-or-none
+  steps:
+    - name: "What a word list can do"
+      read: ["Overview", "Four answers, not two"]
+      id: fifty-missing-synonyms
+      ask: "A parcel service sorts complaints. Its word list gets 121 of 200 right, the phone model 164. You read the 79 misses of the list, and in 50 of them one synonym is missing. What do you do next?"
+      right: { text: "Add the synonyms, and compare the model with the new list", why: "The list may now reach about 170. The model has to beat that number, not the one from before the afternoon's work." }
+      wrong:
+        - { text: "Choose the phone model, because 43 more right answers are a clear gain", why: "The gain is measured against a list that nobody has looked after. With the synonyms, most of it may disappear." }
+        - { text: "Keep the list, and send only the 79 hard complaints to the model", why: "You know these 79 only because you have the right answers. In the app, a wrong result of the list looks like any other." }
+        - { text: "Train the phone model with the 79 complaints that the list missed", why: "That's weeks of work, and the cheap candidate hasn't been tried yet. The 79 would also be lost as test cases." }
+    - name: "What a mistake costs"
+      read: ["The order of the questions", "Quality: set the limit before you see results"]
+      id: empty-beats-wrong
+      ask: "Two models fill in the allergy field of a camp form. A: 180 right, 2 empty, 18 wrong. B: 168 right, 30 empty, 2 wrong. The app asks the parents again when the field is empty. Which one do you take?"
+      right: { text: "B, because an empty field is asked again and a wrong one isn't", why: "30 parents answer one more question. With A, 18 children have a wrong allergy on the list, and nobody notices." }
+      wrong:
+        - { text: "A, because it has more right answers for the same 200 forms", why: "A plain count treats an empty field and a wrong allergy as the same mistake. Here they cost very different things." }
+        - { text: "A, because 30 empty fields show that B doesn't understand the texts", why: "Saying \"unknown\" is a useful answer. It hands the field to somebody who knows it." }
+        - { text: "B, because the fields that it does fill in need no check any more", why: "The choice is right and the reason isn't. Two of B's filled fields are still wrong, so the parents should see each value." }
+    - name: "Whose phones count"
+      read: ["Reach: count uses, not phones"]
+      id: phones-for-the-drivers
+      ask: "1,000 drivers use a feature 90 times a month, and none of their phones has a model. 9,000 customers use it once a month, and all of theirs have one. What brings the phone model to the most additional requests?"
+      right: { text: "New phones for the 1,000 drivers", why: "They make 90,000 of the 99,000 requests. By people, the model reaches 90 percent today, but by use only 9." }
+      wrong:
+        - { text: "A campaign that wins 9,000 more customers", why: "That adds about 9,000 requests a month. The drivers would bring ten times as many." }
+        - { text: "A hint that gets each customer to use it twice", why: "That doubles 9,000 requests to 18,000. The 90,000 of the drivers stay without a model." }
+        - { text: "A smaller model for customers with older phones", why: "All customers have a model already, so nothing changes. The gap is with the drivers." }
+    - name: "The slow day, and the cost of a year"
+      read: ["Time: look at the slow end", "The cost of a year"]
+      id: second-path-for-700
+      ask: "A cloud feature costs 4,000 a year in requests. A second path on the phone would save 700 of that. It takes 20 days to build and 18 more days of care each year, at 600 a day. When is it still a good idea?"
+      right: { text: "When many people need the feature in places without a network", why: "Then you pay for a feature that works there, and you can measure how often people are offline. The saving never pays for the work." }
+      wrong:
+        - { text: "When the app lives for some years, so that the building pays off", why: "The care alone costs 10,800 each year and saves 700. The gap grows with every year." }
+        - { text: "When the number of requests doubles in the next year", why: "Then it saves 1,400 a year, which is still far below 10,800 for the care." }
+        - { text: "When the price of the cloud model falls by half", why: "Then the phone path saves even less. It would need a much higher price or many times more requests." }
+    - name: "The promise before the switch"
+      read: ["The promise comes before the switch"]
+      id: long-entries-to-the-cloud
+      ask: "A mood journal says: \"Your words never leave this phone.\" The phone model fails on long entries, so a developer wants to send only those to a cloud model. What makes this acceptable?"
+      right: { text: "Change the sentence first, and ask before a long entry is sent", why: "The sentence allows one design only. A new design needs a new sentence and a choice, and a no must leave the journal usable." }
+      wrong:
+        - { text: "Take names and places out of the entry before it's sent", why: "The rest of the entry still leaves the phone, so the sentence is false. A mood is private without a name too." }
+        - { text: "Let the server delete each entry right after the answer", why: "That's good, but the promise was about leaving the phone, not about being stored." }
+        - { text: "Explain it in the release notes and in the privacy policy", why: "Few people read them, and nobody can say no there. The old sentence would still stand in the app." }
+    - name: "One result, two sources"
+      read: ["One feature with two models behind it"]
+      id: cloud-runs-over-old-results
+      ask: "The promise allows both models. A colleague suggests: \"When there's a network, the cloud model quietly reads all saved phone results again. It has the better score.\" What's the problem?"
+      right: { text: "Saved values change by themselves, and people can't tell why", why: "Yesterday it said \"black\", today \"dark blue\". A visible offer such as \"Ask our server?\" gives the better result without the surprise." }
+      wrong:
+        - { text: "The cloud model returns other fields, so the screen can't show them", why: "Both paths should give the same result format. If they do, the screen doesn't care who filled it in." }
+        - { text: "The origin of a value is lost as soon as a second model reads it", why: "The origin is stored with the result and can be written again. That records the change, but the surprise stays." }
+        - { text: "The two models can't be compared, so nobody knows which one is better", why: "They can, on the same test set, each with its own number. The better score isn't the question here." }
+    - name: "Saying no with a number"
+      read: ["How to say no"]
+      id: no-to-reading-doses
+      ask: "A clinic wants a model to read doses from handwritten notes. The best one is right in 97 of 100, and nobody would check the result. Which reply says no and keeps the talk going?"
+      right: { text: "\"3 of 100 doses would be wrong. Let's show the photo beside the field, and a nurse types it.\"", why: "It names the harm and offers something that helps now. For such a field, a person decides." }
+      wrong:
+        - { text: "\"AI isn't ready for medicine. Let's look at it again when the models have become better.\"", why: "No number, no date and no alternative. The clinic hears an opinion and asks somebody else." }
+        - { text: "\"97 is a strong result, but our limit should be 99. We wait for the next model.\"", why: "With 99, one dose in a hundred is still wrong and unchecked. The limit isn't the problem, the missing person is." }
+        - { text: "\"We can do it, if the screen says that values may be wrong and need a check.\"", why: "That's a yes. A sentence on the screen doesn't check a dose, and people stop reading it after a day." }
+    - name: "Traps, and an average that hides one"
+      read: ["An average that hides the weak path", "Pitfalls and interview traps"]
+      id: average-above-the-limit
+      ask: "A model fills in object, colour and place. You agreed on 85 percent right colours. The cloud path reaches 94, the phone path 79, the average is 86.5. The other fields pass. The release is tomorrow. What do you do?"
+      right: { text: "Release both, but let people choose the colour on the phone path", why: "One tap replaces the weak field, and the other fields still save typing. Each path now keeps what was agreed." }
+      wrong:
+        - { text: "Release both as they are, because the feature is above the limit", why: "Nobody uses the average. People on the phone path get 79, and that's below what you agreed on." }
+        - { text: "Release both, with a limit of 75 for the phone, because it's a smaller model", why: "A limit that moves after the test always lands just below the result. A wrong colour costs the same on each path." }
+        - { text: "Release neither, until the phone path reaches the 94 of the cloud path", why: "The agreed limit was 85, not equal quality. The cloud path passes, and only one field of the phone path fails." }
+
+- topic: phone-or-cloud/memory-battery-and-heat
+  steps:
+    - name: "Reading is fast, writing is slow"
+      read: ["Overview", "Two phases, two speeds"]
+      id: cut-the-answer
+      ask: "A loaded model reads 900 tokens at 600 a second, then writes 200 tokens at 20 a second. People wait more than 11 seconds for the end of the answer. Which change saves the most time?"
+      right: { text: "Ask for an answer of at most 80 tokens", why: "That saves 6 seconds. Writing goes token by token, so the length of the answer decides." }
+      wrong:
+        - { text: "Cut the prompt to a third of its length", why: "That saves 1 second. It helps the first word, but reading was only 1.5 seconds." }
+        - { text: "Load the model as soon as the app starts", why: "It's loaded already, so this saves nothing here. It would only cost everybody memory." }
+        - { text: "Show the text while it's being written", why: "It feels better, because people can start to read. The end of the answer comes at the same time." }
+    - name: "What the cache can keep"
+      read: ["The cache that makes turn two fast"]
+      id: typo-in-the-first-question
+      ask: "A chat has ten turns, and each answer starts at once. Now the person corrects a typo in their very first question, and the app keeps the other turns. What does the model read before the next answer?"
+      right: { text: "Everything from the corrected word on, but not the instructions", why: "The cache is good up to the first token that changed. The instructions stand before it, all ten turns behind it." }
+      wrong:
+        - { text: "Only the corrected question, because the other turns are the same", why: "The later turns were read with the old question before them. Their stored results depend on it, so they're computed again." }
+        - { text: "Everything from the start, because a changed chat is a new chat", why: "The part before the change is still the same, so its stored results remain useful." }
+        - { text: "Only what's new at the end, because the typo is already in the past", why: "That needs an unchanged beginning. A change in the first turn makes all later results useless." }
+    - name: "Where the memory goes"
+      read: ["Where the memory goes"]
+      id: second-window-second-cache
+      ask: "Your own model: 600 MB of weights, and 470 MB of cache for a session with the allowed length. A second window opens its own session on the same engine. How much more memory does the app need?"
+      right: { text: "About 470 MB, for a second cache", why: "The engine shares the weights, and each session has its own cache. So test with two windows, or allow a shorter length." }
+      wrong:
+        - { text: "Almost none, because the engine is shared", why: "Only the weights are shared. Each session keeps the results of its own conversation." }
+        - { text: "About 1,070 MB, for weights and cache", why: "That would be a second engine. Here both windows use the same one, so the weights are there only once." }
+        - { text: "About 600 MB, for a second copy of the weights", why: "It's the other way round: the weights are shared, and the cache is what comes twice." }
+    - name: "When the system ends your app"
+      read: ["When the system ends your app"]
+      id: summary-lost-at-the-camera
+      ask: "Your own model is writing a long summary. The person opens the camera for a minute. When they come back, the app starts from the beginning, and the summary is gone. What keeps the text safe?"
+      right: { text: "Save each finished part while the model is still writing", why: "The system ends a big app without asking and without an exception. Only what's already saved is there afterwards." }
+      wrong:
+        - { text: "Catch the memory error and save the text in its handler", why: "There's nothing to catch. The process simply ends, and no line of your code runs at that moment." }
+        - { text: "Save the text when the system sends a memory warning", why: "The end can come without a warning, and in the background your code may not be running at all." }
+        - { text: "Free the model as soon as the app leaves the screen", why: "That lowers the risk, but gives no guarantee, and people who come back after ten seconds wait for the loading again." }
+    - name: "Heat, and how to ask about it"
+      read: ["Heat: the phone slows down by itself"]
+      id: forecast-turns-into-nan
+      ask: "An Android job asks for the thermal forecast before each text, and one text takes half a second. The first answer is 0.4. After that it's mostly `NaN`, and the job runs at full speed. What's wrong?"
+      right: { text: "It asks far more often than once in ten seconds", why: "Then the system gives no number. Keep the last answer for ten seconds, and treat `NaN` as \"be careful\", not as \"cool\"." }
+      wrong:
+        - { text: "The phone is hotter than the scale can show", why: "1.0 means severe, and hotter phones simply give higher numbers. `NaN` says nothing about the heat." }
+        - { text: "This phone has no support for the forecast", why: "Then the first answer would have been `NaN` too. This phone gave a real number." }
+        - { text: "It should read the current status and not a forecast", why: "The status works, but it tells you late. The forecast lets you slow down before the system does." }
+    - name: "Counting seconds of work"
+      read: ["Battery: count joules, not feelings"]
+      id: fifty-answers-or-one-batch
+      ask: "Feature A gives 50 short answers a day, 4 seconds each. Feature B sorts all new photos once a day, in 12 minutes. Both use the same model, without a charger. Which one costs more battery?"
+      right: { text: "B, because the model works for 720 seconds and not for 200", why: "Energy is power times time. The power is about the same, so the seconds of work decide." }
+      wrong:
+        - { text: "A, because the model is started 50 times and not once", why: "A start costs a little, but if the model stays loaded, what counts is how long it works." }
+        - { text: "A, because 50 requests are far more work than one job", why: "The number of requests isn't the work. All 50 together keep the chip busy for 200 seconds." }
+        - { text: "Both the same, because the chip draws the same power", why: "The same power for more than three times as long is more than three times the energy." }
+    - name: "What may run in the background"
+      read: ["What may run in the background"]
+      id: batch-goes-on-after-the-tap
+      ask: "On an iPhone with iOS 26 or later, a person taps \"Tidy up all lots\" and then switches to another app. Your own model needs ten minutes, and the work should go on right away. What do you use?"
+      right: { text: "A continued task that began with the tap and shows its progress", why: "`BGContinuedProcessingTask` is made for this. The person sees it and can cancel it, so build the job from small finished pieces." }
+      wrong:
+        - { text: "A processing task that the system starts while the phone charges", why: "`BGProcessingTask` fits work that can wait. It may start hours later, and this person wants the result now." }
+        - { text: "A silent sound in the background, so that the app stays awake", why: "That's a well-known trick, but background audio is for apps that play something. The review can reject it." }
+        - { text: "A push from your server each minute that wakes the app up", why: "Silent pushes are limited, may arrive late, and give an app only a short time. They can't carry ten minutes of work." }
+    - name: "Traps, and the right moment to load"
+      read: ["Pitfalls and interview traps"]
+      id: load-at-the-first-letter
+      ask: "1 of 12 people who open the app uses the AI button below the text field. Your own model takes 2 seconds and 1.1 GB to load. Nobody should feel the loading, and the others shouldn't pay for it. When do you load?"
+      right: { text: "When somebody types the first letter in the field", why: "It's a strong sign that the button comes next, and typing takes longer than loading." }
+      wrong:
+        - { text: "When the app starts, on a background thread", why: "Then 11 of 12 people pay with memory for nothing, and a bigger app is ended sooner in the background." }
+        - { text: "When somebody taps the button, with a spinner", why: "Nobody else pays, but each first answer starts with 2 seconds of waiting that typing could have hidden." }
+        - { text: "When the first screen has been quiet for five seconds", why: "People who only read something would load the model too. A quiet screen says nothing about the button." }
+
+- topic: quality-and-trust/testing-ai-in-an-app
+  steps:
+    - name: "Two pipelines, and a green that lies"
+      read: ["Overview", "Two questions, two pipelines"]
+      id: all-tests-skipped
+      ask: "A recipe app has a nightly job on real phones for its AI quality. It's been green for weeks, and the last log says: \"60 tests, 60 skipped, 0 failures\". What do you change?"
+      right: { text: "In this job, a phone without a model makes the run fail", why: "The job exists to test the model. If there's none, the result is \"not tested\", and somebody has to see that." }
+      wrong:
+        - { text: "The tests never skip, neither here nor on a laptop", why: "Then every laptop without a model is red, and people learn to ignore it. Skipping is right there and wrong in this job." }
+        - { text: "A scripted model steps in when the real one is missing", why: "Then 60 tests run and say nothing about the real model. The script belongs to the pipeline for each commit." }
+        - { text: "A skipped test is started again, up to three times", why: "If the phone has no model, it's skipped three more times. The colour stays green." }
+    - name: "The script plays bad days"
+      read: ["The script plays bad days"]
+      id: right-format-wrong-weight
+      ask: "One script returns a perfect record for a vet's note, but with 4.5 kg where the note says 5.4 kg. What should the screen test check with this script?"
+      right: { text: "That the person sees the weight and can change it before saving", why: "Nothing technical is wrong, so no code notices. The only protection is a person who can correct the value." }
+      wrong:
+        - { text: "That the app shows an error and leaves the weight empty", why: "The format is right, so no error appears. In this script, the app can't know that the number is wrong." }
+        - { text: "That the app asks the model again and compares the answers", why: "A second answer can repeat the mistake, and it costs time. The screen must work for the value that it got." }
+        - { text: "That saving is blocked until the weight fits the breed", why: "Both numbers can be fine for the breed. Such a limit catches 450 kg, but not two swapped digits." }
+    - name: "When exact words are allowed"
+      read: ["A screen test for text that varies"]
+      id: exact-title-in-a-ui-test
+      ask: "A UI test compares the title on the screen word for word with \"Pump 3 leaks\". It should still be reliable after the next system updates. When is that fine?"
+      right: { text: "When a script gives the title, chosen by a launch argument", why: "You wrote the words, so you may compare them. The test then checks the app and not the model." }
+      wrong:
+        - { text: "When the model runs with greedy sampling and a fixed prompt", why: "That makes runs on one model version more alike. The next system update can bring a new model and new words." }
+        - { text: "When the test may try again until one of three titles fits", why: "It hides the problem. A good title like \"Leak at pump 3\" is still counted as a failure." }
+        - { text: "When the test compares only the first word of each title", why: "\"Leaking pump 3\" is a good title too, and it starts with another word. Shorter exact text is still exact text." }
+    - name: "One baseline per model"
+      read: ["The golden set needs one baseline per model"]
+      id: average-of-two-models
+      ask: "Your new prompt raises the score on phones with the large model from 82 to 92. With the small model, it falls from 84 to 78. Each score comes from 1,000 cases. What's the result?"
+      right: { text: "Red for the small model, so it keeps the old prompt for now", why: "Each model is compared with its own baseline. Nothing stops you from using a prompt per model." }
+      wrong:
+        - { text: "Green, because the average of both rises from 83 to 85", why: "Nobody has the average phone. The average hides that one group of users gets worse answers." }
+        - { text: "Green, because ten points up count more than six points down", why: "The points go to different people. Those with the small model lose and get nothing back." }
+        - { text: "No result, because scores of two models can't be compared", why: "92 and 78 aren't compared here. Each one is compared with the earlier score of the same model." }
+    - name: "What a phone does to a test run"
+      read: ["What a phone does to a test run"]
+      id: second-run-is-slower
+      ask: "You test prompt A with 100 cases, and right after it prompt B on the same phone. The texts and answers are equally long, but B is 40 percent slower. What do you do before you call B slow?"
+      right: { text: "Let the phone cool down, and run B first this time", why: "B started on a warm phone. If the slow part follows the second place and not the prompt, it was the heat." }
+      wrong:
+        - { text: "Run B three more times, and take the average", why: "Each run starts on an even warmer phone. You'd repeat the same unfair start three times." }
+        - { text: "Run both in the simulator, where heat plays no part", why: "It uses your computer's hardware. Its times say nothing about a phone." }
+        - { text: "Leave out the slowest ten cases of both prompts", why: "Heat slows down a whole stretch of the run, not single cases. B would still look slower." }
+    - name: "Repeats aren't new cases"
+      read: ["How many cases, how many tries"]
+      id: thirty-notes-ten-times
+      ask: "One kind of note, 1 in 100, breaks your prompt. You run 30 different notes ten times each, so you get 300 answers. How good is your chance to see the problem?"
+      right: { text: "About 26 percent, because there are only 30 different notes", why: "A kind of note that isn't in the set can't show up, however often you repeat. Ten tries only show how much the answers move." }
+      wrong:
+        - { text: "About 95 percent, because 300 answers are enough for 1 in 100", why: "That's the number for 300 different notes. Repeats of the same note don't bring new kinds." }
+        - { text: "Nearly 100 percent, because ten tries per note remove the chance", why: "They remove chance from the answer to a note. Which notes are in the set is still chance." }
+        - { text: "About 63 percent, because 300 answers are more than 100 notes", why: "63 percent is right for 100 different notes. Here you have 30, and the tries don't add any." }
+    - name: "The model that isn't there yet"
+      read: ["Test the model that isn't there yet"]
+      id: before-the-old-model-is-gone
+      ask: "The first beta of the next system brings a new model, and all your phones will be updated in autumn. What can you no longer get after that if you don't do it now?"
+      right: { text: "What today's model answers to your test cases", why: "The old model goes with the old system. So keep one phone on it for now, and store the raw answers, not only the scores." }
+      wrong:
+        - { text: "What the new model answers to your test cases", why: "That's easier in autumn, when every phone has it. During the beta it can still change." }
+        - { text: "What a good answer to each case must contain", why: "That comes from people and your rules, not from a model. You can write it at any time." }
+        - { text: "Which prompt works best with the new model", why: "You should start early, but it remains possible later. The new model isn't going away in autumn." }
+    - name: "Traps, and a gate with four answers"
+      read: ["A gate with four answers", "Pitfalls and interview traps"]
+      id: more-right-but-one-dose
+      ask: "A new prompt gets 95 of 100 cases right, and the old one 88. All cases gave an answer. But case 7 is now wrong, a dose that's on your must-pass list. What does the gate say?"
+      right: { text: "Red, because no gain makes up for a must-pass case", why: "Seven nicer notes don't pay for one wrong dose. That's why such cases stand on a list of their own." }
+      wrong:
+        - { text: "Green, because seven more cases are right than before", why: "The sum treats every case alike. A must-pass list exists for the cases where that isn't true." }
+        - { text: "Invalid, so the run is repeated until case 7 is right", why: "Invalid is for runs with missing answers. Here the model answered, and the answer was wrong." }
+        - { text: "New baseline, with 95 and a note about case 7", why: "A new baseline is for a new model or an accepted change. A wrong dose isn't accepted by writing it down." }
+
+- topic: quality-and-trust/privacy-and-store-rules
+  steps:
+    - name: "One box with many arrows"
+      read: ["Overview", "Draw every way out"]
+      id: mood-as-an-event
+      ask: "A running diary reads notes with a model on the phone. No note is ever sent. But the analytics tool gets events such as `mood = low`, with a device id. What do you declare in the stores?"
+      right: { text: "The mood and the device id, because both leave the phone", why: "A fact made from the note counts like other data. In a diary it's sensitive, even without a sentence. Better still, don't send it." }
+      wrong:
+        - { text: "Nothing, because the text of the notes stays on the phone", why: "True for the notes, but not for what was read out of them. The event tells a company how somebody feels." }
+        - { text: "Nothing, because the model that reads them runs on the phone", why: "The model is one box in the drawing. The analytics arrow behind it leaves the phone." }
+        - { text: "Only the device id, because `mood = low` names no person", why: "The id ties the mood to one device, and so to one person. Both belong in the declaration." }
+    - name: "Two stores, two definitions"
+      read: ["Two stores, two definitions"]
+      id: corrected-and-forgotten
+      ask: "A cloud model corrects a sentence. The text is only in memory for this one request, and a contract says that the provider keeps nothing either. What is the careful declaration?"
+      right: { text: "Apple: not collected. Google: in the form, as ephemeral", why: "For Apple, collecting needs access for longer than the request. For Google, leaving the phone is enough. Its help pages disagree on ephemeral data, so an entry is the safe reading." }
+      wrong:
+        - { text: "Apple: collected. Google: not collected, as ephemeral", why: "It's the other way round. Google's word \"ephemeral\" describes data that you do put in the form." }
+        - { text: "Apple: not collected. Google: not collected, no entry", why: "Right for Apple. For Google, the text has left the phone, so the careful answer is an entry in the form." }
+        - { text: "Apple: collected. Google: collected, shown to users", why: "That's right when somebody keeps the text for longer, for example a provider that stores requests for weeks." }
+    - name: "A yes to one sentence"
+      read: ["Permission before sharing"]
+      id: new-provider-in-autumn
+      ask: "In spring, people agreed that company A gets their entries for a summary. In autumn you switch A off, and the app asks everybody again, with B's name. Some people now say no. What does the app do for them?"
+      right: { text: "It goes on without summaries, and a setting can switch them on later", why: "A no is an answer. Everything else in the app keeps working, and the person can change their mind." }
+      wrong:
+        - { text: "It sends their entries to B, because the yes from spring still counts", why: "That yes was for A. Somebody may trust A and not B, and they have just said so." }
+        - { text: "It asks again at each start, until they agree or remove the app", why: "Asking until somebody gives in isn't a real choice. Ask once, and leave a setting for later." }
+        - { text: "It takes the names out of their entries and sends the rest to B", why: "The rest is still their text, and they said no to sending it. Fewer details don't turn a no into a yes." }
+    - name: "Rules for what the model writes"
+      read: ["Rules for what the model writes"]
+      id: report-inside-the-app
+      ask: "A fitness app on Google Play gets a chatbot as its main screen. Forbidden answers are filtered, and the first message says that it's an AI. Who sees a bad answer can write to support by mail. What's missing?"
+      right: { text: "A way to report the answer inside the app", why: "Google's rule for AI content asks for exactly this. You also learn about answers that you'd never see." }
+      wrong:
+        - { text: "A person who reads answers before they're shown", why: "The rule asks you to prevent forbidden content and to offer reporting. It doesn't ask for a check by hand." }
+        - { text: "A line under each answer with the name of the model", why: "People must know that it's an AI, and they do. The name of the model helps nobody here." }
+        - { text: "A release from this rule, because it's a fitness app", why: "What the app does with AI decides, not its category. A chatbot at the centre is covered." }
+    - name: "Three kinds of age"
+      read: ["Age"]
+      id: terms-exclude-pupils
+      ask: "A vocabulary trainer is made for pupils from 11 to 14. The terms of the planned cloud model forbid its use in apps directed at people under 18. What solves this?"
+      right: { text: "Another model, with terms that allow this age group", why: "The age in the terms belongs to the provider, so you can't change it from your side. Check it before the first prompt is written." }
+      wrong:
+        - { text: "The consent of the parents, given when the app is set up", why: "The law on children's data may ask for that. It doesn't change what the provider allows you to do." }
+        - { text: "A rating of 18+ in both stores, with the same content", why: "The rating is about what the app can show. The app would still be made for pupils, and the terms look at that." }
+        - { text: "A filter that keeps every answer fit for children", why: "You need one anyway for this group. But the terms exclude the audience, not the bad answers." }
+    - name: "A test for the promise"
+      read: ["A test for the promise"]
+      id: rare-word-and-half-an-answer
+      ask: "A test writes \"quokka\" into the diary and looks for it in everything that leaves the app. It's green with a model that answers well. Which second run is most likely to find a leak?"
+      right: { text: "The same entry, with a model that stops in the middle", why: "The broken answer goes through parser, log and crash tool. Leaks live in the paths that go wrong." }
+      wrong:
+        - { text: "Twenty other rare words, with the same good model", why: "They all take the same good path. If \"quokka\" didn't leave there, the next word won't either." }
+        - { text: "A much longer entry that the same model reads well", why: "More text on the path that works already. A leak needs another path, such as a failure." }
+        - { text: "The same entry, on a phone with the newest system", why: "Good to have, but your own error handling is the same there. It isn't used while the answer is good." }
+    - name: "When the store says no"
+      read: ["Answer a rejection"]
+      id: rejected-but-on-the-phone
+      ask: "The review says that your app seems to share personal data with an AI service. You checked every way out: the only model runs on the phone, and nothing is sent. What do you do?"
+      right: { text: "Reply that it works in flight mode, and ask them to try it", why: "The reviewer gets something to check. Put the same text into the review notes, so the next one doesn't have to ask." }
+      wrong:
+        - { text: "Add a consent screen for an AI service, to be on the safe side", why: "It would ask for something that never happens, and people would think that their text is sent." }
+        - { text: "Send the same build again, and hope for another reviewer", why: "The next reviewer sees the same thing and has the same question. Nothing explains it." }
+        - { text: "Appeal at once, because the reviewer has made a mistake", why: "An appeal exists for a decision that you believe is wrong. Here it's a question that one sentence can answer." }
+    - name: "Traps, from providers to old promises"
+      read: ["Pitfalls and interview traps"]
+      id: thirty-days-at-the-provider
+      ask: "Your server deletes each text right after the answer. The provider behind it keeps requests for 30 days, to find misuse. What does your privacy label at Apple say about the text?"
+      right: { text: "Collected, because the provider keeps it for 30 days", why: "What your partners do with the data counts as well. \"We store nothing\" is only true for your server." }
+      wrong:
+        - { text: "Not collected, because your own server deletes it at once", why: "Your server is one stop. Behind it, the text is kept for much longer than the request needs." }
+        - { text: "Not collected, because looking for misuse is a safety purpose", why: "The purpose doesn't change that somebody keeps the text. A contract that says \"nothing is kept\" would." }
+        - { text: "Not collected, as long as the privacy policy names the 30 days", why: "The policy must say it too, but it doesn't replace the label. The two must tell the same story." }

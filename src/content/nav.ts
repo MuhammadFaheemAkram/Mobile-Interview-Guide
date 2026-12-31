@@ -23,6 +23,7 @@ const HINTS: Record<string, string> = {
   android: 'Kotlin and Jetpack Compose',
   flutter: 'Dart, widgets and rendering',
   'react-native': 'The New Architecture and Expo',
+  'mobile-ai': 'AI features on the phone and beyond',
   'system-design': 'The app and its server together',
   python: 'asyncio, FastAPI and SQLAlchemy',
   'ai-engineering': 'Models, tools, agents and RAG',

@@ -1,0 +1,202 @@
+# Follow-up questions: what an interviewer asks next, in order. Each one is an existing question of this
+# track, copied word for word. See docs/content-guide.md#follow-up-questions.
+- phone-or-cloud/phone-cloud-both-or-none: "How do you decide whether an AI feature runs on the phone or in the cloud?"
+  then:
+    - phone-or-cloud/phone-cloud-both-or-none: "When would you use no AI model at all?"
+    - phone-or-cloud/phone-cloud-both-or-none: "How do you find out how many of your users can run a model on their phone?"
+    - phone-or-cloud/cloud-models-from-an-app: "What do you have to know before you switch on a hybrid mode with fallback to the cloud?"
+- phone-or-cloud/cloud-models-from-an-app: "Why can't you put a model provider's API key into a mobile app if it's encrypted?"
+  then:
+    - phone-or-cloud/cloud-models-from-an-app: "When would you choose Firebase AI Logic, and when your own backend?"
+    - phone-or-cloud/cloud-models-from-an-app: "(Senior) The provider's key leaked through your app, and many users still have that version. What do you do?"
+    - senior-and-behavioural/behavioral-questions-with-star: "Tell me about a cost or abuse problem with something your app calls."
+- system-models/foundation-models-in-depth: "What happens when the context window of an on-device model is full, and what do you do?"
+  then:
+    - system-models/foundation-models-in-depth: "Would you use one long session or many short ones for a batch of 500 notes?"
+    - system-models/gemini-nano-in-depth: "How do you plan the token budget for a small model?"
+    - system-models/foundation-models-in-depth: "(Senior) How do you design a chat feature on a model with 4,000 to 8,000 tokens of context?"
+- quality-and-trust/testing-ai-in-an-app: "How do you test a feature when the phone's language model gives a different answer each time?"
+  then:
+    - quality-and-trust/testing-ai-in-an-app: "How do you write a UI test for a screen that shows generated text?"
+    - flutter-and-react-native/ai-in-a-flutter-app: "How do you test an AI feature in Flutter without a device?"
+    - quality-and-trust/testing-ai-in-an-app: "(Senior) Every third release is stopped by the AI quality gate, and the team wants to remove it. What do you do?"
+- quality-and-trust/privacy-and-store-rules: "An app uses only an on-device model. What user data can still leave the phone?"
+  then:
+    - quality-and-trust/privacy-and-store-rules: "You ship a keyboard with AI suggestions. What is special about it?"
+    - design-cases/design-private-voice-notes: "Can an app have sync and still say \"we can't read your notes\"?"
+    - quality-and-trust/privacy-and-store-rules: "(Senior) Marketing wants \"100% private AI\" on the store page. What do you say?"
+- siri-and-gemini/app-intents-for-siri: "What are App Intents, and what changes when Siri uses a language model?"
+  then:
+    - siri-and-gemini/app-intents-for-siri: "How does Siri find the right object when a user says a name?"
+    - siri-and-gemini/app-intents-for-siri: "When do you use a schema, an App Shortcut or a custom tool in App Intents?"
+    - siri-and-gemini/appfunctions-for-gemini: "How do AppFunctions compare with App Intents on iOS?"
+- phone-or-cloud/memory-battery-and-heat: "What is the KV cache, and why does a mobile engineer care?"
+  then:
+    - phone-or-cloud/memory-battery-and-heat: "Why is the first answer of an on-device model slower than the next ones?"
+    - your-own-models/shipping-your-own-language-model: "How do you estimate whether a model fits on a phone?"
+    - phone-or-cloud/memory-battery-and-heat: "How do you choose between a shorter prompt and a shorter answer to make a feature faster?"
+- system-models/gemini-nano-in-depth: "What is AICore, and why isn't the model part of the app?"
+  then:
+    - system-models/gemini-nano-in-depth: "The same prompt gives good answers on one Android phone and poor ones on another. Why?"
+    - your-own-models/shipping-your-own-language-model: "When would you ship your own language model in an app?"
+    - system-models/gemini-nano-in-depth: "(Senior) A week after a system update, complaints about your on-device feature double. You released nothing. Walk me through it."
+- start-here/what-mobile-ai-work-looks-like: "The interviewer's phone doesn't support your AI feature. What does the app do?"
+  then:
+    - start-here/what-mobile-ai-work-looks-like: "Which phones can run a language model from the system today?"
+    - design-cases/design-private-voice-notes: "What do users with older phones get in an app with on-device AI?"
+    - system-models/gemini-nano-in-depth: "(Senior) Your team wants to build a feature that only works with the newest version of the model. Would you do it?"
+- siri-and-gemini/actions-an-assistant-may-take: "When should a voice action ask for confirmation?"
+  then:
+    - siri-and-gemini/actions-an-assistant-may-take: "Should undo or confirmation protect an action started by voice?"
+    - siri-and-gemini/actions-an-assistant-may-take: "What may an assistant do while the phone is locked?"
+    - siri-and-gemini/app-intents-for-siri: "(Senior) Siri performed the right action on the wrong record, and a customer is angry. How do you follow it up?"
+- your-own-models/small-classic-models: "When do you use a small classic model instead of a language model?"
+  then:
+    - system-models/tools-images-and-larger-models: "When do you send an image to a language model, and when do you use classic vision?"
+    - your-own-models/small-classic-models: "A classifier returns 0.93 for \"damaged\". What does this number tell you?"
+    - your-own-models/small-classic-models: "How do you process a live camera stream without overloading the phone?"
+- system-models/foundation-models-in-depth: "Does guided generation guarantee a correct answer?"
+  then:
+    - system-models/gemini-nano-in-depth: "Does structured output on the phone mean you can skip validation?"
+    - system-models/foundation-models-in-depth: "How do you stream a structured answer into SwiftUI?"
+    - system-models/foundation-models-in-depth: "What is the difference between a refusal and a guardrail violation?"
+- quality-and-trust/releasing-and-watching-ai-features: "Your app didn't change, but users say that the AI answers got worse. How can that be?"
+  then:
+    - quality-and-trust/releasing-and-watching-ai-features: "Which numbers tell you whether an AI feature in an app is healthy?"
+    - quality-and-trust/testing-ai-in-an-app: "How do you prepare for a new iOS or Android version that may bring a new model?"
+    - quality-and-trust/releasing-and-watching-ai-features: "(Senior) A new system version appears tonight and may contain a new model. Your team sleeps. What happens in your app?"
+- phone-or-cloud/phone-cloud-both-or-none: "The phone model reaches 75 percent on your test set, the cloud model 89. The text is private. What do you do?"
+  then:
+    - quality-and-trust/testing-ai-in-an-app: "Your golden set passes on the large model and fails on the small one. What are the options?"
+    - phone-or-cloud/phone-cloud-both-or-none: "What changes for the user when a feature has two models behind it?"
+    - design-cases/design-private-voice-notes: "(Senior) Your app promises that notes stay on the device. Product now wants cloud summaries for people with old phones. What do you say?"
+- quality-and-trust/privacy-and-store-rules: "What does Apple ask for when an app sends personal data to an AI provider?"
+  then:
+    - quality-and-trust/privacy-and-store-rules: "What is the difference between Apple's privacy label and Google's Data safety form for an AI feature?"
+    - quality-and-trust/privacy-and-store-rules: "Your update was rejected because the app \"shares personal data with a third-party AI service\". What do you do?"
+    - senior-and-behavioural/behavioral-questions-with-star: "Tell me about a release that the app store rejected or delayed."
+- your-own-models/shipping-your-own-language-model: "When would you ship your own language model in an app?"
+  then:
+    - your-own-models/shipping-your-own-language-model: "How do you estimate whether a model fits on a phone?"
+    - your-own-models/shipping-your-own-language-model: "LiteRT-LM, llama.cpp, Core AI or MLX: how do you choose?"
+    - your-own-models/downloading-and-updating-models: "(Senior) Only 48 percent of started model downloads finish. How do you find out why?"
+- flutter-and-react-native/ai-in-a-flutter-app: "How do you connect a Flutter app to the AI models that iOS and Android ship?"
+  then:
+    - flutter-and-react-native/ai-in-a-flutter-app: "A streamed AI answer is correct on Android and shows repeated words on iOS. Why?"
+    - flutter-and-react-native/ai-in-a-flutter-app: "How do you choose a Flutter package for an AI feature?"
+    - flutter-and-react-native/ai-in-a-flutter-app: "(Senior) Your team wants one Dart package for all AI features of five apps. How do you design it?"
+- flutter-and-react-native/ai-in-a-react-native-app: "Which options do you have for running AI models on the phone in React Native?"
+  then:
+    - flutter-and-react-native/ai-in-a-react-native-app: "How do you handle that the same typed request behaves differently on iOS and Android?"
+    - flutter-and-react-native/ai-in-a-react-native-app: "What can an over-the-air update change in an AI feature, and what not?"
+    - your-own-models/shipping-your-own-language-model: "(Senior) How do you define the minimum device for this feature?"
+- system-models/gemini-nano-in-depth: "An app gets `BUSY` from Gemini Nano. What does it mean and what do you do?"
+  then:
+    - system-models/gemini-nano-in-depth: "Product wants to summarise 300 saved articles overnight with the model on the phone. What do you answer?"
+    - quality-and-trust/testing-ai-in-an-app: "A golden-set run on an Android phone fails in the second half every time. What's your guess?"
+    - phone-or-cloud/memory-battery-and-heat: "(Senior) Product wants live suggestions while the user types, from the model on the phone. What do you say?"
+- phone-or-cloud/cloud-models-from-an-app: "Your backend forwards prompts from the app to the model. What's missing?"
+  then:
+    - phone-or-cloud/cloud-models-from-an-app: "How do you change a prompt when half of your users have an old app version?"
+    - phone-or-cloud/cloud-models-from-an-app: "A user calls your AI endpoint 40 times a day, honestly. How do you handle your limit?"
+    - phone-or-cloud/cloud-models-from-an-app: "(Senior) Design the cloud side for an AI feature with 200,000 daily users. What do you decide first?"
+- design-cases/design-private-voice-notes: "How do you summarise a two-hour recording with a model that reads 4,000 tokens?"
+  then:
+    - design-cases/design-private-voice-notes: "The app is killed in the middle of transcribing. How does it continue?"
+    - design-cases/design-private-voice-notes: "How do you test a feature that writes down and summarises speech?"
+    - phone-or-cloud/memory-battery-and-heat: "How do you react to heat in an app that runs a model?"
+- your-own-models/search-on-the-phone: "How would you build an offline search by meaning in a notes app?"
+  then:
+    - your-own-models/search-on-the-phone: "Why keep keyword search when you have embeddings?"
+    - your-own-models/search-on-the-phone: "Do you need a vector database on a phone?"
+    - your-own-models/search-on-the-phone: "How do you index 5,000 existing notes after an update?"
+- siri-and-gemini/appfunctions-for-gemini: "What are AppFunctions on Android?"
+  then:
+    - siri-and-gemini/appfunctions-for-gemini: "Who can call your functions, and how is that protected?"
+    - siri-and-gemini/actions-an-assistant-may-take: "How do you decide which actions of an app an assistant should offer?"
+    - siri-and-gemini/appfunctions-for-gemini: "When would you choose an MCP server over AppFunctions?"
+- system-models/tools-images-and-larger-models: "How do you design a tool that has side effects, like a booking or an order?"
+  then:
+    - system-models/tools-images-and-larger-models: "What happens in Apple's framework when a tool throws an error?"
+    - siri-and-gemini/actions-an-assistant-may-take: "A user says the same command twice because the first answer was slow. What must your app do?"
+    - system-models/tools-images-and-larger-models: "(Senior) The assistant made a wrong booking for a member. How do you handle it?"
+- quality-and-trust/releasing-and-watching-ai-features: "What do you log for an on-device AI feature if the content is private?"
+  then:
+    - quality-and-trust/releasing-and-watching-ai-features: "When should a report button send the user's text, and how?"
+    - design-cases/design-private-voice-notes: "(Senior) After launch, 3 percent of long recordings never get a transcript. How do you find out why, without seeing any content?"
+    - quality-and-trust/releasing-and-watching-ai-features: "(Senior) An on-device model mixed up two people's names for a week. How do you clean up?"
+- your-own-models/downloading-and-updating-models: "How do you deliver a 600 MB model to a mobile app?"
+  then:
+    - your-own-models/downloading-and-updating-models: "How do you make a large download resumable, and what can go wrong?"
+    - your-own-models/downloading-and-updating-models: "(Senior) Apple's and Google's delivery, or your own CDN: how do you decide?"
+    - your-own-models/shipping-your-own-language-model: "(Senior) The team wants to move from the 8-bit to the 4-bit file to save 270 MB. What do you want to see?"
+- phone-or-cloud/memory-battery-and-heat: "Users say your on-device feature is slow, but your benchmark is good. How do you find out why?"
+  then:
+    - phone-or-cloud/phone-cloud-both-or-none: "How do you compare the speed of a phone model and a cloud model fairly?"
+    - phone-or-cloud/memory-battery-and-heat: "How do you react to heat in an app that runs a model?"
+    - phone-or-cloud/memory-battery-and-heat: "(Senior) How do you define a performance budget for an AI feature, and how do you enforce it?"
+- design-cases/design-an-expense-scanner: "How do you know that the total read from a receipt is right?"
+  then:
+    - your-own-models/small-classic-models: "How do you decide the threshold for an automatic check?"
+    - design-cases/design-an-expense-scanner: "Users just tap \"Send\" without checking. What do you do?"
+    - design-cases/design-an-expense-scanner: "(Senior) The company wants receipts under 50 dollars to be approved automatically by AI. What is your answer?"
+- system-models/foundation-models-in-depth: "The same prompt works on your phone and fails for some users. How do you investigate?"
+  then:
+    - quality-and-trust/testing-ai-in-an-app: "Which real devices do you need to test an on-device AI feature?"
+    - system-models/foundation-models-in-depth: "(Senior) After a system update, refusals rise from 1 to 6 percent. What do you do?"
+    - senior-and-behavioural/behavioral-questions-with-star: "Tell me about a time when something worked on your phone and not on your users' phones."
+- siri-and-gemini/app-intents-for-siri: "An app's custom action works with Siri for the team, but not for customers. Why?"
+  then:
+    - siri-and-gemini/app-intents-for-siri: "How do you test an integration with Siri?"
+    - siri-and-gemini/appfunctions-for-gemini: "How do you test AppFunctions when most of your users can't call them yet?"
+    - siri-and-gemini/app-intents-for-siri: "(Senior) Your product manager wants \"full Siri support\" for a niche app by spring. What do you propose?"
+- quality-and-trust/testing-ai-in-an-app: "How many test cases do you need for an AI feature in an app?"
+  then:
+    - design-cases/design-an-expense-scanner: "How do you measure the quality of receipt reading?"
+    - quality-and-trust/testing-ai-in-an-app: "Your golden set passes on the large model and fails on the small one. What are the options?"
+    - quality-and-trust/testing-ai-in-an-app: "(Senior) You join a team with an on-device AI feature and no quality tests. You have one week. What do you build?"
+- system-models/tools-images-and-larger-models: "(Senior) How do you decide between the on-device model, Apple's server model and your own backend?"
+  then:
+    - system-models/tools-images-and-larger-models: "What is Private Cloud Compute for app developers, and when would you use it?"
+    - system-models/tools-images-and-larger-models: "The new session API accepts any model. Does that make models interchangeable?"
+    - phone-or-cloud/phone-cloud-both-or-none: "(Senior) You own a feature with a phone path and a cloud path. After a year, should you keep both?"
+- siri-and-gemini/actions-an-assistant-may-take: "An email contains hidden text that tells the user's assistant to use your app. How do you protect your app?"
+  then:
+    - siri-and-gemini/appfunctions-for-gemini: "Who can call your functions, and how is that protected?"
+    - siri-and-gemini/actions-an-assistant-may-take: "What may an assistant do while the phone is locked?"
+    - siri-and-gemini/actions-an-assistant-may-take: "(Senior) Product wants users to order and pay completely by voice. Security says never. How do you find a way?"
+- your-own-models/small-classic-models: "A model is right on the laptop and wrong on the phone. How do you find the cause?"
+  then:
+    - your-own-models/small-classic-models: "How do you choose between CPU, GPU and NPU?"
+    - quality-and-trust/testing-ai-in-an-app: "Which real devices do you need to test an on-device AI feature?"
+    - your-own-models/small-classic-models: "(Senior) The data team wants to ship a new model file every two weeks. What do you ask for?"
+- your-own-models/shipping-your-own-language-model: "Users report that the app dies when they open the AI feature, but the crash tool shows nothing. Why?"
+  then:
+    - phone-or-cloud/memory-battery-and-heat: "A user has your AI screen open, takes a photo in another app, comes back, and everything is gone. What happened, and what do you change?"
+    - flutter-and-react-native/ai-in-a-react-native-app: "A React Native app with its own model is closed by the system, without a JavaScript error. What do you check?"
+    - your-own-models/shipping-your-own-language-model: "(Senior) How do you define the minimum device for this feature?"
+- your-own-models/search-on-the-phone: "The system's embedding model changed with an OS update. What happens to your app?"
+  then:
+    - your-own-models/search-on-the-phone: "How do you index 5,000 existing notes after an update?"
+    - design-cases/design-private-voice-notes: "(Senior) A better speech model arrives with a system update. Do you transcribe all old recordings again?"
+    - your-own-models/search-on-the-phone: "(Senior) Users say the new search is worse. How do you investigate?"
+- flutter-and-react-native/ai-in-a-flutter-app: "The user presses stop during an on-device answer. What has to happen?"
+  then:
+    - flutter-and-react-native/ai-in-a-flutter-app: "Your own model runs through `dart:ffi`. Where do you run it, and how do you cancel?"
+    - flutter-and-react-native/ai-in-a-react-native-app: "How would you design a native module that streams text from a model?"
+    - flutter-and-react-native/ai-in-a-flutter-app: "(Senior) Users report that the AI button does nothing about once in ten times. How do you find it?"
+- your-own-models/downloading-and-updating-models: "How do you handle an old app version and a new model?"
+  then:
+    - your-own-models/downloading-and-updating-models: "How do you update a model without a gap?"
+    - your-own-models/downloading-and-updating-models: "(Senior) The new model was released this morning and produces wrong values. What do you do?"
+    - phone-or-cloud/cloud-models-from-an-app: "How do you change a prompt when half of your users have an old app version?"
+- siri-and-gemini/appfunctions-for-gemini: "How do you write a function so that a model picks and uses it correctly?"
+  then:
+    - siri-and-gemini/appfunctions-for-gemini: "A Kotlin parameter has a default value, but the assistant's call saves 0. Why?"
+    - siri-and-gemini/actions-an-assistant-may-take: "How should an answer sound when the assistant reads it out?"
+    - siri-and-gemini/actions-an-assistant-may-take: "(Senior) After three months, how do you know whether your assistant actions are good?"
+- phone-or-cloud/phone-cloud-both-or-none: "(Senior) Your CEO wants \"AI on the device\" in the next release because a competitor has it. How do you react?"
+  then:
+    - start-here/what-mobile-ai-work-looks-like: "(Senior) You get two weeks to find out if an AI feature is worth building. What do you do?"
+    - phone-or-cloud/phone-cloud-both-or-none: "Is an on-device model cheaper than a cloud model?"
+    - senior-and-behavioural/behavioral-questions-with-star: "Tell me about a time when you argued against an AI feature."

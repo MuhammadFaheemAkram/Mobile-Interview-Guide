@@ -17,6 +17,7 @@ content/
   ios/
   android/
   react-native/
+  mobile-ai/
   python/
   devops/
   app-security/

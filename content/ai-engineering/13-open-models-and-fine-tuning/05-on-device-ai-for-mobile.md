@@ -416,7 +416,7 @@ On three levels. The code around it with a fake: every availability state, error
 
 The quality with a test set of 50 to 100 real inputs, run on real devices with each model version. Swift tests can do that on a device. I check fields by code and read a part by hand.
 
-And performance on a middle-class phone, not on mine: time to first token, total time, memory, and behaviour after ten requests in a row, when the phone is warm. I repeat the quality part with each system beta, because the model may be a new one.
+And performance on a mid-range phone, not on mine: time to first token, total time, memory, and behaviour after ten requests in a row, when the phone is warm. I repeat the quality part with each system beta, because the model may be a new one.
 
 ### Q9. A new system version makes your answers worse. What do you do?
 

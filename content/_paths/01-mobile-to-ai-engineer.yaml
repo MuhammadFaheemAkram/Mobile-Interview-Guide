@@ -63,6 +63,8 @@ stages:
       - ai-engineering/ai-products/chat-in-mobile-apps
       - ai-engineering/open-models-and-fine-tuning/on-device-ai-for-mobile
     more:
+      - mobile-ai/phone-or-cloud/phone-cloud-both-or-none
+      - mobile-ai/quality-and-trust/testing-ai-in-an-app
       - ai-engineering/ai-products/voice-and-realtime
       - ai-engineering/ai-products/building-a-business-chatbot
       - ai-engineering/ai-products/automations-and-integrations

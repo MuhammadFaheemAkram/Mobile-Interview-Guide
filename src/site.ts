@@ -6,7 +6,7 @@ export const SITE_URL = 'https://devguide.vercel.app';
 /** Where readers report a mistake: a new issue in the guide's public repository. */
 export const REPORT_URL = 'https://github.com/MuhammadFaheemAkram/Mobile-Interview-Guide/issues/new';
 export const DEFAULT_DESCRIPTION =
-  'Prepare for a senior interview in the days you have, or follow a career path over the next months. Daily plans, must-know topics and a quick drill for iOS, Android, Flutter, React Native, system design, Python, SQL and data, DevOps, security and AI engineering.';
+  'Prepare for a senior interview in the days you have, or follow a career path over the next months. Daily plans, must-know topics and a quick drill for iOS, Android, Flutter, React Native, mobile AI, system design, Python, SQL and data, DevOps, security and AI engineering.';
 
 /** Title and description of the pages that aren't topics, sections or tracks. */
 export const pageText = {

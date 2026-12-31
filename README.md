@@ -7,10 +7,10 @@ Interview plans and career paths for engineers, built as a fast static site: htt
 ## Short on time
 
 - **Plan by days left:** from one day to a month or more. If the hours don't fit, the least important work is dropped, and the plan says what. Mobile plans include system design, for the app and its server together, and what interviewers ask about AI.
-- **Must-know topics and critical questions:** about 25 topics and 100 questions or a few more for most tracks (13 and 60 for system design), ranked, with a ◆ wherever they appear.
+- **Must-know topics and critical questions:** about 25 topics and 100 questions or a few more for most tracks (13 and 60 for system design, 8 and 40 for mobile AI), ranked, with a ◆ wherever they appear.
 - **Short and full versions:** every topic has a short version of a few minutes, cut from the same page: overview, traps, critical questions and recap.
-- **Quick quiz:** 1,033 of the 1,070 critical questions have four options, marked at once, with the reason for every option. Ten take a few minutes.
-- **Code questions:** 265 snippets that ask "What does this print?" or "Tap the line with the bug".
+- **Quick quiz:** 1,082 of the 1,119 critical questions have four options, marked at once, with the reason for every option. Ten take a few minutes.
+- **Code questions:** 286 snippets that ask "What does this print?" or "Tap the line with the bug".
 - **Spoken drill:** ten questions, one at a time, with a 90-second timer. A checklist of three to five points scores the answer to a critical question. Whatever is missed, here or in the quiz, returns at the end of the round and again the next day.
 - **Stars and readiness:** up to three stars for each topic with critical questions, and a score out of 100 for each track. The last star needs an answer said out loud.
 - **Hard ideas, step by step:** press Next, guess what happens, and watch it: Dart's event loop, a Bloc update, an agent loop, a login with OAuth and a rolling update on Kubernetes.
@@ -30,7 +30,7 @@ Interview plans and career paths for engineers, built as a fast static site: htt
 
 For the next months instead of the next interview.
 
-- **Fourteen ready-made paths:** from mobile to AI engineer, from backend to AI engineer, AI features in mobile apps, agents and MCP, Python backend, DevOps and cloud, app and API security, cyber security, SQL and data engineering, senior iOS, Android, Flutter and React Native, and mobile lead with system design.
+- **Sixteen ready-made paths:** from mobile to AI engineer, from backend to AI engineer, AI features in mobile apps, agents and MCP, Python backend, DevOps and cloud, app and API security, cyber security, AI security, SQL and data engineering, forward deployed engineer, senior iOS, Android, Flutter and React Native, and mobile lead with system design.
 - **Five questions, your own path:** what you work with, where you want to go, what you can do already, hours a week and how deep. Fixed rules in the browser, no account.
 - **Honest stages:** each one says why it is there, what you can skim with your background, how long the reading takes, what to build and when to move on. Each path also says what the guide doesn't cover.
 - **Shared progress:** a topic you finish counts in every path and in your interview plan.
@@ -45,6 +45,7 @@ For the next months instead of the next interview.
 | iOS (Swift, SwiftUI, UIKit, Objective-C) | Ready: 17 sections, 87 topics, about 1,450 interview questions |
 | Android (Kotlin, Java, Coroutines, Compose) | Ready: 19 sections, 115 topics, about 2,250 interview questions |
 | React Native (TypeScript, React, New Architecture, Expo) | Ready: 19 sections, 96 topics, about 1,960 interview questions |
+| Mobile AI (on-device models, cloud models from an app, Siri and Gemini, tests, privacy) | Ready: 9 sections, 23 topics, about 230 interview questions |
 
 ### System design
 
@@ -75,7 +76,7 @@ For the next months instead of the next interview.
 
 | Track | Status |
 | --- | --- |
-| AI Engineering (LLM APIs, agents, coding agents, MCP, RAG, evals, production, safety) | Ready: 20 sections, 130 topics, about 1,710 interview questions |
+| AI Engineering (LLM APIs, agents, coding agents, MCP, RAG, evals, production, safety) | Ready: 20 sections, 139 topics, about 1,810 interview questions |
 
 ### DevOps and cloud
 
