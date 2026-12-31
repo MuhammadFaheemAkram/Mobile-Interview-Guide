@@ -7,7 +7,7 @@ Interview plans and career paths for engineers, built as a fast static site: htt
 ## Short on time
 
 - **Plan by days left:** from one day to a month or more. If the hours don't fit, the least important work is dropped, and the plan says what. Mobile plans include system design, for the app and its server together, and what interviewers ask about AI.
-- **Must-know topics and critical questions:** about 25 topics and 100 questions for most tracks (13 and 60 for system design), ranked, with a ◆ wherever they appear.
+- **Must-know topics and critical questions:** about 25 topics and 100 questions or a few more for most tracks (13 and 60 for system design), ranked, with a ◆ wherever they appear.
 - **Short and full versions:** every topic has a short version of a few minutes, cut from the same page: overview, traps, critical questions and recap.
 - **Quick quiz:** 1,023 of the 1,060 critical questions have four options, marked at once, with the reason for every option. Ten take a few minutes.
 - **Code questions:** 260 snippets that ask "What does this print?" or "Tap the line with the bug".
@@ -71,7 +71,7 @@ For the next months instead of the next interview.
 
 | Track | Status |
 | --- | --- |
-| AI Engineering (LLM APIs, agents, coding agents, MCP, RAG, evals, production, safety) | Ready: 19 sections, 120 topics, about 1,590 interview questions |
+| AI Engineering (LLM APIs, agents, coding agents, MCP, RAG, evals, production, safety) | Ready: 20 sections, 130 topics, about 1,710 interview questions |
 
 ### DevOps and cloud
 

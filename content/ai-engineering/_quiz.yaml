@@ -950,6 +950,25 @@
     - text: "The trace: the move tool was called once, with Friday as the new day"
       why: "The call can return an error, or the agent can cancel another booking afterwards. Look at the result and not at the attempt."
 
+- agents-at-work/agent-identity-and-rights: "An assistant answers HR questions for 4,000 employees. Under whose identity does it read the HR system?"
+  points:
+    - "Under both: the assistant acts for the employee who asks"
+    - "The assistant has its own identity with a small upper limit, such as reading leave days"
+    - "For each question it gets a short token that names the employee and the assistant"
+    - "The HR system itself returns only what this employee may see, so no prompt has to protect the files"
+    - "A nightly job that nobody asked for runs as itself, with the rights of that job only"
+  ask: "An HR assistant uses one account that may read all 4,000 files. A tester got a colleague's sick days out of it. Auditors also want to see each time which program read a file, and for whom. How should it call the HR system?"
+  right:
+    text: "As itself for the employee who asks, with both names in the token"
+    why: "The HR system then returns only what this employee may see, and its log can name the person and the program."
+  wrong:
+    - text: "As the employee who asks, with the token from their own sign-in"
+      why: "That closes the leak, but the log shows only the employee. And the assistant can do everything that this person can."
+    - text: "As itself, with a new account that it shares with no other agent"
+      why: "The log then names the right program, but not for whom. And it may still read all 4,000 files, so the next trick works too."
+    - text: "As itself, and the model passes the employee's number to the tool"
+      why: "The model can be talked into passing another number. The HR system must learn the person from a token that it can check."
+
 - evals/building-a-test-set: "How do you build a test set from nothing?"
   points:
     - "Start from what exists: read about 100 old e-mails, tickets or call notes and list the groups"
@@ -1082,6 +1101,25 @@
     - text: "Add a load balancer, which sends half of the requests to the second model"
       why: "The other half would still wait 20 seconds. And on normal days half of your users would get the second choice."
 
+- agents-at-work/agents-that-run-for-hours: "What changes when an agent runs for six hours and not for ten seconds?"
+  points:
+    - "Nobody is watching, so a strange step goes unseen and a question may wait for hours"
+    - "Later steps build on earlier ones, so one mistake spreads"
+    - "Servers restart and new versions are deployed while the run goes on"
+    - "The context is replaced several times, so the goal, rules and results live in tables"
+    - "Asks first if it can be a loop in code with many short runs"
+  ask: "In the demo, an agent filed five invoices in one chat. Now, still in one chat, it files 3,000 in six hours. At nine the user gave it a rule, and since eleven it breaks that rule. The log shows no restart. What do you change?"
+  right:
+    text: "Save the rule in a table, and put it into the prompt for each invoice"
+    why: "In a long run the old messages are cut or summed up. With a fresh, small prompt for each invoice, nothing depends on them."
+  wrong:
+    - text: "Take a model with a larger window, so that the chat fits for longer"
+      why: "That only moves the problem to a later hour. And a rule that stands before 2,000 old invoices is easily overlooked, even if it still fits."
+    - text: "Let the agent sum up the chat each hour, so that the rules stay fresh"
+      why: "A summary is written before anybody knows which detail will matter. The rule can be missing from it, or stand there in other words."
+    - text: "Save the chat after each invoice, so that no message can get lost"
+      why: "That helps after a crash, and there was none. The saved chat is as long as before, so the rule still falls out of the context."
+
 - agents/multi-agent-systems: "What is a multi-agent system, and when do you use one?"
   points:
     - "Several model loops with separate contexts that work on one goal"
@@ -1157,6 +1195,25 @@
       why: "The history gets slower and more expensive with each turn, and a detail far back is easier to miss. It only delays the problem."
     - text: "In the newest turns, by asking the customer to confirm the date again"
       why: "The newest turns become old turns soon. And customers lose trust when they have to repeat what they said."
+
+- agents-at-work/agents-that-run-for-hours: "How do you stop an early mistake from spoiling six hours of work?"
+  points:
+    - "Makes the distance from a mistake to the next check short"
+    - "Shows the first ten or twenty results to the person who asked"
+    - "Checks each piece with code: is the quote in the source, do units and sums fit?"
+    - "Pauses the run and asks when there are too many doubts"
+    - "Stores the rules version with each result, and redoes only what used the wrong rule"
+  ask: "An agent reads 900 delivery notes in five hours. From note 12 on, some weights are in pounds, but it saved them all as kilos. You saw it the next day. What shows you such a mistake much earlier next time?"
+  right:
+    text: "Someone who knows the notes looks at the first 20 results before the run goes on"
+    why: "Then you repeat 20 notes and not 900. People also see things that no prompt and no check mentions."
+  wrong:
+    - text: "The run saves a checkpoint after each note, so that no result gets lost"
+      why: "That protects the work when the server stops. It keeps a wrong weight as safely as a right one."
+    - text: "A second model reads the finished list and marks weights that look wrong"
+      why: "It may find the mistake, but only after five hours. By then, most of the work has to be done again."
+    - text: "The prompt gets a new line that tells the agent to be careful with units"
+      why: "It may prevent this one mistake, but it shows you nothing. The next wrong assumption will be about something else."
 
 - evals/why-evals-and-how-to-start: "What is error analysis, and why before metrics?"
   points:
@@ -1251,6 +1308,25 @@
     - text: "A survey of the support team, because they know best what helped them"
       why: "Their view helps to explain the result. But people often feel faster than they are, so it can't carry the claim alone."
 
+- agents-at-work/when-to-stop-an-agent-project: "When do you stop an agent project?"
+  points:
+    - "When it reaches the result that was agreed as the end, before the start"
+    - "One page holds the question, the measured baseline, the end date and one name who decides"
+    - "Four kinds of limits: quality, money and time, use, and harm"
+    - "Three endings: go on, shrink to the part that works, or stop"
+    - "Without that page there's always a little progress, so always one more month"
+  ask: "You agreed in March: 94% right on 24 April, or the agent stops. One extension was allowed, and it's used up. On the last day it's at 90%, up from 86%, and some budget is left. What do you do?"
+  right:
+    text: "Stop it, and check from zero if a smaller part of it is worth keeping"
+    why: "The result that ends the project was written down, and it's here. A smaller version, such as only reading the request, can still pay for itself."
+  wrong:
+    - text: "Give it one more month, because at this pace it soon passes 94%"
+      why: "The last points are the hardest ones, so the pace rarely holds. There's always some progress, and that's why the limit was written down early."
+    - text: "Go on until the budget is used up, because that money is approved"
+      why: "Approved money can still be kept. The budget was a second limit that can end the project, not a promise to spend it all."
+    - text: "Set the limit to 90%, because the team now knows what is realistic"
+      why: "94% was the level where the agent earns more than it costs. What the team can reach doesn't change that sum."
+
 - production/observability: "How is observability for an AI feature different from a normal service?"
   points:
     - "An AI feature can be fast, return 200 and be completely wrong"
@@ -1289,6 +1365,25 @@
     - text: "`call_api(path)` with a staff account, where a person confirms each writing call"
       why: "Confirming writes is good, but the agent can still read all that staff can read. The task needs one lookup."
 
+- agents-at-work/agent-identity-and-rights: "Explain OAuth token exchange, and the difference between delegation and impersonation."
+  points:
+    - "The agent sends the login server a token about the user and a proof of its own"
+    - "It gets back a new token for one service, with a small scope and a short life"
+    - "Delegation: two names, the user as subject and the agent in the `act` claim"
+    - "Impersonation: only the user's name, so the service can't see that a program is calling"
+    - "The RFC fixes the format, the login server's policy decides who may act for whom, so test it"
+  ask: "An assistant sends Mia's token as `subject_token` and its own proof as `actor_token` to the login server. It gets a token for the invoice service. You look inside: Mia is there, but nothing names the assistant. What is the reason?"
+  right:
+    text: "The server answered with impersonation, which the standard allows as well as delegation"
+    why: "The login server decides which form it returns, whatever the agent sends. If you need both names, set that up and look for `act` in a real token."
+  wrong:
+    - text: "The assistant's proof had expired, so the server left out the actor"
+      why: "A proof that isn't valid must lead to an error. The server may not quietly return a token with one name less."
+    - text: "The invoice service adds the assistant's name when it checks the token"
+      why: "The login server signs the token, so nobody can add a field later. The actor is in it from the start, or it never is."
+    - text: "The standard has a field for the user only, so the agent goes into a header"
+      why: "The standard has the `act` claim for the program that acts. A name in a header isn't signed by the login server, so it proves nothing."
+
 - agents/memory-and-long-conversations: "What kinds of memory does an AI assistant have?"
   points:
     - "Working memory: what the model sees in this call"
@@ -1307,6 +1402,25 @@
       why: "The old chat was never loaded, so the size of the window played no part. A larger one would be just as empty."
     - text: "The model's own memory, because it hasn't learned the fact yet"
       why: "Models don't learn from your chats while you use them. Everything they seem to remember was put into the call by code."
+
+- agents-at-work/agent-identity-and-rights: "You switched an agent off ten minutes ago, and it is still changing records. Why?"
+  points:
+    - "It still holds a valid access token, because disabling only stops new ones"
+    - "A service that checks only signature and expiry never hears that the agent is off"
+    - "Now: block it at the gateway or the service, stop its workers, pause its queue, revoke refresh tokens"
+    - "Look for a second way in, such as a shared account or a static API key"
+    - "Later: shorter tokens, a block list, and a drill that measures the time to the last call"
+  ask: "An agent writes wrong prices into the shop. You disabled it in the login system at 14:00, and at 14:20 it still writes. Its calls pass a gateway, and the shop service checks only signature and expiry of a token. What stops it now?"
+  right:
+    text: "Put the agent on the block list of the gateway"
+    why: "Every call passes there, so the block also works for a token that is still valid. It takes seconds."
+  wrong:
+    - text: "Revoke the refresh tokens of the agent in the login system"
+      why: "Do that too, but it only stops new access tokens. The shop service still accepts the one that the agent holds."
+    - text: "Cut the life of the agent's tokens to five minutes"
+      why: "That counts for tokens made from now on. The one that is out keeps the expiry time that was signed into it."
+    - text: "Delete the agent from the login system, not only disable it"
+      why: "The shop service never asks the login system. Disabled or deleted, the old token looks the same to it."
 
 - safety-and-security/red-teaming-an-ai-feature: "What is red teaming for an AI feature, and what do you deliver?"
   points:
@@ -1515,6 +1629,25 @@
     - text: "The history, so that failed searches are removed before the next call"
       why: "Then the model can't see that it has tried this already. It will repeat the search even more often."
 
+- agents-at-work/agents-that-run-for-hours: "How do you tell a stuck run from a slow one?"
+  points:
+    - "The heartbeat only proves that the process lives"
+    - "Looks at the time since the last finished item"
+    - "Compares it with the usual time: two or three times is slow, ten times is stuck"
+    - "Pauses a stuck run and keeps its state. If the heartbeat is missing, another worker takes over"
+    - "A run that waits for a person has a reason and a date, so it isn't stuck"
+  ask: "An agent translates a manual, usually in about 2 minutes a chapter. Its last heartbeat is 3 seconds old, its last finished chapter 35 minutes old, and it isn't waiting for anybody. What do you do?"
+  right:
+    text: "Pause the run now, and read the last steps of this chapter"
+    why: "At 17 times the usual time it is stuck. The last steps show the reason, for example the same file read again and again."
+  wrong:
+    - text: "Let it work, because the fresh heartbeat shows that it moves"
+      why: "The heartbeat shows that the process lives. A model that walks in a circle has a perfect one."
+    - text: "Give the chapter to another worker, because this one is gone"
+      why: "A worker that is gone sends no heartbeat. This one still works, so two of them would now translate the same chapter."
+    - text: "Wait for the alarm after an hour that all your agents share"
+      why: "One limit for all kinds of work is too late for some and too early for others. Compare with the usual time of this work."
+
 - calling-models/choosing-a-model: "When is a small model the right choice?"
   points:
     - "When the task is short, clear and checkable: sorting, extracting, routing"
@@ -1627,6 +1760,25 @@
       why: "Tool definitions are very similar everywhere, so a thin adapter in your code is enough for that."
     - text: "The functions will soon need the rights of the signed-in user"
       why: "That's easier inside the app, where you already have the session. Across a server you must first add authorisation."
+
+- agents-at-work/mcp-across-a-company: "What does an MCP gateway do, and what can't it do?"
+  points:
+    - "It's a server to the agents and a client to the real servers"
+    - "It builds a tool list per team, refuses calls that aren't allowed, sets limits and writes the log"
+    - "It gets the right credential for each server, so agents hold no keys"
+    - "It can't see local servers on laptops, or connections that go directly to a server"
+    - "It can't judge whether an allowed call makes sense, so the servers still check rights"
+  ask: "Since 09:00 the gateway refuses a database tool, in the list and in the call. At 10:00 a developer's editor still uses this tool, through a server that it starts as a program on the laptop. What closes the gap?"
+  right:
+    text: "A list of allowed servers in the editor's managed settings"
+    why: "The editor and the local program talk through input and output on the laptop. No gateway sees that, so the control must be on the laptop too."
+  wrong:
+    - text: "A network rule that lets only the gateway connect to MCP servers"
+      why: "That's the fix for remote servers with a direct address. A local server is a program on the same laptop, so nobody connects to it over the network."
+    - text: "A shorter lifetime for tool lists, so that the editor loads a new one"
+      why: "That helps with old lists from the gateway. This editor gets its list from the local program, which still offers the tool."
+    - text: "A new sign-in for the developer, so that the old access token ends"
+      why: "Tokens from the company login protect the servers behind it. The local program runs with the developer's own rights and never asks for one."
 
 - safety-and-security/privacy-and-data-handling: "How do you reduce the personal data in prompts?"
   points:
@@ -1749,6 +1901,25 @@
     - text: "Searching all past orders of the shop for one product number"
       why: "It only reads, so a mistake changes nothing. Rights still apply, but they're checked in code, not by a question."
 
+- agents-at-work/sandboxes-for-agents: "Code in a sandbox must call a paid API. How does it get the key?"
+  points:
+    - "It doesn't get the key: it calls a broker outside, with a placeholder or without any key"
+    - "The broker knows the run from the network address or a short-lived run token"
+    - "It checks the target, and only then adds the real key"
+    - "That stops theft, not misuse: so few paths, a limit per run and a log"
+    - "Test a service that repeats the request headers, because it would give the key back"
+  ask: "A model writes code that must call a paid map service. The sandbox can reach only that service. The code must never be able to read or print the key. Where does the key go?"
+  right:
+    text: "Into a small service outside, which adds it to each permitted request"
+    why: "The code never holds the real key, so it can't leak it. The same service can also count the calls of each run."
+  wrong:
+    - text: "Into an environment variable, because the network rule keeps it inside"
+      why: "The code can read it and write it into its output, a file or a map request. A network rule doesn't stop these ways out."
+    - text: "Into a secret store, which the code asks for the key when it starts"
+      why: "This keeps the key out of the image. But after the start the code has it, and can print it like any other text."
+    - text: "Into the sandbox's memory after the start, so that no image or file has it"
+      why: "That's good against old copies and snapshots. But the code runs in the same sandbox, and it needs the key in clear text to use it."
+
 - calling-models/choosing-a-model: "(Senior) When would you recommend self-hosting an open-weight model to a client?"
   points:
     - "Data that legally can't go to a third party, or a site without internet"
@@ -1793,6 +1964,25 @@
     - "Automate the common paths with fixed steps, and hand the rest to people with a summary"
     - "Write down what it may do alone, what needs a click and what it never does"
     - "After a month, look at the leftover cases and decide about a real agent"
+
+- agents-at-work/when-to-stop-an-agent-project: "How do you design a pilot that proves something?"
+  points:
+    - "Begins with the decision: which result means go, and which one means stop"
+    - "Real cases in the order they arrive, in a normal team, not the most enthusiastic one"
+    - "A similar group without the agent, and no quiet repairs by the project team"
+    - "Enough cases: 95% right in 300 can really be 92 to 97%"
+    - "A fixed end date, and all cases are judged on that date"
+  ask: "An eight-week pilot with 25 cases a week needs 90% right. The agent hasn't changed since the start. So far it has 84%, but week 3 alone had 92%. Your boss wants to roll out now. What do you say?"
+  right:
+    text: "Wait for the end date, and then judge all eight weeks together"
+    why: "Weekly results jump up and down by chance. If the first good week counts, an agent that is too weak will probably pass at some point."
+  wrong:
+    - text: "Wait for week 4, and roll out if that week is above 90% as well"
+      why: "That still picks good weeks after seeing them. The bad weeks belong to the same agent, and users will get those too."
+    - text: "Roll out now, because a weak agent wouldn't reach 92% in a whole week"
+      why: "It would, by luck. With 25 cases, an agent that is right in 84% gets 92% or more in about one week of five."
+    - text: "Wait for the end date, and then judge the last weeks, when it's at its best"
+      why: "The agent hasn't changed, so the last weeks aren't better evidence than the first ones. You'd only throw away most of the cases."
 
 - senior-and-career/senior-ai-engineering-questions: "Models change every few months. How do you make technical decisions that last?"
   points:

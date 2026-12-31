@@ -157,6 +157,7 @@ agents:
     - ai-engineering/evals/evaluating-agents
   more:
     - ai-engineering/agents
+    - ai-engineering/agents-at-work
   build: Let the assistant handle one ticket from start to finish. It looks things up and drafts the answer, and a person approves before anything is sent.
   ready: You can name the limits of your agent for steps, time and money, and what it does when it hits one.
 

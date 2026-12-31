@@ -76,7 +76,7 @@ Three things vary, so ask the recruiter:
 
 ## How the track is organised
 
-There are 19 sections, numbered 00 to 18. The hours are reading time only.
+There are 20 sections, numbered 00 to 19. The hours are reading time only.
 
 | Section | What you learn | Hours |
 | --- | --- | --- |
@@ -95,10 +95,11 @@ There are 19 sections, numbered 00 to 18. The hours are reading time only.
 | 12 Safety and Security | Injection, safe tools, red teaming, privacy, rules | 3.5 |
 | 13 Open Models and Fine-Tuning | Your own models, tuning, on the device | 2.5 |
 | 14 AI Features in Real Products | UX, chat, voice, automations | 3 |
-| 15 Patterns and Architecture | Code structure and mistakes to avoid | 2 |
-| 16 AI System Design | A framework and ten case studies | 8 |
-| 17 Problem Solving | Coding tasks, bugs, sums, take-homes | 4 |
-| 18 Senior and Career | Judgement, stories, customer case, freelancing, revision | 2.5 |
+| 15 Agents at Work | Many agents in one company: rights, old systems, sandboxes, cost, when to stop | 5 |
+| 16 Patterns and Architecture | Code structure and mistakes to avoid | 2 |
+| 17 AI System Design | A framework and eleven case studies | 8.5 |
+| 18 Problem Solving | Coding tasks, bugs, sums, take-homes | 4 |
+| 19 Senior and Career | Judgement, stories, customer case, freelancing, revision | 2.5 |
 
 ### How the sections depend on each other
 
@@ -113,7 +114,7 @@ flowchart TD
   D --> F["06 Agents"]
   D --> G["10 Evals"]
   E --> G
-  F --> H["11, 12 and 16"]
+  F --> H["11, 12, 15 and 17"]
   F --> I["07 Coding agents"]
   G --> H
 ```
@@ -123,12 +124,13 @@ flowchart TD
 | Round | Read first | Then |
 | --- | --- | --- |
 | Screen | 01, Rapid-Fire Revision | 00 |
-| Coding | 17, 05 | 02, 04 |
+| Coding | 18, 05 | 02, 04 |
 | Coding with an AI assistant | The AI-Assisted Coding Round | the rest of 07 |
 | LLM application | 03, 09, 10 | 06, 12 |
-| AI system design | 16, 11 | 15, 10 |
-| Customer case | The Customer Case Round | 14, 16 |
-| Behavioural | 18 | 14, for product examples |
+| AI system design | 17, 11 | 16, 10 |
+| Agents in a company | 06, 15 | 12, 10 |
+| Customer case | The Customer Case Round | 14, 17 |
+| Behavioural | 19 | 14, for product examples |
 
 ### How much Python you need
 

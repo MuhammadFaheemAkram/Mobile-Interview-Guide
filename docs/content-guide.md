@@ -144,7 +144,7 @@ Each track has a `_must-know.yaml` next to its sections. The test for a mark: a 
 ```yaml
 topics:                 # about 25, most important first
   - memory-management/arc-and-reference-counting
-questions:              # 100, most important first; the first 40 make the one-day plan
+questions:              # about 100, most important first; the first 40 make the one-day plan
   - memory-management/arc-and-reference-counting: "Explain strong, weak and unowned. When do you use each?"
 cases:                  # the two design cases asked most often, the likelier one first
   - system-design/design-chat-messaging-app

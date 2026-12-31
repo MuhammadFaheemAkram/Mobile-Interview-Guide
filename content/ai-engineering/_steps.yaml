@@ -1370,3 +1370,165 @@
         - { text: "The same 45 tools on three servers, so that each list is short", why: "The host puts all the lists together again for the model. It still sees 45 tools." }
         - { text: "One tool that takes any method and path, so that the list is short", why: "Now the model must know the whole API, and you can hardly check or limit what it does." }
         - { text: "The same 45 tools with longer descriptions, so that it picks well", why: "Good descriptions help, but 45 long ones fill the context on every call." }
+
+- topic: agents-at-work/agent-identity-and-rights
+  steps:
+    - name: "Two names and a run"
+      read: ["Overview", "Four ways to be somebody"]
+      quiz: "An assistant answers HR questions for 4,000 employees. Under whose identity does it read the HR system?"
+    - name: "How both names get into one token"
+      read: ["Two names in one token"]
+      quiz: "Explain OAuth token exchange, and the difference between delegation and impersonation."
+    - name: "A proof that nobody has to store"
+      read: ["How an agent proves who it is"]
+      id: secret-in-the-build-log
+      ask: "An agent runs on Kubernetes and proves itself with a client secret that is valid for years. A copy turned up in a build log. What makes sure that the next copy in a log is useless a day later?"
+      right: { text: "The platform vouches for the agent with a signed document for one hour", why: "This is workload identity. The document can leak too, but it ends by itself, and there's no lasting secret behind it to copy." }
+      wrong:
+        - { text: "A vault keeps the secret, and the agent reads it from there at the start", why: "That's a better place, but the secret still works for years. Once the agent has read it, it can end up in a log again." }
+        - { text: "A script changes the secret on the first day of every month", why: "A copy then works for up to a month. That's better than years, but far from a day." }
+        - { text: "The secret is encrypted in the variable, and the agent decrypts it", why: "The login server wants the plain secret, so the agent holds it after decrypting. A copy of that works as before." }
+    - name: "Rights that shrink at every hop"
+      read: ["Rights that shrink along a chain"]
+      code: two-agents-one-right-left
+    - name: "When the person has gone home"
+      read: ["The person has gone home"]
+      code: paused-run-of-a-leaver
+    - name: "An owner for each agent"
+      read: ["An owner, a register and a last day"]
+      id: owner-leaves-on-friday
+      ask: "Marta is the owner of an agent that sends payment reminders every night. It runs as itself, with its own identity. She leaves on Friday, and her account is closed. What does the agent do on Monday if nobody has prepared anything?"
+      right: { text: "It sends as before, and nobody is responsible for it any more", why: "Nothing breaks, so nobody notices. That's why a nightly check compares the owners in the register with the staff directory." }
+      wrong:
+        - { text: "It stops, because its owner's account no longer exists", why: "An owner is a field in the register, not the login of the agent. The agent's own identity is still valid." }
+        - { text: "It sends until its last token ends, and then it stops", why: "Its own identity isn't disabled, so it gets a new token each time. This would be true after switching off the agent itself." }
+        - { text: "It starts, but fails, because Marta's rights are missing", why: "It never used her rights. They matter for an agent that acts for a person, and this one acts as itself." }
+    - name: "How long \"off\" really takes"
+      read: ["Off means: wait for the longest token"]
+      quiz: "You switched an agent off ten minutes ago, and it is still changing records. Why?"
+    - name: "Traps, from passed-on tokens to stop buttons"
+      read: ["Pitfalls and interview traps"]
+      id: one-token-for-three-services
+      ask: "An agent sends the user's own token to three services: calendar, mail and payroll. All three accept it, and it isn't tied to a key. An attacker gets into the mail service and finds the token there. What can they do with it?"
+      right: { text: "Call the calendar and payroll services in the user's name", why: "Each service that gets such a token could use it at the others. With an exchange per service, a stolen token opens only one door." }
+      wrong:
+        - { text: "Read this user's mail, but nothing in the other two services", why: "That's what you get with one token per service. Here the same token is accepted by all three." }
+        - { text: "See who the user is, but call nothing without the agent's proof", why: "The agent showed no proof of its own here. The services see only the user's token, and whoever sends it gets in." }
+        - { text: "Nothing, because the signature shows that it was stolen", why: "The signature shows who made the token and that nobody changed it. It says nothing about who is sending it." }
+
+- topic: agents-at-work/agents-that-run-for-hours
+  steps:
+    - name: "One long run, or many short ones?"
+      read: ["Overview", "First: must it be one long run?"]
+      id: which-job-is-one-long-run
+      ask: "Each of these jobs is about five hours of work for a model. Which one do you build as one long run, and not as a loop in your code with many short runs?"
+      right: { text: "Find out why some orders get lost between two old systems", why: "What you look at next depends on what you just found. Nobody can write the list of pieces before the start." }
+      wrong:
+        - { text: "Find out which of 900 help pages still name an old price", why: "Code walks through the pages, and each short run gets one page and the current price list." }
+        - { text: "Translate 2,000 product texts with one shared list of terms", why: "The list of terms goes into each short run. No text needs to know the other 1,999." }
+        - { text: "Compare 700 invoices with their orders, and add up the differences", why: "Each pair can be compared alone. At the end, code adds up the saved results, and does it better than a model." }
+    - name: "What must stay outside the context"
+      read: ["The context is a desk, not the archive"]
+      quiz: "What changes when an agent runs for six hours and not for ten seconds?"
+    - name: "Find a wrong turn after minutes"
+      read: ["Checks by meaning"]
+      quiz: "How do you stop an early mistake from spoiling six hours of work?"
+    - name: "Restarts, new versions and waiting"
+      read: ["Machines go, waiting stays"]
+      id: new-prompt-at-noon
+      ask: "At noon you deploy a new prompt and a new model for monthly reports. The old ones made no mistakes, the new ones only write better. Thirty reports are half done. What happens to them?"
+      right: { text: "They finish with the old prompt and model, and only new reports use the new ones", why: "So each report is made in one way from start to end. Keep the old version until its last run is over." }
+      wrong:
+        - { text: "They go on from the next piece with the new prompt and model, as these are better", why: "Then each report is half in the old and half in the new way. That's only worth it if the old version is harmful." }
+        - { text: "They start again from the beginning, so that each report is made in one way", why: "That's one way too, but you pay for the finished half a second time, although nothing in it was wrong." }
+        - { text: "They keep the old prompt, and get the new model from the next piece on", why: "Prompt and model were tested together. The old prompt with the new model is a third version that nobody has tried." }
+    - name: "Alive, slow or stuck?"
+      read: ["Alive isn't the same as moving"]
+      quiz: "How do you tell a stuck run from a slow one?"
+    - name: "Change the task while it runs"
+      read: ["Steering a run"]
+      code: new-rule-never-used
+    - name: "Limits, and who goes first"
+      read: ["Budgets, and three hundred runs"]
+      code: three-customers-in-turn
+    - name: "Traps, from memory to the progress bar"
+      read: ["Pitfalls and interview traps"]
+      id: eighty-percent-for-two-hours
+      ask: "A research agent has no list of items to count. When the app asks the model how far it is, it has said \"about 80%\" for two hours. What do you show, so that people also see when it stands still?"
+      right: { text: "The last step that it finished, and the time when that was", why: "Both come from your tables. If the time is two hours old, everybody sees that something is wrong." }
+      wrong:
+        - { text: "The time since the start, as a share of what such runs usually take", why: "This bar moves on with the clock, also if the agent does nothing. It may help to guess the end, but it hides a run that stands still." }
+        - { text: "The money spent so far, as a share of the budget of this run", why: "An agent that walks in a circle spends money too. The bar would grow while nothing gets finished." }
+        - { text: "The model's number, with a sentence in which it explains the number", why: "The explanation is a guess like the number. The model doesn't measure how much work is left." }
+
+- topic: agents-at-work/when-to-stop-an-agent-project
+  steps:
+    - name: "The goal that walks towards the agent"
+      read: ["Overview"]
+      id: every-report-is-green
+      ask: "In January a mail agent had to close 70% of all mails. Now the goal is 60% of the simple ones, and it's at 55%. Every report was green, so the sponsor thinks that all is on plan. Which line in the next report corrects that?"
+      right: { text: "The goal of January, next to today's goal and today's 55%", why: "Each small change of the goal had a good reason. Only the first goal shows how far they went together." }
+      wrong:
+        - { text: "The results of all months in one chart, from January until now", why: "That chart goes up, so it looks even better. It shows how the agent moved, and hides how the goal moved." }
+        - { text: "The month in which the agent will probably reach the 60%", why: "This compares with the newest goal only. The sponsor would hear that it's nearly there." }
+        - { text: "The number of mails behind the 55%, and how sure this value is", why: "That's good practice for the 55%. But the sponsor still doesn't learn that the goal was once much higher." }
+    - name: "What the famous numbers really count"
+      read: ["What the famous numbers really say"]
+      id: ninety-one-of-hundred
+      ask: "A study looked at 100 companies in May. 30 of them had run an AI pilot, and 9 of those were in real use. A slide says: \"91% of AI projects fail.\" What do you answer?"
+      right: { text: "70 of the 100 never tried. Of the 30 pilots, 9 are in use, so about one in three", why: "A company without a pilot can't fail with one. And some of the other 21 pilots may still be running." }
+      wrong:
+        - { text: "It's correct, because only 9 of the 100 companies have something in real use", why: "The 9 of 100 is correct, but it isn't a rate of failure. Most of the other companies had never run a pilot." }
+        - { text: "It's 21%, because 21 of the 100 companies had a pilot that isn't in use", why: "Those 21 belong to the 30 that tried, not to all 100. A rate needs the right group below the line." }
+        - { text: "It's a forecast, so nobody can say yet whether the 91% will come true", why: "That's the weak point of Gartner's 40%. This study counted what existed in May, but the slide reads it wrongly." }
+    - name: "Calculate the perfect agent first"
+      read: ["Before the first line of code", "Count value like an accountant"]
+      id: address-checks-for-900
+      ask: "People check addresses for 900 euros a month, and they do it well. An agent would cost 40,000 to build and 700 a month to run, nearly all for upkeep. The team asks for a pilot to see how often it's right. What do you say?"
+      right: { text: "No pilot, because even an agent that is always right brings only 200 a month", why: "At 200 a month, the 40,000 come back after more than 16 years. No test result can change that." }
+      wrong:
+        - { text: "A pilot first, because without a measured quality nobody knows what it's worth", why: "You know the upper limit already: 900 minus 700. Quality can only make it smaller, so measuring it decides nothing." }
+        - { text: "A pilot with a smaller model, because the running costs eat most of the value", why: "They do, but nearly all of the 700 is people's time for upkeep. A cheaper model hardly changes it." }
+        - { text: "No pilot, just build it, because 900 a month pays back 40,000 in four years", why: "This forgets the 700 a month for running it. Only 200 are left to pay back the 40,000." }
+    - name: "Saved minutes, and the last ten percent"
+      read: ["Time that nobody gets back", "The last ten percent"]
+      id: fifteen-minutes-a-nurse
+      ask: "An agent will save each of twelve nurses 15 minutes a day. Which sentence of their manager may go into the business case as value?"
+      right: { text: "\"From May, we'll use that time to phone the 200 patients whose check-up is overdue\"", why: "That's capacity: the freed time goes to named work that isn't done today. Now somebody can check in May if it happened." }
+      wrong:
+        - { text: "\"That's 60 hours a month, so at 40 euros an hour we save 2,400 euros each month\"", why: "The hours are right, but no salary gets smaller. Without a plan for them, these minutes are a nicer day and no money." }
+        - { text: "\"In our survey, ten of the twelve said that the agent makes their day less stressful\"", why: "That's good to know, and you should say so. But it's no amount that a budget round can count." }
+        - { text: "\"With the next model it will be 30 minutes, and then we'll need fewer people\"", why: "A guess about a later model isn't a value of this agent. A planned hire that isn't made would count, once it's decided." }
+    - name: "One page that says when it ends"
+      read: ["Write the stop card"]
+      quiz: "When do you stop an agent project?"
+    - name: "A pilot that can fail"
+      read: ["A pilot that can fail"]
+      quiz: "How do you design a pilot that proves something?"
+    - name: "Money already spent, and the smaller version"
+      read: ["Money already spent", "Shrink before you switch off"]
+      id: clearer-invoice-first
+      ask: "An agent for questions about invoices has cost 150,000 so far. Finishing it costs 40,000 and brings 1,000 a month. A clearer invoice costs 6,000, halves the questions and brings 2,000 a month. What do you show the sponsor?"
+      right: { text: "40,000 for 1,000 a month against 6,000 for 2,000, so the invoice comes first", why: "Both options are compared from today on. The 150,000 are gone in each of them, so they aren't in the sum." }
+      wrong:
+        - { text: "40,000 more or 150,000 lost, so we finish the agent before the invoice", why: "The 150,000 are gone even if the agent is finished. No decision brings them back, so they can't be a reason." }
+        - { text: "190,000 for the agent against 6,000 for the invoice, so the invoice wins", why: "The decision is right, but the sum isn't. Of the 190,000, only 40,000 can still be saved." }
+        - { text: "46,000 for both, which bring 3,000 a month together, so we do both now", why: "With the clearer invoice, half of the questions are gone. The agent then finds less work and brings less than 1,000." }
+    - name: "Ending it well, and what others learned"
+      read: ["The switch-off list", "Tell the sponsor", "Two public cases, read with care"]
+      id: two-thousand-calls-a-week
+      ask: "A phone company's bot now takes 2,000 calls a week. Because of that, five service jobs are to go. Which number shows whether the work of these people is really gone?"
+      right: { text: "The calls that people still have to answer, before the bot and now", why: "If customers call again or more of them call, people may have as much work as before. In 2025, an Australian bank took such job cuts back." }
+      wrong:
+        - { text: "The calls that the bot closes alone, as a share of all its calls", why: "A closed call isn't a solved one. The customer may call again and reach a person, and this number doesn't show it." }
+        - { text: "The cost of a call with the bot, compared with a call to a person", why: "This says that the bot is cheaper for each call. It doesn't say how many calls are left for people." }
+        - { text: "The rating that customers give the bot, compared with that of people", why: "You need the quality too, next to any saving. But a bot with good ratings can leave the same number of calls for people." }
+    - name: "Traps, from the slide to the switch"
+      read: ["Pitfalls and interview traps"]
+      id: seven-of-ten-tickets
+      ask: "An IT desk's agent takes seven of ten tickets, all of them password resets. A person needs 3 minutes for a reset and 30 for each of the other three tickets. How much of the desk's work did the agent take over?"
+      right: { text: "About 19%, because the resets are 21 of 111 minutes", why: "The easy cases are many and short. Checks and repairs of the agent's work still come off these 19%." }
+      wrong:
+        - { text: "About 70%, because it takes seven of ten tickets", why: "That's the share of the tickets. It would be the share of the work only if every ticket took the same time." }
+        - { text: "About 23%, because 21 minutes stand against 90", why: "That compares the resets with the rest. The share of the work needs all minutes below the line, so 111." }
+        - { text: "About 10%, because a reset takes 3 minutes and not 30", why: "That compares one ticket with another. It leaves out that there are seven resets and only three long tickets." }

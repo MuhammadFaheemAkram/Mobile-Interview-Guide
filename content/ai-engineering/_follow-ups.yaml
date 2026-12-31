@@ -244,6 +244,11 @@
     - evals/evaluating-agents: "What does a good agent task look like?"
     - evals/evaluating-agents: "How much do agent evals cost, and how do you keep that under control?"
     - evals/evaluating-agents: "How do you know that a sandbox result will hold in production?"
+- agents-at-work/agent-identity-and-rights: "An assistant answers HR questions for 4,000 employees. Under whose identity does it read the HR system?"
+  then:
+    - agents-at-work/agent-identity-and-rights: "What has to be in the audit log of a company with many agents?"
+    - agents-at-work/agent-identity-and-rights: "An agent works at night on a task that somebody started in the afternoon. The user's token has expired. What do you do?"
+    - agents-at-work/agent-identity-and-rights: "You have 3 agents today and expect 200 next year. What do you build first?"
 - evals/building-a-test-set: "How do you build a test set from nothing?"
   then:
     - evals/building-a-test-set: "When is synthetic data a good idea, and what are the risks?"
@@ -274,6 +279,11 @@
     - calling-models/one-interface-several-providers: "Which failures should trigger a fallback?"
     - calling-models/one-interface-several-providers: "Why don't prompts transfer between models?"
     - production/background-jobs-and-batch: "(Senior) After a provider outage, 30,000 jobs are waiting. What happens when it comes back?"
+- agents-at-work/agents-that-run-for-hours: "What changes when an agent runs for six hours and not for ten seconds?"
+  then:
+    - agents-at-work/agents-that-run-for-hours: "One agent for the whole job, or many short runs?"
+    - agents-at-work/agents-that-run-for-hours: "Which limits does a long run get, and what happens when it reaches one?"
+    - agents-at-work/agents-that-run-for-hours: "You deploy four times a day, and a run takes six hours. What happens to running jobs?"
 - agents/multi-agent-systems: "What is a multi-agent system, and when do you use one?"
   then:
     - agents/multi-agent-systems: "What does a multi-agent system cost compared with one agent?"
@@ -288,6 +298,10 @@
     - prompting/context-engineering: "Summary, sliding window or retrieval over history: how do you choose?"
     - prompting/context-engineering: "Does clearing old tool results always save money?"
     - calling-models/messages-roles-and-conversation-state: "After a release, users report that the bot \"forgets\" in the middle of a chat. How do you find the cause?"
+- agents-at-work/agents-that-run-for-hours: "How do you stop an early mistake from spoiling six hours of work?"
+  then:
+    - agents-at-work/agents-that-run-for-hours: "The context is full in hour two. What do you do?"
+    - agents-at-work/agents-that-run-for-hours: "(Senior) A run finished green after six hours, the customer used the result, and it was wrong. What do you do?"
 - evals/why-evals-and-how-to-start: "What is error analysis, and why before metrics?"
   then:
     - prompting/debugging-and-improving-prompts: "How do you decide whether to fix the prompt, the context or the code?"
@@ -313,6 +327,11 @@
     - production/cost-control: "What is cost per successful task, and why do you use it?"
     - evals/evals-in-ci-and-production: "When is an A/B test the right tool, and when not?"
     - senior-and-career/freelance-and-portfolio-projects: "(Senior) Halfway through, the pilot reaches 60% where 90% was the goal. What do you do?"
+- agents-at-work/when-to-stop-an-agent-project: "When do you stop an agent project?"
+  then:
+    - agents-at-work/when-to-stop-an-agent-project: "Why are so many agent projects cancelled?"
+    - agents-at-work/when-to-stop-an-agent-project: "We've spent 230,000 and the team says it needs two more months. How do you decide?"
+    - agents-at-work/when-to-stop-an-agent-project: "How do you turn a failing agent into something useful?"
 - production/observability: "How is observability for an AI feature different from a normal service?"
   then:
     - production/observability: "(Senior) What would be on your one-page dashboard for an AI assistant?"
@@ -323,11 +342,19 @@
     - safety-and-security/securing-agents-and-tools: "Should an agent act as the user or have its own identity?"
     - safety-and-security/securing-agents-and-tools: "The client wants full admin access for the agent, \"so it can solve everything\". What do you say?"
     - safety-and-security/securing-agents-and-tools: "A coding agent deleted a production table. How do you prevent the next one?"
+- agents-at-work/agent-identity-and-rights: "Explain OAuth token exchange, and the difference between delegation and impersonation."
+  then:
+    - agents-at-work/agent-identity-and-rights: "Agent A calls agent B, and B calls a database service. How do you make sure that rights don't grow on the way?"
+    - agents-at-work/agent-identity-and-rights: "The scope `refunds.write` lets an agent refund any amount. Security isn't happy. What are your options?"
 - agents/memory-and-long-conversations: "What kinds of memory does an AI assistant have?"
   then:
     - agents/memory-and-long-conversations: "How do you decide what to save for the long term?"
     - agents/memory-and-long-conversations: "The user moved to a new city, but the assistant still uses the old one. What is wrong?"
     - agents/memory-and-long-conversations: "A customer asks you to delete everything you know about them. What do you delete?"
+- agents-at-work/agent-identity-and-rights: "You switched an agent off ten minutes ago, and it is still changing records. Why?"
+  then:
+    - agents-at-work/agent-identity-and-rights: "How do you find agents that belong to nobody, and what do you do with them?"
+    - agents-at-work/agent-identity-and-rights: "An employee leaves the company. What happens to the agents they built or used?"
 - production/cost-control: "The model bill doubled this month. What do you do?"
   then:
     - production/cost-control: "An agent sometimes costs $3 for one task. Normal is $0.05. What do you change?"
@@ -373,6 +400,10 @@
     - tool-calling/designing-good-tools: "How do you design error messages for a model?"
     - agents/building-an-agent-loop: "What do you log for each run?"
     - prompting/context-engineering: "An agent works well for 10 steps and gets strange at 40. How do you investigate?"
+- agents-at-work/agents-that-run-for-hours: "How do you tell a stuck run from a slow one?"
+  then:
+    - agents-at-work/agents-that-run-for-hours: "What does the mobile app show while the run works for six hours?"
+    - agents-at-work/agents-that-run-for-hours: "The user sends a correction while the agent is working. How does it reach the run?"
 - calling-models/choosing-a-model: "When is a small model the right choice?"
   then:
     - evals/metrics-and-statistics: "How do you decide that a cheaper model is \"good enough\"?"
@@ -403,6 +434,11 @@
     - tool-calling/building-an-mcp-server: "When do you choose stdio and when HTTP?"
     - tool-calling/model-context-protocol: "How does authorisation work for a remote MCP server?"
     - tool-calling/building-an-mcp-server: "How do you change a tool without breaking the people who use it?"
+- agents-at-work/mcp-across-a-company: "What does an MCP gateway do, and what can't it do?"
+  then:
+    - agents-at-work/mcp-across-a-company: "You removed a tool from a team's list, but the agent still calls it. How is that possible, and how do you fix it?"
+    - agents-at-work/mcp-across-a-company: "Your company has 1,200 tools behind the gateway. How do you keep agents usable?"
+    - agents-at-work/mcp-across-a-company: "Every tool call now passes the gateway. How do you keep it from becoming the biggest outage in the company?"
 - safety-and-security/privacy-and-data-handling: "How do you reduce the personal data in prompts?"
   then:
     - safety-and-security/privacy-and-data-handling: "Do providers train on our data?"
@@ -438,6 +474,10 @@
     - agents/human-approval-and-durable-execution: "An approval takes two days. What does your system do in the meantime?"
     - agents/human-approval-and-durable-execution: "Managers approve everything within two seconds. What do you do?"
     - tool-calling/running-tools-in-production: "A customer says \"Your bot cancelled my appointment, I never asked for it\". What do you do?"
+- agents-at-work/sandboxes-for-agents: "Code in a sandbox must call a paid API. How does it get the key?"
+  then:
+    - agents-at-work/sandboxes-for-agents: "The sandbox can reach only three hosts. Can data still leave?"
+    - agents-at-work/sandboxes-for-agents: "Container, gVisor or micro VM: how do you choose?"
 - calling-models/choosing-a-model: "(Senior) When would you recommend self-hosting an open-weight model to a client?"
   then:
     - open-models-and-fine-tuning/open-weight-models: "Is a self-hosted model always better for privacy?"
@@ -453,6 +493,10 @@
     - senior-and-career/freelance-and-portfolio-projects: "How do you explain to a client that it will make mistakes?"
     - senior-and-career/freelance-and-portfolio-projects: "How do you write acceptance criteria for something that is sometimes wrong?"
     - agents/workflows-or-agents: "Your agent handles 80% of cases well. The product owner wants to launch without approval. What do you say?"
+- agents-at-work/when-to-stop-an-agent-project: "How do you design a pilot that proves something?"
+  then:
+    - agents-at-work/when-to-stop-an-agent-project: "What do you settle before the first line of code of an agent?"
+    - agents-at-work/when-to-stop-an-agent-project: "An executive says \"95% of AI projects fail, so why should we start?\" What do you answer?"
 - senior-and-career/senior-ai-engineering-questions: "Models change every few months. How do you make technical decisions that last?"
   then:
     - calling-models/one-interface-several-providers: "A client insists: \"No vendor lock-in.\" How do you respond?"

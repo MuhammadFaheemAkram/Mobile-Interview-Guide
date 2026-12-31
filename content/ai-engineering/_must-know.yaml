@@ -12,15 +12,18 @@ topics:
   - rag/evaluating-and-debugging-rag
   - working-with-coding-agents/the-ai-assisted-coding-round
   - agents/building-an-agent-loop
+  - agents-at-work/agent-identity-and-rights
   - working-with-coding-agents/what-a-harness-is
   - how-models-work/what-a-language-model-does
   - production/architecture-of-an-ai-feature
   - prompting/prompt-fundamentals
   - prompting/context-engineering
   - evals/llm-as-a-judge
+  - agents-at-work/agents-that-run-for-hours
   - production/latency
   - production/cost-control
   - structured-output/structured-output-with-pydantic
+  - agents-at-work/when-to-stop-an-agent-project
   - open-models-and-fine-tuning/when-to-fine-tune
   - rag/loading-and-chunking-documents
   - embeddings-and-search/keyword-and-hybrid-search
@@ -81,6 +84,7 @@ questions:
   - working-with-coding-agents/what-a-harness-is: "A coding agent makes the same mistake for the second time. What do you do?"
   - production/caching: "What is prompt caching?"
   - evals/evaluating-agents: "How is evaluating an agent different from evaluating a single model answer?"
+  - agents-at-work/agent-identity-and-rights: "An assistant answers HR questions for 4,000 employees. Under whose identity does it read the HR system?"
   - evals/building-a-test-set: "How do you build a test set from nothing?"
   - production/latency: "What is time to first token, and why does it matter?"
   - embeddings-and-search/vector-indexes: "Explain HNSW without a whiteboard."
@@ -88,18 +92,23 @@ questions:
   - tool-calling/designing-good-tools: "What makes a good tool for a model?"
   - tool-calling/tool-calling-fundamentals: "A tool fails. What do you send back to the model?"
   - production/architecture-of-an-ai-feature: "How do you design for the day the provider is down?"
+  - agents-at-work/agents-that-run-for-hours: "What changes when an agent runs for six hours and not for ten seconds?"
   - agents/multi-agent-systems: "What is a multi-agent system, and when do you use one?"
   - embeddings-and-search/embeddings-explained: "Cosine similarity, dot product or Euclidean distance: which one do you use?"
   - working-with-coding-agents/checks-that-correct-the-agent: "An agent made the tests pass by weakening a test. How do you prevent that?"
   - prompting/context-engineering: "How do you handle a conversation that gets too long?"
+  - agents-at-work/agents-that-run-for-hours: "How do you stop an early mistake from spoiling six hours of work?"
   - evals/why-evals-and-how-to-start: "What is error analysis, and why before metrics?"
   - structured-output/structured-output-with-pydantic: "What can go wrong even with a schema?"
   - rag/evaluating-and-debugging-rag: "Recall@k or precision@k: which matters more for RAG?"
   - embeddings-and-search/choosing-a-vector-database: "Do you need a vector database to build RAG or semantic search?"
   - senior-and-career/senior-ai-engineering-questions: "How do you prove that an AI feature brings value?"
+  - agents-at-work/when-to-stop-an-agent-project: "When do you stop an agent project?"
   - production/observability: "How is observability for an AI feature different from a normal service?"
   - safety-and-security/securing-agents-and-tools: "What does least privilege mean for an agent?"
+  - agents-at-work/agent-identity-and-rights: "Explain OAuth token exchange, and the difference between delegation and impersonation."
   - agents/memory-and-long-conversations: "What kinds of memory does an AI assistant have?"
+  - agents-at-work/agent-identity-and-rights: "You switched an agent off ten minutes ago, and it is still changing records. Why?"
   - safety-and-security/red-teaming-an-ai-feature: "What is red teaming for an AI feature, and what do you deliver?"
   - production/cost-control: "The model bill doubled this month. What do you do?"
   - how-models-work/inside-a-transformer: "What is the KV cache, and what does it explain about latency?"
@@ -111,12 +120,14 @@ questions:
   - working-with-coding-agents/leading-a-team-that-uses-agents: "How do you measure whether coding agents help your team?"
   - evals/evals-in-ci-and-production: "How do you put evals into a CI pipeline?"
   - agents/building-an-agent-loop: "The agent repeats the same search again and again. What do you do?"
+  - agents-at-work/agents-that-run-for-hours: "How do you tell a stuck run from a slow one?"
   - calling-models/choosing-a-model: "When is a small model the right choice?"
   - senior-and-career/behavioural-questions-with-star: "Tell me about a time when an automated system gave users a wrong answer."
   - rag/rag-fundamentals: "(Senior) Your RAG demo impressed everyone, but users are unhappy after launch. Why does that happen so often?"
   - tool-calling/tool-calling-fundamentals: "The assistant told a user \"Your book is reserved\", but nothing was reserved. How can that happen?"
   - rag/evaluating-and-debugging-rag: "What is faithfulness, and what does it not tell you?"
   - tool-calling/model-context-protocol: "When would you use MCP, and when a plain function?"
+  - agents-at-work/mcp-across-a-company: "What does an MCP gateway do, and what can't it do?"
   - safety-and-security/privacy-and-data-handling: "How do you reduce the personal data in prompts?"
   - evals/llm-as-a-judge: "What biases do LLM judges have, and what do you do about them?"
   - production/latency: "p50 is fine at 2 seconds, but p95 is 19 seconds. What do you do?"
@@ -124,9 +135,11 @@ questions:
   - system-design/ai-system-design-framework: "What do you do differently from a normal system design round?"
   - embeddings-and-search/embeddings-explained: "How do you choose an embedding model?"
   - tool-calling/running-tools-in-production: "Which tools need a confirmation?"
+  - agents-at-work/sandboxes-for-agents: "Code in a sandbox must call a paid API. How does it get the key?"
   - calling-models/choosing-a-model: "(Senior) When would you recommend self-hosting an open-weight model to a client?"
   - rag/grounding-citations-and-abstaining: "How do you get reliable citations?"
   - agents/workflows-or-agents: "A client says \"I want an AI agent\". What do you do?"
+  - agents-at-work/when-to-stop-an-agent-project: "How do you design a pilot that proves something?"
   - senior-and-career/senior-ai-engineering-questions: "Models change every few months. How do you make technical decisions that last?"
   - how-models-work/hallucinations-and-other-limits: "(Senior) A client asks for a guarantee that the bot never gives a wrong answer. What do you say?"
 cases:

@@ -713,3 +713,164 @@
       why: "Even with a schema, an answer can be cut or refused. Look at the reason for the stop before you parse."
     - line: 10
       why: "Here zero really is a sign of a wrong reading, so a person looks at it."
+- id: two-agents-one-right-left
+  topic: agents-at-work/agent-identity-and-rights
+  language: python
+  ask: "A login server makes a new token at each hop. Lena's request goes through two agents. What does this print?"
+  code: |
+    MAY = {"planner": {"read", "write"},
+           "billing": {"read", "refund"}}
+
+    def hop(token, agent):
+        act = {"sub": agent, "act": token.get("act")}
+        scope = token["scope"] & MAY[agent]
+        return token | {"scope": scope, "act": act}
+
+    token = {"sub": "lena",
+             "scope": {"read", "write", "refund"}}
+    for agent in ("planner", "billing"):
+        token = hop(token, agent)
+
+    print(token["act"]["sub"], sorted(token["scope"]))
+  right:
+    text: "billing ['read']"
+    why: "The planner's hop already dropped `refund`, and a later hop can't bring it back. The newest agent is on the outside of `act`, the planner is inside."
+  wrong:
+    - text: "billing ['read', 'refund']"
+      why: "Lena and the billing agent may both refund, but the token came through the planner, which may not. Each hop starts from what the last one left."
+    - text: "planner ['read']"
+      why: "The scope is right, but each hop puts its own agent on the outside. The planner is now one level deeper, in `act` inside `act`."
+    - text: "billing ['read', 'refund', 'write']"
+      why: "That is Lena's first token. The `&` keeps only what the token and the agent have in common, so the scope shrinks at both hops."
+- id: paused-run-of-a-leaver
+  topic: agents-at-work/agent-identity-and-rights
+  language: python
+  ask: "Ida left on Friday, and her account was closed. On Monday, her paused run went on and summed up a contract that she could never open. Tap the line that made this possible."
+  code: |
+    def resume(run, login, drive):
+        me = login.proof_of_this_program()
+        try:
+            token = login.exchange(
+                me, person=run["person"],
+                scope=run["scope"], minutes=10)
+        except login.Refused:
+            log.warning("refused, run %s", run["id"])
+            token = login.token_for(me)
+        text = drive.read(run["next_file"], token)
+        return summarise(text)
+  bug: 9
+  why: "The login server refused, because Ida's account is closed. That was the right end. But this line takes a token for the agent itself, which may read more than Ida ever could. A run for a person must never go on as the agent."
+  fix: "        return park(run)   # someone decides who goes on"
+  fine:
+    - line: 5
+      why: "The run saves the person's name, not a token. That's right: the login server checks at this moment whether Ida still has an account."
+    - line: 7
+      why: "A refusal is normal after a pause, so the code must expect it. What counts is what it does next."
+    - line: 10
+      why: "The drive decides by the token that it gets. It allowed the contract, because the token named the agent and not Ida."
+- id: new-rule-never-used
+  topic: agents-at-work/agents-that-run-for-hours
+  language: python
+  ask: "At eleven the user adds a rule: \"Skip receipts under 50 euros.\" It's saved as version 2, and the app says \"From receipt 90 on\". In the evening, all 300 results carry version 1. Tap the line that keeps the new rule out."
+  code: |
+    def work(db, run, ask_model):
+        rules = load_rules(db, run)
+        while receipt := next_open(db, run):
+            if stop_wanted(db, run):
+                return "stopped"
+            answer = ask_model(rules, receipt)
+            ok = answer["quote"] in receipt["text"]
+            save_result(
+                db, receipt, answer,
+                status="done" if ok else "doubt",
+                rules_version=rules["version"])
+        return "finished"
+  bug: 2
+  why: "The rules are read once, when the run starts. For the next six hours each receipt gets this copy, whatever the table says. Read them again before each piece. Then the reply to the user is also true."
+  fix: |2-
+        while receipt := next_open(db, run):
+            rules = load_rules(db, run)
+  fine:
+    - line: 11
+      why: "This saves the version that the model really used. Without it, you couldn't see now that the new rule never arrived, or know what to redo."
+    - line: 4
+      why: "Between two pieces is the right moment to stop. The next receipt is still open and nothing is half done."
+    - line: 10
+      why: "A doubtful receipt is no longer open, so the run goes on. One bad scan doesn't hold back the others."
+- id: three-customers-in-turn
+  topic: agents-at-work/agents-that-run-for-hours
+  language: python
+  ask: "The model provider allows one piece a minute. Three customers start a run at the same time, with 6, 3 and 1 pieces. What does this print?"
+  code: |
+    from collections import deque
+
+    queue = deque([("Big", 6), ("Mid", 3), ("Small", 1)])
+    minute = 0
+    while queue:
+        customer, pieces = queue.popleft()
+        minute += 1            # one piece is done
+        if pieces > 1:
+            queue.append((customer, pieces - 1))
+        else:
+            print(customer, minute)
+  right:
+    text: |-
+      Small 3
+      Mid 7
+      Big 10
+    why: "Each customer gets one piece in turn. The last run ends after 10 minutes in any order, because the limit decides that. But Small waits 3 minutes and not 10."
+  wrong:
+    - text: |-
+        Big 6
+        Mid 9
+        Small 10
+      why: "This is the order without turns: each run is finished before the next one starts. Here a customer with pieces left goes to the end of the queue."
+    - text: |-
+        Small 1
+        Mid 4
+        Big 10
+      why: "This would be the shortest run first. The queue doesn't look at the size, so Big and Mid each get a piece before Small."
+    - text: |-
+        Small 3
+        Mid 8
+        Big 16
+      why: "This keeps an empty turn for each customer who has finished. Here such a customer leaves the queue, and the others get the free minutes."
+- id: export-path-check
+  topic: agents-at-work/sandboxes-for-agents
+  language: python
+  ask: "Code in a sandbox chooses the name of its export file. The platform checks that the path stays in the folder of clinic 12. What does this print?"
+  code: |
+    from pathlib import PurePosixPath
+
+    mine = PurePosixPath("/exports/clinic-12")
+    names = [
+        "visits.csv",
+        "/exports/clinic-31/visits.csv",
+        "../clinic-31/visits.csv",
+    ]
+
+    for name in names:
+        target = mine / name
+        print(target.is_relative_to(mine))
+  right:
+    text: |-
+      True
+      False
+      True
+    why: "An absolute name replaces the folder, and the check sees that. But it only compares the parts of the path, and `..` is just a part. So on disk, the third file lands at clinic 31. Let the platform choose the name."
+  wrong:
+    - text: |-
+        True
+        False
+        False
+      why: "You get this if you resolve `..` first, for example with `posixpath.normpath`. `is_relative_to` doesn't do it: it compares the parts as they are written."
+    - text: |-
+        True
+        True
+        True
+      why: "This would need the absolute name to be added below the folder. In `pathlib`, `/` with an absolute path on the right drops everything on the left."
+    - text: |-
+        True
+        False
+        ValueError
+      why: "`relative_to` raises a `ValueError` for a path outside the folder. `is_relative_to` only answers `True` or `False`, and here it's `True`."

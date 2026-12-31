@@ -72,6 +72,26 @@ stages:
       - ai-engineering/agents/langgraph-in-practice
     build: Write your agent again with one framework, and note what it gave you and what it hid.
     ready: You can say why your agent is one agent and not three.
+  - stage: agents-in-a-company
+    title: Agents inside a company
+    why: >-
+      One agent is a project. Twenty agents need names, rights, owners and a bill that somebody understands. This is what companies ask about
+      when the first pilot worked.
+    know:
+      mobile: You know sign-in with a token and what a revoked session looks like. An agent needs the same, and the name of the person it works for.
+      backend: Service accounts, gateways, queues and traces carry over. New is a caller that chooses its next step and can be talked into the wrong one.
+    topics:
+      - ai-engineering/agents-at-work/agent-identity-and-rights
+      - ai-engineering/agents-at-work/mcp-across-a-company
+      - ai-engineering/agents-at-work/agents-that-run-for-hours
+      - ai-engineering/agents-at-work/sandboxes-for-agents
+      - ai-engineering/agents-at-work/connecting-old-systems
+      - ai-engineering/agents-at-work/when-to-stop-an-agent-project
+    more:
+      - ai-engineering/agents-at-work
+      - ai-engineering/system-design/design-an-employee-onboarding-agent
+    build: Give your agent its own name and a token for each service that ends after ten minutes. Then switch the agent off in the middle of a task and measure how long it goes on.
+    ready: You can show one log line that names the person, the agent and the run, and say on which date you would stop the project.
   - stage: coding-agents
     title: The agent in your editor
     why: >-

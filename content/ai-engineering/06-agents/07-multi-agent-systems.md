@@ -110,7 +110,7 @@ The team behind a coding agent argued in 2025 against multi-agent systems for th
 
 **A2A** (Agent2Agent) is an open protocol for agents that belong to different systems. An agent publishes an **Agent Card**, a JSON file with its skills, address and login method. Others send it messages and follow a **task** with a status until there is a result.
 
-It complements MCP. With MCP, an agent uses tools and data. With A2A, it works with another agent, whose inside it can't see. Inside your own application you need neither: a function call is enough.
+It complements MCP. With MCP, an agent uses tools and data. With A2A, it works with another agent, whose inside it can't see. Inside your own application you need neither: a function call is enough. The Agents That Talk to Other Agents topic goes into the details: tasks, trust, timeouts and who pays.
 
 > [!NOTE]
 > **Coming from mobile or backend:** it's the microservices discussion again. Splitting gives isolation and parallel work, and costs you network, tracing, contracts and partial failures. Start with a monolith, one agent, and split where you can name the reason.
