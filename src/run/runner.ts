@@ -67,7 +67,7 @@ export function warmUp(language: Language): Promise<void> {
 const NAMES: Record<Language, string> = { sql: 'Postgres', python: 'Python' };
 export const engineName = (language: Language) => NAMES[language];
 
-const stopped = (message: string): RunResult => ({ solved: false, error: { message }, checks: [] });
+const stopped = (message: string): RunResult => ({ solved: false, error: { message: '', hint: message }, checks: [] });
 
 export async function runCode(exercise: Exercise, code: string): Promise<RunResult> {
   const { language } = exercise;

@@ -1273,6 +1273,18 @@ pre {
   background: color-mix(in srgb, var(--accent) 28%, transparent);
   color: transparent;
 }
+/* A phone gets a narrow edge for the numbers, so more code fits in a line. */
+@media (max-width: 639px) {
+  .editor__lines,
+  .editor__field {
+    padding-left: 2.375rem;
+    padding-right: 0.5rem;
+  }
+  .editor__line::before {
+    left: -2.25rem;
+    width: 1.5rem;
+  }
+}
 @media (min-width: 1024px) and (pointer: fine) {
   .editor__lines,
   .editor__field {
@@ -1367,6 +1379,12 @@ pre {
 }
 .check summary::-webkit-details-marker {
   display: none;
+}
+.check__arrow {
+  transition: transform 150ms ease;
+}
+.check[open] .check__arrow {
+  transform: rotate(180deg);
 }
 
 .help {

@@ -16,6 +16,8 @@ export interface CheckResult {
   call?: string;
   got?: string;
   want?: string;
+  /** Python: what the code printed during this call. */
+  printed?: string;
   gotRows?: Rows;
   wantRows?: Rows;
   error?: RunError;

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Exercise } from '../content/exercises';
 import { plural } from '../lib/day';
 import type { CheckResult, RunError, RunResult } from '../run/result';
-import { CheckIcon, CloseIcon } from './Icons';
+import { CheckIcon, ChevronDown, CloseIcon } from './Icons';
 import { RowsTable } from './RowsTable';
 
 /** What the run came to: the verdict in words first, then the reader's own result, then each check. */
@@ -65,9 +65,9 @@ function ErrorText({ title, error }: { title: string; error: RunError }) {
   return (
     <>
       <p className="verdict__title">{title}</p>
-      <p className="mt-1 whitespace-pre-wrap break-words font-mono text-[0.875rem]">{error.message}</p>
+      {error.message && <p className="mt-1 whitespace-pre-wrap break-words font-mono text-[0.875rem]">{error.message}</p>}
       {(error.line || error.hint) && (
-        <p className="mt-2">
+        <p className={error.message ? 'mt-2' : 'mt-1'}>
           {error.line && `Line ${error.line} of your code. `}
           {error.hint}
         </p>
@@ -92,7 +92,10 @@ function CheckRow({ check, open }: { check: CheckResult; open: boolean }) {
   return (
     <li className="border-t border-slate-200 dark:border-slate-800">
       <details open={open} className="check">
-        <summary className="flex min-h-11 cursor-pointer gap-3 py-3 font-semibold text-slate-900 dark:text-slate-100">{name}</summary>
+        <summary className="flex min-h-11 cursor-pointer gap-3 py-3 font-semibold text-slate-900 dark:text-slate-100">
+          {name}
+          <ChevronDown width={18} height={18} className="check__arrow mt-1 shrink-0 text-slate-500 dark:text-slate-400" />
+        </summary>
         <div className="space-y-4 pb-5 pl-8">
           {check.error && <ErrorText title={check.want ? 'It stopped with an error' : 'It didn\'t run with these rows'} error={check.error} />}
           {check.call && (
@@ -107,6 +110,12 @@ function CheckRow({ check, open }: { check: CheckResult; open: boolean }) {
               )}
               <dt>Right</dt>
               <dd>{check.want}</dd>
+              {check.printed && (
+                <>
+                  <dt>Printed</dt>
+                  <dd className="whitespace-pre-wrap">{check.printed.trimEnd()}</dd>
+                </>
+              )}
             </dl>
           )}
           {check.wantRows && (

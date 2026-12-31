@@ -92,9 +92,12 @@ async def _check(code, test):
         check["want"] = raises
     else:
         check["want"] = _show(await _run(test["gives"], "the test", "eval", _space()))
+    printed = io.StringIO()
+    start = 0
     try:
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
             await _run(code, FILE, "exec", space)
+            start = printed.tell()  # what the code prints by itself is shown once, above the tests
             if test.get("before"):
                 await _run(test["before"], "the test", "exec", space)
             value = await _run(test["call"], "the test", "eval", space)
@@ -107,4 +110,6 @@ async def _check(code, test):
             check["got"] = raises
         else:
             check["error"] = _error(error)
+    if not check["ok"] and (text := printed.getvalue()[start:]):
+        check["printed"] = text if len(text) <= LONGEST else text[:LONGEST] + "\n..."
     return check

@@ -51,7 +51,7 @@ export function TopicExercises({ refInfo: { platform, topic } }: { refInfo: Topi
       </ul>
       {list.length > shown.length && (
         <Link to={`/${platform.id}/exercises`} className="mt-2 inline-flex min-h-11 items-center gap-1 font-semibold text-brand-700 hover:underline dark:text-brand-300">
-          All {plural(list.length, 'exercise')} from this page <ChevronRight width={16} height={16} />
+          All {plural(platform.exercises.length, 'exercise')} <ChevronRight width={16} height={16} />
         </Link>
       )}
     </section>

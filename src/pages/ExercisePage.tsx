@@ -4,7 +4,7 @@ import { exercisePath } from '../components/ExerciseLinks';
 import { CheckIcon, ChevronLeft, ChevronRight } from '../components/Icons';
 import { RowsTable, TableOfRows } from '../components/RowsTable';
 import { RunOutput } from '../components/RunOutput';
-import { InlineCode, primaryButton, quietButton } from '../components/ui';
+import { InlineCode, primaryButton, quietButton, secondaryButton } from '../components/ui';
 import { findTopic } from '../content';
 import { LEVELS, type Exercise, type ExerciseSummary, type PythonTest } from '../content/exercises';
 import type { Platform } from '../content/types';
@@ -109,7 +109,7 @@ function Workspace({ platform, exercise }: { platform: Platform; exercise: Exerc
     <div className="exercise mt-8">
       <div className="exercise__task">
         <div className={prose}>
-          <Suspense fallback={<p>{exercise.ask}</p>}>
+          <Suspense fallback={exercise.ask.trim().split(/\n{2,}/).map((part) => <p key={part}><InlineCode text={part} /></p>)}>
             <Markdown source={exercise.ask} />
           </Suspense>
         </div>
@@ -142,7 +142,7 @@ function Workspace({ platform, exercise }: { platform: Platform; exercise: Exerc
         <h2 className="sr-only">Your code</h2>
         <CodeEditor language={exercise.language} value={code} onChange={change} onRun={run} errorLine={result?.error?.line} label={`Your ${exercise.language === 'sql' ? 'SQL' : 'Python'}`} />
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button type="button" className={`${primaryButton} flex-1 sm:flex-none sm:px-10`} onClick={run} disabled={busy}>
+          <button type="button" className={`${result?.solved ? secondaryButton : primaryButton} flex-1 sm:flex-none sm:px-10`} onClick={run} disabled={busy}>
             {busy ? (engine === 'ready' ? 'Running' : `Starting ${name}`) : 'Run and check'}
           </button>
           <button type="button" className={quietButton} onClick={reset}>
@@ -155,7 +155,10 @@ function Workspace({ platform, exercise }: { platform: Platform; exercise: Exerc
             {name} runs in your browser. The first run downloads it, about {engineSize(exercise.language)} MB, and later ones don't.
           </p>
         )}
-        <div ref={output} className="mt-6 scroll-mt-24" role="status" aria-busy={busy}>
+        <p className="sr-only" role="status">
+          {result && !busy && (result.solved ? "That's right" : result.error ? "It didn't run to the end" : `Not there yet. ${result.note ?? ''}`)}
+        </p>
+        <div ref={output} className="mt-6 scroll-mt-24">
           {result && !busy && (
             <RunOutput exercise={exercise} result={result}>
               {result.solved && (
@@ -235,7 +238,7 @@ function Hints({ hints }: { hints: string[] }) {
         </ol>
       )}
       {shown < hints.length && (
-        <button type="button" className={`${quietButton} -ml-4 ${shown ? 'mt-2' : ''}`} onClick={() => setShown(shown + 1)}>
+        <button type="button" className={`${secondaryButton} ${shown ? 'mt-4' : ''}`} onClick={() => setShown(shown + 1)}>
           {shown ? 'One more hint' : 'Give me a hint'}
         </button>
       )}
