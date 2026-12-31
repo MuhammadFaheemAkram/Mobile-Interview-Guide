@@ -39,7 +39,7 @@ The maximum depends on phone and system version (December 2026):
 | 15 Pro, all 16, 17, 17e | 4K | 8K |
 | 17 Pro, 18 Pro, Air, Duo | 8K | 8K |
 
-So the same conversation ends at question nine for one user and at question seventeen for another. Never write 4,096 into your code. Read `contextSize`, and measure your own parts with `tokenCount(for:)`. Both exist since iOS 26.4.
+So the same conversation ends at question nine for one user and at question seventeen for another. Never write 4,096 into your code. Read `contextSize`, and measure your own parts with `tokenCount(for:)`. The first works from iOS 26.0, the second from iOS 26.4.
 
 Measuring brings surprises: the schema of a typed answer is sent to the model and costs tokens, so do the descriptions of tools, and in a chat the model's own answers are often the biggest part.
 
@@ -131,7 +131,7 @@ With a typed answer, a refusal arrives as an **error**. The error can even give 
 
 With a plain string, it arrives as a **normal answer**: "Sorry, I can't help with that." No error at all. An app that asks for a note title as a string will one day save a note called "Sorry, I can't help with that".
 
-That's a good reason to ask for a type, even with only one field.
+That's a good reason to ask for a type, even with only one field. It isn't a guarantee: on macOS 27.2, the sentence sometimes landed in the text field all the same. So check a title before you save it.
 
 A **guardrail violation** is different. There, a separate safety check stopped the input or the output. If your feature transforms the user's own sensitive text, such as a diary, there's the option `permissiveContentTransformations`. It works only for plain strings, and the model may still refuse.
 
@@ -154,7 +154,7 @@ For users outside the US, Apple documents one fixed English sentence for the ins
 
 ## Code examples
 
-The Swift parts follow Apple's documentation of December 2026 and were not compiled.
+The Swift parts follow Apple's documentation of December 2026. They were compiled with Xcode 27.2 and run on a Mac with Apple's model.
 
 ### Stream a typed plan into SwiftUI
 

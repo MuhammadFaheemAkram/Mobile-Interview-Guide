@@ -128,7 +128,7 @@ So a typed answer needs the same three steps as any answer: did it arrive, does 
 
 ## In practice
 
-The Kotlin parts follow Google's documentation of December 2026 and were not compiled. The Python part was run.
+The Kotlin parts follow Google's documentation of December 2026. They were compiled with `genai-prompt` 1.0.0. An emulator has no model, so only the check for a missing one was run. The Python part was run.
 
 ### Four groups in code
 

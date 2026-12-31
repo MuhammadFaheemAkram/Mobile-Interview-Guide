@@ -145,7 +145,7 @@ Then the summer has a plan. With the first beta, run the set and read the cases 
 
 ## In practice
 
-The Swift parts follow Apple's documentation of December 2026 and were not compiled. The Python part was run.
+The Swift parts follow Apple's documentation of December 2026. They were compiled with Xcode 27.2 and run on a Mac with Apple's model. The Python part was run.
 
 ### Skipped must not look like passed
 

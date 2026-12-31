@@ -110,7 +110,7 @@ When do you want the server version? If the data lives on your server anyway, on
 
 ## In practice
 
-The Kotlin parts follow Google's documentation of December 2026 and were not compiled. The Python part was run.
+The Kotlin parts follow Google's documentation of December 2026. They were run with version 1.0.0 in an emulator with Android 16, without Gemini. The Python part was run.
 
 ### A function that survives a real assistant
 
@@ -228,13 +228,13 @@ A function for a signed-out user can only fail. Declare it with `isEnabled = fal
 ```kotlin
 suspend fun onSignedIn(context: Context) {
     AppFunctionManager.getInstance(context)?.setAppFunctionEnabled(
-        BasePlantFunctionServiceIds.SET_WATERING_ID,
+        PlantFunctionService.FUNCTION_ID_SET_WATERING,
         AppFunctionManager.APP_FUNCTION_STATE_ENABLED,
     )
 }
 ```
 
-`getInstance` returns null on phones without the feature. Right after the first start, the index may not be ready and the call can throw, so catch that and try again later. Don't forget the other direction: on sign-out, disable it. The check inside the function stays anyway, because this switch is a convenience, not protection.
+The compiler writes the id into the service class that it creates. Up to the beta it was in a class of its own, `BasePlantFunctionServiceIds`, and Google's guide still showed that at the end of December 2026. `getInstance` returns null on phones without the feature. Right after the first start, the index may not be ready and the call can throw, so catch that and try again later. Don't forget the other direction: on sign-out, disable it. The check inside the function stays anyway, because this switch is a convenience, not protection.
 
 ### What to build now, what to wait for
 

@@ -127,7 +127,7 @@ Model files are a third half. A prompt that was tuned for model 3 may land on a 
 
 ## Code examples
 
-The TypeScript parts without React ran in Node 22 with fakes. The components and the Swift part follow the documentation of December 2026 and were not compiled.
+The TypeScript parts without React ran in Node 22 with fakes. The components and the Swift part follow the documentation of December 2026. They were compiled with `expo-ai` 0.4 and Expo 59, but not run on a device.
 
 ### System model with expo-ai
 

@@ -137,7 +137,7 @@ Which actions an assistant should get at all is a topic of its own: Actions an A
 
 ## Code examples
 
-The Swift parts follow Apple's documentation of December 2026 and were not compiled.
+The Swift parts follow Apple's documentation of December 2026. They were run in a small app in the Simulator with iOS 27.2, without Siri. Only `@AppIntent(.tool)` wasn't compiled, because it needs the SDK of iOS 27.3.
 
 ### An entity and its query
 
