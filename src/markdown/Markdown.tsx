@@ -1,4 +1,4 @@
-import { Children, isValidElement, memo, useMemo, type ComponentProps, type ReactNode } from 'react';
+import { Children, createContext, isValidElement, memo, useContext, useMemo, type ComponentProps, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
@@ -31,8 +31,12 @@ function classes(node: Element | undefined): string[] {
   return typeof value === 'string' ? value.split(' ') : [];
 }
 
+/** Keeps every answer closed until the reader opens it, whatever Practice mode says. */
+export const ClosedAnswers = createContext(false);
+
 function QuestionCard({ number, critical, children }: { number: number; critical: boolean; children: ReactNode }) {
-  const practice = usePractice();
+  const closed = useContext(ClosedAnswers);
+  const practice = usePractice() || closed;
   const [heading, ...body] = Children.toArray(children);
   const title = isValidElement<{ children?: ReactNode; id?: string }>(heading) ? heading.props.children : heading;
   const id = isValidElement<{ id?: string }>(heading) ? heading.props.id : undefined;
@@ -128,10 +132,10 @@ const components: Components = {
 
 type Plugins = ComponentProps<typeof ReactMarkdown>['remarkPlugins'];
 
-export const Markdown = memo(function Markdown({ source, short, critical }: { source: string } & TopicMarks) {
+export const Markdown = memo(function Markdown({ source, short, critical, only }: { source: string } & TopicMarks) {
   const plugins = useMemo<Plugins>(
-    () => [remarkGfm, remarkHeadingIds, [remarkShortVersion, { short, critical }], remarkCallouts, [remarkCollapsibles, { critical }]],
-    [short, critical],
+    () => [remarkGfm, remarkHeadingIds, [remarkShortVersion, { short, critical, only }], remarkCallouts, [remarkCollapsibles, { critical }]],
+    [short, critical, only],
   );
   return (
     <ReactMarkdown remarkPlugins={plugins} components={components}>

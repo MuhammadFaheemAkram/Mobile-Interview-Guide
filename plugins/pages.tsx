@@ -187,6 +187,7 @@ function pagesOf(content: Content, base: string): Page[] {
     </Listing>,
   );
   render({ path: '/plan', ...pageText.plan, image: image() }, <Listing title={pageText.plan.title} text={pageText.plan.description} />);
+  render({ path: '/today', ...pageText.today, image: image() }, <Listing title={pageText.today.title} text={pageText.today.description} />);
   render({ path: '/progress', ...pageText.progress, image: image() }, <Listing title={pageText.progress.title} text={pageText.progress.description} />);
 
   const topicsById = new Map(ready.flatMap((platform) => platform.sections.flatMap((section) => section.topics.map((topic) => [topic.id, { platform, topic }] as const))));
@@ -516,7 +517,7 @@ export function writePages(outDir: string, base: string, content: Content): numb
   }
 
   // The reader's own pages and shared sets hold nothing to find by search.
-  const listed = pages.filter((page) => page.path !== '/progress' && !page.unlisted);
+  const listed = pages.filter((page) => !['/progress', '/today'].includes(page.path) && !page.unlisted);
   const urls = listed.map((page) => `  <url><loc>${SITE_URL}${page.path}</loc></url>`).join('\n');
   fs.writeFileSync(path.join(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
   fs.writeFileSync(path.join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);

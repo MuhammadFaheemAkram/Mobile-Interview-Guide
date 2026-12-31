@@ -1,7 +1,8 @@
 /** Picks the questions of a quick round: the quiz and the code questions, which the site marks. */
-import { code, points, quiz } from 'virtual:drill';
+import { code, points, quiz, steps } from 'virtual:drill';
 import { findPlatform } from '../content';
 import type { ChoiceQuestion, CodeQuestion, QuickQuestion } from '../content/quiz';
+import type { TopicStep } from '../content/steps';
 import { ROUND, shuffle } from './drill';
 import { dueCards, forgetQuick, getDrill, getQuick } from './storage';
 import { WEAK_SHOWN, weakSections } from './weak';
@@ -28,16 +29,21 @@ export const loadCode = cached<CodeQuestion[]>(code, []);
 /** The points of a strong spoken answer, by the id of its question. */
 export const loadPoints = cached<Record<string, string[]>>(points, {});
 
+/** The short steps of a track's topics, by topic id. */
+export const loadSteps = cached<Record<string, TopicStep[]>>(steps, {});
+
 /** Code questions in a mixed round of ten. */
 const CODE_IN_MIX = 3;
 
 /** One round of up to ten. Earlier misses that are due come first, then new questions, the most important first. */
 export async function pickQuick(track: string, set: QuickSet, size = ROUND): Promise<QuickQuestion[]> {
-  const [choices, codes] = await Promise.all([loadQuiz(track), loadCode(track)]);
+  const [choices, codes, parts] = await Promise.all([loadQuiz(track), loadCode(track), loadSteps(track)]);
   const every: QuickQuestion[] = [...choices, ...codes];
   const state = getQuick();
   // A question that was reworded or removed has a card that nothing can answer any more.
-  const known = new Map(every.map((question) => [question.id, question]));
+  // The questions of the short steps come back when they are due, but no other round asks them out of their place.
+  const stepped = Object.values(parts).flatMap((list) => list.map((step) => step.question));
+  const known = new Map([...stepped, ...every].map((question) => [question.id, question]));
   const gone = Object.entries(state.cards).filter(([id, card]) => card.topic.startsWith(`${track}/`) && !known.has(id));
   if (gone.length) forgetQuick(gone.map(([id]) => id));
 

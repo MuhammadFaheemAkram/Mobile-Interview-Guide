@@ -29,6 +29,8 @@ declare module 'virtual:drill' {
   export const code: Record<string, () => Promise<{ default: unknown }>>;
   /** The points of each spoken answer, one lazy loader per platform. */
   export const points: Record<string, () => Promise<{ default: unknown }>>;
+  /** The short steps of topics that have them, one lazy loader per platform. */
+  export const steps: Record<string, () => Promise<{ default: unknown }>>;
 }
 
 declare module 'virtual:search-index' {

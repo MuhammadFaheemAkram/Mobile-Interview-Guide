@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { findTopic } from '../content';
+import { findTopic, platforms } from '../content';
 import type { Platform } from '../content/types';
 import type { QuickQuestion, QuizOption } from '../content/quiz';
 import { plural, relativeDayInline } from '../lib/day';
@@ -8,6 +8,7 @@ import { pickQuick, type QuickSet } from '../lib/quick';
 import { Link, navigate } from '../lib/router';
 import { readiness, topicScore, trackStars } from '../lib/score';
 import { getDrill, getQuick, recordQuick, useDrill, useQuick } from '../lib/storage';
+import { pickMix } from '../lib/today';
 import { CodeLines } from './CodeLines';
 import { CheckIcon, ChevronRight, CloseIcon } from './Icons';
 import { ReadinessRing } from './Readiness';
@@ -19,26 +20,29 @@ const muted = 'text-slate-600 dark:text-slate-400';
 const LETTERS = ['A', 'B', 'C', 'D'];
 
 /** What the reader did with a question: an option, a line of code, or nothing because they don't know. */
-type Pick = { option: QuizOption } | { line: number } | 'pass';
+export type Pick = { option: QuizOption } | { line: number } | 'pass';
 
 interface Answer {
   question: QuickQuestion;
   right: boolean;
 }
 
-function isRight(question: QuickQuestion, pick: Pick): boolean {
+export function isRight(question: QuickQuestion, pick: Pick): boolean {
   if (pick === 'pass') return false;
   if (question.kind === 'bug') return 'line' in pick && question.bug.includes(pick.line);
   return 'option' in pick && pick.option === question.right;
 }
 
+/** Where the page answers it. A question of a short step belongs to the page as a whole. */
+const answerPath = (question: QuickQuestion) => (question.kind === 'choice' && question.number ? `/${question.topic}#q${question.number}` : `/${question.topic}`);
+
 /** One question. Its options are shuffled each time it is shown. */
-function QuestionView({ question, pick, onPick, line, onLine }: { question: QuickQuestion; pick: Pick | null; onPick: (pick: Pick) => void; line: number | null; onLine: (line: number) => void }) {
+export function QuestionView({ question, pick, onPick, line, onLine, inPage = false }: { question: QuickQuestion; pick: Pick | null; onPick: (pick: Pick) => void; line: number | null; onLine: (line: number) => void; /** Below the text it asks about: no letter keys while reading, and no link to that text. */ inPage?: boolean }) {
   const options = useMemo(() => (question.kind === 'bug' ? [] : shuffle([question.right, ...question.wrong])), [question]);
   const ref = findTopic(question.topic);
 
   useEffect(() => {
-    if (pick || question.kind === 'bug') return;
+    if (inPage || pick || question.kind === 'bug') return;
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.repeat || document.querySelector('[role="dialog"]')) return;
       if (/^(INPUT|SELECT|TEXTAREA)$/.test((event.target as HTMLElement).tagName)) return;
@@ -48,7 +52,7 @@ function QuestionView({ question, pick, onPick, line, onLine }: { question: Quic
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [options, pick, onPick, question.kind]);
+  }, [options, pick, onPick, question.kind, inPage]);
 
   return (
     <>
@@ -69,6 +73,7 @@ function QuestionView({ question, pick, onPick, line, onLine }: { question: Quic
               <OptionCard
                 option={option}
                 letter={LETTERS[index]}
+                keys={!inPage}
                 output={question.kind === 'print'}
                 state={!pick ? 'open' : option === question.right ? 'right' : pick !== 'pass' && 'option' in pick && pick.option === option ? 'picked' : 'other'}
                 picked={Boolean(pick && pick !== 'pass' && 'option' in pick && pick.option === option)}
@@ -86,12 +91,12 @@ function QuestionView({ question, pick, onPick, line, onLine }: { question: Quic
           I don't know, show me
         </button>
       )}
-      {pick && ref && (
+      {pick && ref && !inPage && (
         <Link
-          to={question.kind === 'choice' ? `/${question.topic}#q${question.number}` : `/${question.topic}`}
+          to={answerPath(question)}
           className="mt-5 inline-flex min-h-11 items-center gap-1 font-semibold text-brand-700 hover:underline dark:text-brand-300"
         >
-          {question.kind === 'choice' ? 'Read the full answer' : `Read about it in ${ref.topic.title}`} <ChevronRight width={16} height={16} className="shrink-0" />
+          {question.kind === 'choice' && question.number ? 'Read the full answer' : `Read about it in ${ref.topic.title}`} <ChevronRight width={16} height={16} className="shrink-0" />
         </Link>
       )}
     </>
@@ -101,7 +106,7 @@ function QuestionView({ question, pick, onPick, line, onLine }: { question: Quic
 /** "It doesn't compile" is a sentence between outputs, so it reads like one. */
 const isSentence = (text: string) => /^(It|Nothing|The program|An error)\b/.test(text) && !text.includes('\n');
 
-function OptionCard({ option, letter, output, state, picked, onPick }: { option: QuizOption; letter: string; output: boolean; state: 'open' | 'right' | 'picked' | 'other'; picked: boolean; onPick: () => void }) {
+function OptionCard({ option, letter, keys, output, state, picked, onPick }: { option: QuizOption; letter: string; keys: boolean; output: boolean; state: 'open' | 'right' | 'picked' | 'other'; picked: boolean; onPick: () => void }) {
   const text =
     output && !isSentence(option.text) ? (
       <code className="block whitespace-pre-wrap break-words font-mono text-[0.92em] leading-relaxed">{option.text}</code>
@@ -110,7 +115,7 @@ function OptionCard({ option, letter, output, state, picked, onPick }: { option:
     );
   if (state === 'open') {
     return (
-      <button type="button" onClick={onPick} aria-keyshortcuts={letter} className="quiz-option quiz-option--open">
+      <button type="button" onClick={onPick} aria-keyshortcuts={keys ? letter : undefined} className="quiz-option quiz-option--open">
         <span className="quiz-option__mark" aria-hidden="true">
           {letter}
         </span>
@@ -211,7 +216,14 @@ function RoundBar({ results, size, position }: { results: boolean[]; size: numbe
 
 const PRAISE = ['Right', 'Right again', 'Three in a row', 'Four in a row', 'Five in a row', 'Six in a row', 'Seven in a row', 'Eight in a row', 'Nine in a row', 'Ten in a row'];
 
-export function QuickRound({ platform, set }: { platform: Platform; set: QuickSet }) {
+/** A round of one track, or without a track the five-minute mix of the ones the reader follows. */
+export type QuickSource = { platform: Platform; set: QuickSet } | { mix: Platform[] };
+
+const starsOf = (tracks: readonly Platform[]) => new Map(tracks.flatMap((track) => [...trackStars(track, getDrill(), getQuick())]));
+
+export function QuickRound({ source }: { source: QuickSource }) {
+  const platform = 'platform' in source ? source.platform : undefined;
+  const set = 'set' in source ? source.set : undefined;
   const [round, setRound] = useState(0);
   const [queue, setQueue] = useState<QuickQuestion[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -233,19 +245,23 @@ export function QuickRound({ platform, set }: { platform: Platform; set: QuickSe
     setPick(null);
     setLine(null);
     setAnswers([]);
-    pickQuick(platform.id, set).then(
+    ('mix' in source ? pickMix(source.mix) : pickQuick(source.platform.id, source.set)).then(
       (questions) => {
         if (cancelled) return;
         setQueue(questions);
         setSize(questions.length);
-        setBefore({ score: readiness(platform, getDrill(), getQuick()).score, stars: trackStars(platform, getDrill(), getQuick()) });
+        setBefore(
+          'mix' in source
+            ? { score: 0, stars: starsOf(platforms) }
+            : { score: readiness(source.platform, getDrill(), getQuick()).score, stars: starsOf([source.platform]) },
+        );
       },
       () => !cancelled && setFailed(true),
     );
     return () => {
       cancelled = true;
     };
-  }, [platform, set, round]);
+  }, [source, round]);
 
   const question = queue?.[position];
   const returning = position >= size;
@@ -295,7 +311,7 @@ export function QuickRound({ platform, set }: { platform: Platform; set: QuickSe
   }, [pick, line, next, answer]);
 
   if (failed || !queue || !queue.length) {
-    const text = failed ? 'The questions could not load' : !queue ? 'Picking your questions…' : set.kind === 'weak' ? 'No weak spots yet' : 'Nothing is waiting here';
+    const text = failed ? 'The questions could not load' : !queue ? 'Picking your questions…' : set?.kind === 'weak' ? 'No weak spots yet' : 'Nothing is waiting here';
     return (
       <div className="mx-auto max-w-2xl px-4 pb-24 pt-16 sm:px-8">
         <h1 className={`text-2xl ${heading}`}>{text}</h1>
@@ -309,8 +325,8 @@ export function QuickRound({ platform, set }: { platform: Platform; set: QuickSe
                 Try again
               </button>
             ) : (
-              <Link to={`/${platform.id}/drill?quiz=mix`} className={`${primaryButton} mt-6`}>
-                Start a quick quiz
+              <Link to={platform ? `/${platform.id}/drill?quiz=mix` : '/'} className={`${primaryButton} mt-6`}>
+                {platform ? 'Start a quick quiz' : 'Choose a track'}
               </Link>
             )}
           </>
@@ -318,7 +334,7 @@ export function QuickRound({ platform, set }: { platform: Platform; set: QuickSe
       </div>
     );
   }
-  if (!question) return <QuickSummary platform={platform} set={set} answers={answers} before={before} onAgain={() => setRound((value) => value + 1)} />;
+  if (!question) return <QuickSummary source={source} answers={answers} before={before} onAgain={() => setRound((value) => value + 1)} />;
 
   const first = answers.slice(0, size).map(({ right }) => right);
   const right = pick ? isRight(question, pick) : false;
@@ -331,13 +347,13 @@ export function QuickRound({ platform, set }: { platform: Platform; set: QuickSe
     <div className="mx-auto flex min-h-[calc(100dvh-var(--header-h))] max-w-3xl flex-col px-4 pt-5 sm:px-8 sm:pt-8">
       <div className="flex items-center gap-4">
         <RoundBar results={first} size={size} position={position} />
-        <Link to={`/${platform.id}/drill`} className="-my-2 inline-flex min-h-11 items-center text-sm font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100">
+        <Link to={platform ? `/${platform.id}/drill` : '/'} className="-my-2 inline-flex min-h-11 items-center text-sm font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100">
           Stop
         </Link>
       </div>
       <p className={`mt-3 text-sm font-semibold ${muted}`}>
         {returning ? 'Back again: you missed this one' : `Question ${position + 1} of ${size}`}
-        {ref && ` · ${ref.topic.title}`}
+        {ref && ` · ${platform ? '' : `${ref.platform.name}, `}${ref.topic.title}`}
       </p>
 
       <div ref={body} className="flex-1 pb-6">
@@ -372,28 +388,30 @@ export function QuickRound({ platform, set }: { platform: Platform; set: QuickSe
   );
 }
 
-function QuickSummary({ platform, set, answers, before, onAgain }: { platform: Platform; set: QuickSet; answers: Answer[]; before: { score: number; stars: Map<string, number> } | null; onAgain: () => void }) {
+function QuickSummary({ source, answers, before, onAgain }: { source: QuickSource; answers: Answer[]; before: { score: number; stars: Map<string, number> } | null; onAgain: () => void }) {
   const drill = useDrill();
   const quick = useQuick();
+  const platform = 'platform' in source ? source.platform : undefined;
+  const set = 'set' in source ? source.set : undefined;
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
   const first = answers.filter((item, index) => answers.findIndex((other) => other.question.id === item.question.id) === index);
   const right = first.filter((item) => item.right).length;
   const missed = first.filter((item) => !item.right);
-  const { score } = readiness(platform, drill, quick);
+  const score = platform ? readiness(platform, drill, quick).score : 0;
   const gain = before ? score - before.score : 0;
   const topics = [...new Set(first.map(({ question }) => question.topic))].flatMap((id) => {
-    const result = topicScore(platform, id, drill, quick);
     const ref = findTopic(id);
+    const result = ref && topicScore(ref.platform, id, drill, quick);
     return result && ref ? [{ id, title: ref.topic.title, stars: result.stars, fresh: Math.max(0, result.stars - (before?.stars.get(id) ?? 0)) }] : [];
   });
   const earned = topics.filter(({ fresh }) => fresh > 0);
-  const single = set.kind === 'topic' ? findTopic(set.topic) : undefined;
-  const spoken = set.kind === 'topic' ? `set=topic&of=${set.topic.split('/').slice(1).join('/')}` : set.kind === 'section' ? `set=section&of=${set.slug}` : 'set=critical';
+  const single = set?.kind === 'topic' ? findTopic(set.topic) : undefined;
+  const spoken = set?.kind === 'topic' ? `set=topic&of=${set.topic.split('/').slice(1).join('/')}` : set?.kind === 'section' ? `set=section&of=${set.slug}` : 'set=critical';
 
   return (
     <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-14">
-      <p className={`text-sm font-semibold ${muted}`}>{single ? single.topic.title : `${platform.name} quick quiz`}</p>
+      <p className={`text-sm font-semibold ${muted}`}>{single ? single.topic.title : platform ? `${platform.name} quick quiz` : 'Five-minute mix'}</p>
       <h1 ref={title} tabIndex={-1} className={`mt-2 text-4xl !outline-none !ring-0 ${heading}`}>
         {right} of {first.length} right
       </h1>
@@ -401,13 +419,13 @@ function QuickSummary({ platform, set, answers, before, onAgain }: { platform: P
         {missed.length === 0 ? 'All of them at the first try. Now say them out loud: an interview offers no options.' : `${plural(missed.length, 'question comes', 'questions come')} back tomorrow. Read the reasons again below.`}
       </p>
 
-      <div className="card mt-6 flex items-center gap-5 p-5">
+      {platform && <div className="card mt-6 flex items-center gap-5 p-5">
         <ReadinessRing score={score} size={88} />
         <div className="min-w-0">
           <p className="font-semibold text-slate-900 dark:text-slate-100">{platform.name} readiness</p>
           <p className={`mt-0.5 leading-snug ${muted}`}>{gain > 0 ? `Up ${gain} from ${before!.score}` : gain < 0 ? `Down ${-gain} from ${before!.score}` : score > 0 ? 'About the same as before' : 'It moves with your first right answers'}</p>
         </div>
-      </div>
+      </div>}
 
       {earned.length > 0 && (
         <section className="mt-8" aria-labelledby="new-stars">
@@ -431,7 +449,7 @@ function QuickSummary({ platform, set, answers, before, onAgain }: { platform: P
               const due = quick.cards[question.id]?.due ?? 0;
               return (
                 <li key={question.id}>
-                  <Link to={question.kind === 'choice' ? `/${question.topic}#q${question.number}` : `/${question.topic}`} className="group block px-5 py-4">
+                  <Link to={answerPath(question)} className="group block px-5 py-4">
                     <span className="block font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">
                       <InlineCode text={question.ask} />
                     </span>
@@ -452,7 +470,7 @@ function QuickSummary({ platform, set, answers, before, onAgain }: { platform: P
 
       <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         {single ? (
-          <Link to={`/${platform.id}/drill?${spoken}`} className={primaryButton}>
+          <Link to={`/${single.platform.id}/drill?${spoken}`} className={primaryButton}>
             Now say it out loud
           </Link>
         ) : (
@@ -465,12 +483,12 @@ function QuickSummary({ platform, set, answers, before, onAgain }: { platform: P
             Back to the topic
           </Link>
         ) : (
-          <Link to={`/${platform.id}/drill?${spoken}`} className={secondaryButton}>
-            Now say some out loud
+          <Link to={platform ? `/${platform.id}/drill?${spoken}` : '/progress'} className={secondaryButton}>
+            {platform ? 'Now say some out loud' : 'See your progress'}
           </Link>
         )}
-        <button type="button" className={quietButton} onClick={() => navigate(`/${platform.id}/drill`)}>
-          Choose something else
+        <button type="button" className={quietButton} onClick={() => navigate(platform ? `/${platform.id}/drill` : '/')}>
+          {platform ? 'Choose something else' : 'Back to the home page'}
         </button>
       </div>
     </div>

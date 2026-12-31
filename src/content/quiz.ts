@@ -14,10 +14,10 @@ interface QuickBase {
   ask: string;
 }
 
-/** Four options about a critical question. It shares that question's id and number. */
+/** Four options about a critical question. It shares that question's id and number. A question written for a short step has no number. */
 export interface ChoiceQuestion extends QuickBase {
   kind: 'choice';
-  number: number;
+  number?: number;
   right: QuizOption;
   wrong: QuizOption[];
 }

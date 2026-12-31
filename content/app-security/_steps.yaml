@@ -1,0 +1,96 @@
+# Short steps: what each one reads, and the question after it. See docs/content-guide.md.
+
+- topic: authorisation/object-level-access
+  steps:
+    - name: "A correct check about the wrong thing"
+      read: ["Overview"]
+      quiz: "What is broken object-level authorisation, and how is it different from broken function-level authorisation?"
+    - name: "Three questions for every request"
+      read: ["Three levels in one request"]
+      quiz: "What is mass assignment, and what is its opposite direction?"
+    - name: "Where the gap hides from your tests"
+      read: ["Why every test is green", "Where ids hide"]
+      id: someone-elses-address
+      ask: "Ana may create parcels with a `pickup_address_id`. Every parcel route checks who owns the parcel. Which test can still find a leak?"
+      right: { text: "Ana creates a parcel with Ben's address id, then opens it", why: "The parcel is hers, so each check passes. The answer then holds Ben's address, because nobody checked the id in the body." }
+      wrong:
+        - { text: "Ana asks for one of Ben's parcels by its number", why: "The parcel routes check the owner, so this is refused. It's a good test, and here it's green." }
+        - { text: "A visitor without a login asks for one of Ana's parcels", why: "This finds a missing login check. The gap here needs somebody who is logged in." }
+        - { text: "Ana creates a parcel with an address id that doesn't exist", why: "This tests the error handling. Nobody's data can come back, since there is none." }
+    - name: "Let the query do the check"
+      read: ["Put the question into the query", "Many ids in one call"]
+      code: one-good-photo-is-enough
+    - name: "What a refusal gives away"
+      read: ["404 or 403"]
+      quiz: "Would you return 403 or 404 for an object the user may not access?"
+    - name: "What random ids can and can't do"
+      read: ["Random ids are a seat belt, not a lock"]
+      quiz: "Our ids are random UUIDs. Do we still need the check?"
+    - name: "A second check inside the database"
+      read: ["The second wall"]
+      id: rule-for-the-database
+      ask: "You want Postgres itself to enforce one of your rules, in case somebody writes a raw query. Which rule fits row-level security best?"
+      right: { text: "A row is visible only to the company that it belongs to", why: "It's simple, and it's the same everywhere. A forgotten condition then returns no foreign rows." }
+      wrong:
+        - { text: "A viewer can read a ticket, but only a manager can close it", why: "That depends on the role and the action. Such fine rules stay in the application, because two copies soon disagree." }
+        - { text: "An invoice over 5,000 euros needs the yes of two managers", why: "That is a step in a work process. It says nothing about which rows somebody may see." }
+        - { text: "A price can be changed until the parcel has been picked up", why: "That is a rule about the state of a parcel, and such rules tend to change. Keep it in one place, in the application." }
+    - name: "Noticing it in production"
+      read: ["Watching for someone who walks through ids"]
+      quiz: "How would you notice in production that someone is walking through other people's ids?"
+    - name: "Fixes that only look like fixes"
+      read: ["Pitfalls and interview traps"]
+      id: filter-after-the-page
+      ask: "A list endpoint loads 20 rows, then a loop removes those of other customers. No foreign row leaves the server. What do you say in the review?"
+      right: { text: "Filter in the query, or pages and totals come out wrong", why: "Some pages have 3 rows and others none, and a total still counts other customers' rows." }
+      wrong:
+        - { text: "Good as it is, because the loop looks at every row", why: "The rows are safe, but the list isn't right: the page was cut before the foreign rows were removed." }
+        - { text: "Load 100 rows, and cut to 20 when the loop has finished", why: "A small customer may have no row among those 100 either. The total stays wrong as well." }
+        - { text: "Answer `403` as soon as the loop has to remove a row", why: "The caller asked for a list, and did nothing wrong. Almost every call would fail." }
+- topic: login-and-identity/oauth-and-openid-connect
+  steps:
+    - name: "Permission isn't the same as login"
+      read: ["Overview", "Four roles, two kinds of client"]
+      quiz: "What is the difference between OAuth 2.0 and OpenID Connect?"
+    - name: "The code flow, step by step"
+      read: ["The code flow, value by value"]
+      quiz: "Walk me through the authorisation code flow with PKCE."
+    - name: "Which value stops which attack"
+      read: ["What each value protects"]
+      quiz: "What are state, nonce and the PKCE verifier for? Aren't they the same?"
+    - name: "Which token goes where"
+      read: ["Three tokens, three readers"]
+      id: id-token-as-api-key
+      ask: "Your app sends the ID token with each API call, \"because it says who the user is\". What do you say in the review?"
+      right: { text: "Send the access token, because it's made for the API", why: "It says what the app may do there, and its audience is the API. The ID token tells the app who has logged in." }
+      wrong:
+        - { text: "Keep it, but let the API check signature and expiry too", why: "Both can be right, and it's still the wrong token: it was made for your app and not for the API." }
+        - { text: "Keep it, but ask for the scope `orders:read` as well", why: "A scope limits what an access token allows. The ID token only says who logged in, when and to which app." }
+        - { text: "Send the refresh token, because it lives longest", why: "It's only for the login server. A stolen copy would bring new access tokens for days or months." }
+    - name: "Accepting a social login safely"
+      read: ["The social login, done right"]
+      quiz: "A mobile app sends your backend a Google or Apple login. What exactly do you accept and check?"
+    - name: "Why the return address must be exact"
+      read: ["Redirect addresses"]
+      quiz: "Why must an OAuth redirect address match exactly?"
+    - name: "The right flow for each caller"
+      read: ["Which flow for which caller"]
+      id: code-from-a-chat-message
+      ask: "Mina gets a message: \"Enter this code on the login page to join the call.\" She opens the real login site, uses her second factor and types it in. What is the result?"
+      right: { text: "The sender's device gets tokens for her account", why: "The sender started a device flow, and she approved it. No password was stolen, and no page was fake." }
+      wrong:
+        - { text: "Nothing, because the site and her second factor were real", why: "That is why it works. The real site asked for a yes, and she gave it to the sender's device." }
+        - { text: "The sender knows her password and can log in with it", why: "She typed it only into the real site. The sender doesn't need it for this." }
+        - { text: "The sender has access until the short code runs out", why: "The short code ends quickly. The tokens that it brought don't end with it." }
+    - name: "Tokens that a thief can't use"
+      read: ["Making a stolen token useless"]
+      id: request-without-a-proof
+      ask: "Your API checks every DPoP proof that comes with a request. A thief has copied an access token, but not the key. Which request could still get through?"
+      right: { text: "The token sent as plain `Bearer`, without any proof", why: "If the check runs only when a proof is there, the thief leaves the proof out. The API must refuse a bound token as `Bearer`." }
+      wrong:
+        - { text: "The token with a proof signed by a new key", why: "The token holds the fingerprint of the app's key, so another key doesn't fit." }
+        - { text: "The token with a new proof that names the app's public key", why: "The proof's signature has to fit that public key, and only the app holds the private key for it." }
+        - { text: "The token with a proof for another address", why: "The proof names its method and its address, so it fits only that one request." }
+    - name: "A check that compares nothing"
+      read: ["Pitfalls and interview traps"]
+      code: nothing-equals-nothing

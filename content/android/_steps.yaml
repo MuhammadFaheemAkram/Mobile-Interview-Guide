@@ -1,0 +1,171 @@
+# Short steps: what each one reads, and the question after it. See docs/content-guide.md.
+
+- topic: concurrency/builders-scopes-and-structured-concurrency
+  steps:
+    - name: "Who owns the work"
+      read: ["Overview"]
+      quiz: "What is structured concurrency?"
+    - name: "How a new coroutine finds its parent"
+      read: ["CoroutineScope is just a context holder", "How a builder computes the child's context"]
+      id: launch-on-io-keeps-parent
+      ask: "You call `viewModelScope.launch(Dispatchers.IO) { sync() }`. The ViewModel is cleared while `sync` is still running. Is the coroutine cancelled?"
+      right:
+        text: "Yes: you replace only the dispatcher, and the scope's `Job` is still the parent"
+        why: "The two contexts are combined, and what you pass wins. You passed no `Job`, so the one of the scope is used."
+      wrong:
+        - text: "No: the context that you pass takes the place of the scope's context"
+          why: "It replaces only elements of the same kind. Everything else, such as the `Job`, still comes from the scope."
+        - text: "No: a coroutine on `Dispatchers.IO` no longer belongs to the main scope"
+          why: "A dispatcher only decides on which thread the code runs. The owner is the `Job` in the context."
+        - text: "Yes: clearing a ViewModel cancels every coroutine that its code has started"
+          why: "It cancels only the children of `viewModelScope`. A coroutine from `GlobalScope`, for example, goes on."
+    - name: "Three rules for parents and children"
+      read: ["The Job tree and its three rules", "The builders"]
+      id: cancel-one-sibling
+      ask: "Two downloads run as `launch` children of one `coroutineScope`. The user removes the first one, and you call `first.cancel()`. What happens to the second?"
+      right:
+        text: "It goes on, because a cancelled child doesn't count as a failure"
+        why: "Only a real exception goes up and cancels the others. The scope waits for the second download and returns normally."
+      wrong:
+        - text: "It's cancelled too, because children of a `coroutineScope` end together"
+          why: "That happens when a child fails with an exception. A `CancellationException` is treated as normal."
+        - text: "It goes on, but the scope throws a `CancellationException` at the end"
+          why: "The parent ignores the cancellation of a child. The scope would throw if it were cancelled itself."
+        - text: "It's cancelled too, unless you use a `supervisorScope` here"
+          why: "The two scopes differ when a child fails. When you cancel a child, both let the others go on."
+    - name: "Two builders, two ways to fail"
+      read: ["launch versus async", "await versus awaitAll"]
+      quiz: "What is the difference between `launch` and `async`?"
+    - name: "When one failure mustn't stop the rest"
+      read: ["coroutineScope versus supervisorScope", "SupervisorJob versus supervisorScope"]
+      id: failed-launch-in-supervisor
+      ask: "On a dashboard, three widgets load with `launch` inside a `supervisorScope`. There's no exception handler, and one of them throws. What happens to its exception?"
+      right:
+        text: "It goes to the default handler, and the app crashes"
+        why: "A supervisor protects the other children, but it handles nothing. Catch errors inside each widget's `launch`."
+      wrong:
+        - text: "It's dropped, and the other two widgets load as usual"
+          why: "A supervisor doesn't cancel the others, but it doesn't swallow the error either."
+        - text: "The scope rethrows it when the other two are done"
+          why: "`coroutineScope` rethrows the failure of a child to its caller. A `supervisorScope` doesn't."
+        - text: "It stays in the `Job` until somebody calls `join()`"
+          why: "That's close to `async`, which keeps its exception for `await()`. A `launch` reports it at once, and `join()` doesn't throw it."
+    - name: "Which scope for which work"
+      read: ["Why GlobalScope is discouraged", "Lifecycle-bound scopes on Android"]
+      quiz: "Why is `GlobalScope` discouraged, and what do you use instead?"
+    - name: "Your own scope, from start to cancel"
+      read: ["Custom scopes: the contract", "CoroutineStart modes"]
+      code: cancelled-scope-stays-cancelled
+    - name: "Two shortcuts that break the structure"
+      read: ["Why passing a Job to a builder breaks structure", "runBlocking"]
+      id: supervisor-job-as-argument
+      ask: "A colleague writes `viewModelScope.launch(SupervisorJob()) { sync() }` \"to protect the other coroutines\". What does the argument really change?"
+      right:
+        text: "`sync` goes on when the ViewModel is cleared, as it has another parent now"
+        why: "The passed job takes the place of the scope's job. And the other coroutines were safe before, because `viewModelScope` has a `SupervisorJob`."
+      wrong:
+        - text: "The others now go on when `sync` fails, which they wouldn't do without it"
+          why: "They would. `viewModelScope` is built with a `SupervisorJob`, so one failed `launch` never cancels the others."
+        - text: "Nothing, because `viewModelScope` already has a `SupervisorJob` of its own"
+          why: "It has one, but the argument isn't ignored. The new job becomes the parent, and the link to the scope is lost."
+        - text: "A failure of `sync` doesn't crash the app now, as the supervisor holds it"
+          why: "A supervisor never handles an exception. Without a handler or a `try`, the app still crashes."
+    - name: "Traps that hang or crash an app"
+      read: ["Pitfalls and interview traps"]
+      id: lazy-child-never-started
+      ask: "In a `coroutineScope`, `val extras = async(start = CoroutineStart.LAZY) { loadExtras() }` is awaited only on tablets. On phones, the screen loads for ever. Why?"
+      right:
+        text: "The scope waits for `extras`, a child that nobody has started"
+        why: "A parent completes only after all its children. Create the child only on tablets, or cancel it before the scope ends."
+      wrong:
+        - text: "The scope starts `extras` at the end, and `loadExtras` then blocks it"
+          why: "A scope never starts a lazy child for you. If it did, it would return as soon as the extras were loaded."
+        - text: "A lazy coroutine holds its thread until somebody calls `await()`"
+          why: "A coroutine that hasn't started uses no thread. It's only an entry in the job tree."
+        - text: "`LAZY` makes the other children wait until `extras` has run"
+          why: "Children don't wait for each other. The others finish, and only the scope itself can't."
+
+- topic: jetpack-compose/recomposition-stability-and-skipping
+  steps:
+    - name: "Recompose, or skip"
+      read: ["Overview"]
+      id: what-skipped-means
+      ask: "A parent has recomposed ten times. Layout Inspector says that its child `Avatar` was skipped each time. What did Compose do with `Avatar`?"
+      right:
+        text: "It compared the arguments, didn't run the body and kept the last output"
+        why: "The decision comes before the function runs. That's why a skipped function costs almost nothing."
+      wrong:
+        - text: "It ran the function, found the same output and left the screen alone"
+          why: "Compose doesn't run a function to see whether that was needed. It decides from the inputs."
+        - text: "It ran the function in the first pass and used that result for the other nine"
+          why: "It decides again in each pass. Here the body didn't run in any of the ten. The output is from before them."
+        - text: "It put the call off until `Avatar` had to be drawn again"
+          why: "Nothing is put off. The output from before is still right, so there's nothing left to do."
+    - name: "What starts a recomposition"
+      read: ["What triggers recomposition"]
+      quiz: "What is recomposition, and what triggers it?"
+    - name: "How much of the screen runs again"
+      read: ["Recompose scopes: who can restart"]
+      id: column-is-no-scope
+      ask: "`StatsScreen` has a `Column` with a title, a chart and `Text(\"$seconds\")`. `seconds` is Compose state and changes every second. Which code runs again each time?"
+      right:
+        text: "The body of `StatsScreen`, because the `Column` has no scope of its own"
+        why: "`Column` is inline, so the read belongs to `StatsScreen`. The chart can still be skipped. To isolate the read, move it into a small composable."
+      wrong:
+        - text: "Only the content of the `Column`, because each content lambda is a scope"
+          why: "That holds for `Button` or `Card`, which aren't inline. The content of a `Column` becomes part of the function around it."
+        - text: "Only the `Text`, because no other composable on the screen shows `seconds`"
+          why: "The string is built before `Text` is called. What counts is where the state is read, not where the value ends up."
+        - text: "The `Column` and its children, because they are measured as one group"
+          why: "Measuring is a later phase. What runs again is decided by scopes, and a `Column` isn't one."
+    - name: "How a call gets skipped"
+      read: ["How the compiler implements skipping"]
+      id: equal-arguments-changed-state
+      ask: "`PriceTag(item)` reads the currency from Compose state itself. The currency changes, and `item` is still the same. Is `PriceTag` skipped?"
+      right:
+        text: "No: its own scope is invalid, so it runs even with equal arguments"
+        why: "Comparing arguments is for a call from the parent. Here Compose runs `PriceTag` alone, with the arguments that it has stored."
+      wrong:
+        - text: "Yes: its arguments are equal, so Compose keeps the old output"
+          why: "Then the old currency would stay on the screen. Equal arguments help only if no state that it read has changed."
+        - text: "No: a composable that reads state is never skippable"
+          why: "It is. When its parent calls it with the same `item` and the currency hasn't changed, it's skipped."
+        - text: "No: the parent has to run again, and that includes its children"
+          why: "The parent stays out of it. Compose has stored how to call `PriceTag` again on its own."
+    - name: "What makes a type stable"
+      read: ["Stability: the contract"]
+      quiz: "What does \"stable\" mean for a type?"
+    - name: "A promise that nobody checks"
+      read: ["@Stable and @Immutable"]
+      id: immutable-changed-in-place
+      ask: "`Cart` is marked `@Immutable`, but a helper adds an item to its `ArrayList` in place. The parent runs again with the same `cart`. What does `CartList(cart)` show?"
+      right:
+        text: "The old items, without a warning: the call is skipped"
+        why: "It's the same `Cart` object, so Compose sees no change. Build a new `Cart` with a new list for each change."
+      wrong:
+        - text: "The new items: the parent ran, so the list is read again"
+          why: "A parent that runs doesn't force its children to run. `CartList` compares its argument and is skipped."
+        - text: "The old items: `@Immutable` stops the list from changing"
+          why: "The mark protects nothing. The list has the new item, only the screen doesn't show it."
+        - text: "The new items: Compose compares the two lists item by item"
+          why: "There's only one list, before and after. Even `equals` finds no difference between a list and itself."
+    - name: "What strong skipping leaves to you"
+      read: ["Strong skipping mode", "So does stability still matter?"]
+      quiz: "Why is `List<T>` treated as unstable, and what should you do about it?"
+    - name: "Look first, then fix"
+      read: ["Stability configuration file", "Default arguments and static expressions", "Measuring: compiler reports and metrics"]
+      id: unstable-in-the-report
+      ask: "A compiler report shows an unstable parameter on `OrderRow`. The app uses strong skipping. What do you do first?"
+      right:
+        text: "Check in Layout Inspector whether the row really recomposes too often"
+        why: "The report shows what the compiler decided, not what happens. While the instance stays the same, the row is skipped."
+      wrong:
+        - text: "Add the type to the configuration file, as the row can't be skipped now"
+          why: "That was the rule before Kotlin 2.0.20. Now the parameter is compared by instance, so the row can be skipped."
+        - text: "Mark the type as `@Immutable`, so that the report has no warning left"
+          why: "A clean report isn't the goal. If the promise is wrong, the screen shows old data and no error tells you."
+        - text: "Nothing, because stability has no effect with strong skipping"
+          why: "It still decides how values are compared. If each update brings new but equal objects, the row runs every time."
+    - name: "Rules that are outdated or half true"
+      read: ["Pitfalls and interview traps"]
+      code: scroll-read-in-composition

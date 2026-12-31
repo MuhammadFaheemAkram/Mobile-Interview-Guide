@@ -1,0 +1,157 @@
+# Short steps: what each one reads, and the question after it. See docs/content-guide.md.
+
+- topic: memory-management/arc-and-reference-counting
+  steps:
+    - name: "What ARC does for you"
+      read: ["Overview"]
+      quiz: "What is ARC, and how is it different from garbage collection?"
+    - name: "Who counts, and when the count is left alone"
+      read: ["The object header", "What the compiler inserts"]
+      id: retain-for-each-call
+      ask: "In review, a colleague wants to merge two small functions: \"Each call retains `user` on the way in and releases it on the way out.\" What's true?"
+      right:
+        text: "Usually neither happens, because the caller keeps `user` alive for the call"
+        why: "A parameter is only borrowed by default, so the called function needs no retain of its own."
+      wrong:
+        - text: "Both happen, because each new reference to an object adds one to its count"
+          why: "That's the idea in the source code. In the final code, the optimiser removes every pair that it can prove unnecessary."
+        - text: "Both happen, unless you mark the parameter as `borrowing`"
+          why: "`borrowing` only spells out what an ordinary parameter does by default. Initialisers and setters are the ones that take ownership."
+        - text: "Usually neither happens, because ARC looks at the counts when a scope ends"
+          why: "ARC doesn't look at counts from time to time. Retains and releases stand in the code, where ownership begins and ends."
+    - name: "Strong, weak or unowned"
+      read: ["Strong, weak and unowned in memory", "Unowned and optional unowned"]
+      quiz: "Explain strong, weak and unowned. When do you use each?"
+    - name: "What's left of a dead object"
+      read: ["Side tables and how Swift weak references become nil", "The object lifecycle"]
+      id: memory-after-deinit
+      ask: "A `Session`, a plain Swift class, has run its `deinit`. A logger still has an `unowned` reference to it, and a list has a `weak` one. What is still in memory?"
+      right:
+        text: "The object's memory without its properties, and a small side table"
+        why: "`unowned` points at the object itself, so its memory has to stay. That's how a late read can stop with a clear error."
+      wrong:
+        - text: "The whole object with its properties, until both references are gone"
+          why: "Only strong references keep the properties. They were destroyed right after `deinit`."
+        - text: "Nothing, because all of it is freed when the strong count is zero"
+          why: "That's true only if no `weak` and no `unowned` reference is left. Each of them keeps a part."
+        - text: "Only a small side table, which answers for both references"
+          why: "That's enough for `weak`. An `unowned` reference points at the object, not at the side table, and keeps its memory allocated."
+    - name: "What happens when an object dies"
+      read: ["Deinitialisation order"]
+      id: deinit-thread
+      ask: "A `@MainActor` view model has a plain `deinit`. A background task lets go of the last reference to it. Where does `deinit` run?"
+      right:
+        text: "On the background thread, at the moment when the task lets go of it"
+        why: "The last release runs `deinit` itself. If it needs the main actor, write `isolated deinit` (Swift 6.2, iOS 18.4 and later)."
+      wrong:
+        - text: "On the main thread, because the whole class belongs to the main actor"
+          why: "A plain `deinit` isn't isolated, even in a `@MainActor` class. Only `isolated deinit` moves to the actor."
+        - text: "On the main thread, because UIKit moves the release of screen objects there"
+          why: "UIKit does that for its own views and view controllers. A view model is an ordinary class and gets no such help."
+        - text: "On a thread of the runtime that destroys released objects in groups"
+          why: "There's no such thread. That would be closer to a garbage collector."
+    - name: "How long an object really lives"
+      read: ["Object lifetime is not lexical scope"]
+      code: method-reference-holds-object
+    - name: "Structs, Objective-C and the cost of counting"
+      read: ["Value types that hold references", "ARC in Objective-C", "What reference counting costs"]
+      id: retains-from-struct-copies
+      ask: "A loop copies a struct that holds six arrays. Time Profiler shows `swift_retain` near the top. A struct isn't counted, so where do the retains come from?"
+      right:
+        text: "Each copy retains the buffer behind every array in the struct"
+        why: "Six arrays mean up to six retains for each copy, and each one is an atomic operation. In a hot loop that adds up."
+      wrong:
+        - text: "Each copy duplicates the arrays, and every new buffer starts its own count"
+          why: "Arrays are copied on write. The two structs share the old buffers until somebody changes one of them."
+        - text: "A struct this large is moved to the heap and then counted like a class"
+          why: "Size alone doesn't turn a struct into a counted object. What is counted are the references inside it."
+        - text: "Each copy adds one to the count of the struct that it's made from"
+          why: "A struct has no object header, so it has no count. The original doesn't know that it was copied."
+    - name: "Traps that sound right"
+      read: ["Pitfalls and interview traps"]
+      id: keep-observer-alive
+      ask: "A local `observer` must stay alive while a run loop waits. The event centre holds it only weakly, and no later line uses it. What guarantees that it lives?"
+      right:
+        text: "Running the wait inside `withExtendedLifetime(observer) { ... }`"
+        why: "Swift only promises that an object lives until its last use. This call moves the last use to the end of the wait."
+      wrong:
+        - text: "Declaring it with `let`, so that it lives until the closing brace"
+          why: "`let` only stops you from assigning again. Swift doesn't promise that the object lives until the end of the scope."
+        - text: "Making the event centre's reference `unowned`, so that the object stays"
+          why: "`unowned` keeps the memory allocated, not the object alive. After `deinit`, the next read crashes."
+        - text: "Assigning it to a second local constant, so that its count is two"
+          why: "The optimiser may remove that extra retain, because no later line uses the second constant either."
+
+- topic: concurrency/async-await-and-tasks
+  steps:
+    - name: "Why a screen freezes in spite of await"
+      read: ["Overview"]
+      quiz: "What is the difference between `Task {}` and `Task.detached {}`?"
+    - name: "What really happens at an await"
+      read: ["What an async function compiles to", "Potential suspension points"]
+      quiz: "What happens at runtime when an async function reaches an `await`?"
+    - name: "A few threads for everything"
+      read: ["The cooperative thread pool"]
+      quiz: "What is the cooperative thread pool and why must you never block in it?"
+    - name: "Who decides where your code runs"
+      read: ["Executors and hops", "Where a nonisolated async function runs: Swift 6.2 changed it"]
+      id: move-decode-off-main
+      ask: "In a new Xcode project, a `@MainActor` view model awaits `decoder.decode(data)`, an `async` method with heavy CPU work. The screen freezes. What helps?"
+      right:
+        text: "Mark `decode` as `@concurrent`, so that it leaves the caller's actor"
+        why: "With the settings of a new project, an `async` function stays where its caller runs. `@concurrent` sends it to the thread pool."
+      wrong:
+        - text: "Mark `decode` as `nonisolated`, so that it leaves the caller's actor"
+          why: "That was the rule before Swift 6.2. With the new settings, a `nonisolated` async function runs on its caller's actor."
+        - text: "Call it in a `Task(priority: .background)`, so that it leaves the main thread"
+          why: "A low priority doesn't choose another thread. The task still takes over the main actor of the view model."
+        - text: "Put the lines after it into `MainActor.run`, so that only they run on main"
+          why: "Those lines run there anyway. The heavy part is `decode`, and this leaves it where it is."
+    - name: "What a new task takes with it"
+      read: ["Tasks"]
+      code: task-local-in-detached
+    - name: "When urgent work waits for slow work"
+      read: ["Priority and escalation", "Task names"]
+      id: await-raises-priority
+      ask: "A low-priority task loads the settings. Now a high-priority task awaits `settingsTask.value`. What does the runtime do?"
+      right:
+        text: "It raises the loading task to the priority of the task that waits for it"
+        why: "Otherwise urgent work would be stuck behind unimportant work. The higher priority stays until the loading task ends."
+      wrong:
+        - text: "It lowers the waiting task until the settings are there"
+          why: "The runtime never solves this by going down. It speeds up the work that somebody waits for."
+        - text: "It raises the loading task only if that is a child of the other one"
+          why: "Awaiting `value` is enough, for any task. The children of the loading task are raised as well."
+        - text: "It changes nothing, because a task keeps the priority it began with"
+          why: "That's only the starting value. The runtime raises it when something more urgent waits for the task."
+    - name: "How to stop a task"
+      read: ["Cancellation is cooperative"]
+      quiz: "How does task cancellation work? What does cancelling a parent do to an unstructured task it created?"
+    - name: "Where results and errors end up"
+      read: ["Task.value, Task.result and unobserved errors", "Async properties, subscripts and async let"]
+      id: error-in-forgotten-task
+      ask: "A Save button runs `Task { try await api.save(note) }`, and nobody keeps the task. The server is down, so `save` throws. What happens to the error?"
+      right:
+        text: "The task stores it, and nobody ever sees it"
+        why: "The user believes that the note is saved. Catch the error inside the closure and show it."
+      wrong:
+        - text: "It crashes the app, like any error that nobody catches"
+          why: "A Swift error isn't an exception as in Objective-C. The task ends with it, and the app goes on."
+        - text: "It's thrown in the button's action, where the task was started"
+          why: "The action ended long before. Only code that awaits the task's `value` gets the error thrown."
+        - text: "It cancels the other tasks of the screen, as a failed child would"
+          why: "A plain `Task` is nobody's child, so its failure reaches no parent and no other task."
+    - name: "Mistakes that experienced people make"
+      read: ["Pitfalls and interview traps"]
+      id: endless-loop-keeps-screen
+      ask: "A view controller's `Task` runs `for await note in notes { self.show(note) }`. The stream never ends. You close the screen, and it stays in memory. What helps?"
+      right:
+        text: "Keep the task's handle and cancel it when the screen goes away"
+        why: "The task holds `self` for as long as the loop runs. Cancelling ends the loop, and the screen is free."
+      wrong:
+        - text: "Keep the handle and cancel it in the controller's `deinit`"
+          why: "`deinit` can't run before the task lets go of `self`, and the task never does. So the cancel is never reached."
+        - text: "Capture `[weak self]`, with `guard let self` before the loop"
+          why: "After the `guard`, the task holds a strong `self` again, for the whole loop. Unwrap it inside the loop, once for each value."
+        - text: "Use `Task.detached`, as it takes nothing over from the screen"
+          why: "It doesn't take over the actor or the priority. But its closure still captures `self` strongly."

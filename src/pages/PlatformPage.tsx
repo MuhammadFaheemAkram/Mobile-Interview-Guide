@@ -50,6 +50,7 @@ export function PlatformPage({ platform }: { platform: Platform }) {
   const stars = trackStars(platform, drill, quick);
   const started = Object.values(quick.cards).some((card) => card.topic.startsWith(`${platform.id}/`)) || Object.values(drill.cards).some((card) => card.topic.startsWith(`${platform.id}/`));
   const mustKnow = platform.sections.flatMap((section) => section.topics).filter((topic) => topic.mustKnow);
+  const inSteps = mustKnow.filter((topic) => topic.steps).sort((a, b) => a.mustKnow! - b.mustKnow!);
   const rounds = roundsOf(platform).length;
   const coach: [to: string, title: string, text: string][] = [
     ...(rounds ? [[`/${platform.id}/round`, 'Timed design round', `45 minutes, one of ${rounds} cases, the answer hidden. Then score yourself.`] as [string, string, string]] : []),
@@ -86,6 +87,20 @@ export function PlatformPage({ platform }: { platform: Platform }) {
       </div>
 
       {started && <ReadinessPanel platform={platform} className="mt-4" />}
+
+      {inSteps.length > 0 && (
+        <p className="mt-5 leading-relaxed text-slate-600 dark:text-slate-400">
+          Only a few minutes? Learn in short steps, with a question after each:{' '}
+          {inSteps.map(({ id, title }, index) => (
+            <span key={id}>
+              <Link to={`/${id}?view=steps`} className="text-link">
+                {title}
+              </Link>
+              {index < inSteps.length - 2 ? ', ' : index === inSteps.length - 2 ? ' or ' : '.'}
+            </span>
+          ))}
+        </p>
+      )}
 
       {comparisons.length > 0 && COMPARED.some(([id]) => id === platform.id) && (
         <p className="mt-5 leading-relaxed text-slate-600 dark:text-slate-400">

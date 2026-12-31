@@ -9,6 +9,7 @@ import { visit } from 'unist-util-visit';
 import { toString } from 'mdast-util-to-string';
 import GithubSlugger from 'github-slugger';
 import { questionNumber, shortNodes } from '../content/parts';
+import { criticalNodes, stepNodes } from '../content/steps';
 
 type HData = Data & { hName?: string; hProperties?: Properties };
 
@@ -56,12 +57,15 @@ export interface TopicMarks {
   short?: boolean;
   /** Numbers of the critical questions on the page. */
   critical?: readonly number[];
+  /** Show only the parts under these headings, or only the critical questions. For the short steps. */
+  only?: readonly string[] | 'critical';
 }
 
 /** Cuts a topic down to its short version. Runs after the heading ids, so links keep working. */
-export function remarkShortVersion({ short, critical = [] }: TopicMarks = {}) {
+export function remarkShortVersion({ short, critical = [], only }: TopicMarks = {}) {
   return (tree: Root) => {
-    if (short) tree.children = shortNodes(tree.children, critical);
+    if (only) tree.children = only === 'critical' ? criticalNodes(tree.children, critical) : stepNodes(tree.children, only);
+    else if (short) tree.children = shortNodes(tree.children, critical);
   };
 }
 

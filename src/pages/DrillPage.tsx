@@ -63,8 +63,9 @@ export function DrillPage({ platform, shared = false }: { platform: Platform; sh
   // The set follows the address only: answering a question must not restart the round.
   const set = useMemo(() => (shared ? null : readSet(route.search, platform, planRef.current)), [route.search, platform, shared]);
   const quick = useMemo(() => (shared ? null : readQuick(route.search, platform)), [route.search, platform, shared]);
+  const source = useMemo(() => quick && { platform, set: quick }, [platform, quick]);
   if (shared) return <SharedSet key={route.search} platform={platform} search={route.search} />;
-  if (quick) return <QuickRound key={route.search} platform={platform} set={quick} />;
+  if (source) return <QuickRound key={route.search} source={source} />;
   if (!set) return <DrillStart platform={platform} />;
   return <DrillRound key={route.search} platform={platform} set={set} />;
 }

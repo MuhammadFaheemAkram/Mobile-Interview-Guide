@@ -6,7 +6,7 @@ import { useBuilds, useDone, useMyPath } from '../lib/storage';
 import { ChevronRight } from './Icons';
 import { primaryButton, ProgressBar, secondaryButton } from './ui';
 
-function useMyView() {
+export function useMyView() {
   const mine = useMyPath();
   const path = usePathStages(mine);
   const done = useDone();
@@ -16,12 +16,13 @@ function useMyView() {
 }
 
 /** On the home page: where the reader is on their path, and the next step. */
-export function MyPathPanel() {
+export function MyPathPanel({ quiet = false }: { /** When the page has its main button already. */ quiet?: boolean }) {
   const { mine, view } = useMyView();
   const path = findPath(mine?.slug);
   if (!path) return null;
   const to = `/paths/${path.slug}`;
   const { current, next } = view ?? {};
+  const main = quiet ? secondaryButton : primaryButton;
   return (
     <section className="card mt-10 p-5 sm:mt-14 sm:p-8" aria-labelledby="my-path">
       <p className="label">Your career path</p>
@@ -42,11 +43,11 @@ export function MyPathPanel() {
       </div>
       <div className="mt-5 flex flex-col gap-3 sm:flex-row">
         {next ? (
-          <Link to={`/${next.topic.id}`} className={primaryButton}>
+          <Link to={`/${next.topic.id}`} className={main}>
             {view?.done ? 'Next' : 'Start'}: {next.topic.title}
           </Link>
         ) : (
-          <Link to={to} className={primaryButton}>
+          <Link to={to} className={main}>
             Open the path
           </Link>
         )}

@@ -20,6 +20,8 @@ export interface Topic {
   critical?: number[];
   /** The interviewer's opening line. Only on design cases that open as a timed round. */
   round?: string;
+  /** How many short steps the page has, and the minutes they take. Only on topics in `_steps.yaml`. */
+  steps?: [count: number, minutes: number];
   /** Ids of the topics in other tracks that this page joins into one answer. */
   joins?: string[];
 }

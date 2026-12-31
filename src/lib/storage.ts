@@ -153,6 +153,45 @@ export function setView(next: TopicView) {
   view.set(next);
 }
 
+/** Where the reader is in the short steps of a topic. */
+export interface StepProgress {
+  /** Index of the step on the screen. One past the last is the end, where the critical questions wait. */
+  step: number;
+  at: number;
+  /** By question id: whether the first answer was right. */
+  answers: Record<string, boolean>;
+}
+
+const stepProgress = createStore<Record<string, StepProgress>>('mig.steps', {});
+
+export function useStepProgress() {
+  return stepProgress.use();
+}
+
+export function goToStep(topicId: string, step: number) {
+  const old = stepProgress.get()[topicId];
+  if (old?.step === step) return;
+  stepProgress.set((previous) => ({ ...previous, [topicId]: { step, at: Date.now(), answers: old?.answers ?? {} } }));
+}
+
+export function answerStep(topicId: string, question: string, right: boolean) {
+  stepProgress.set((previous) => {
+    const old = previous[topicId] ?? { step: 0, answers: {} };
+    return { ...previous, [topicId]: { step: old.step, at: Date.now(), answers: { [question]: right, ...old.answers } } };
+  });
+}
+
+/** Whether a topic that has short steps opens with them. Off once the reader has chosen another version. */
+const stepsFirst = createStore<boolean>('mig.stepsFirst', true);
+
+export function useStepsFirst() {
+  return stepsFirst.use();
+}
+
+export function setStepsFirst(on: boolean) {
+  if (stepsFirst.get() !== on) stepsFirst.set(on);
+}
+
 /** The two platforms a comparison page shows side by side. A narrow screen shows the first. */
 const compared = createStore<[string, string]>('mig.compare', ['ios', 'android']);
 
@@ -458,7 +497,9 @@ export interface Backup {
   /** Missing in files saved before career paths existed. */
   path?: MyPath | null;
   builds?: Record<string, number>;
-  settings: { fontSize?: string; theme?: string; view?: string; practice?: boolean };
+  /** Missing in files saved before short steps existed. */
+  steps?: Record<string, StepProgress>;
+  settings: { fontSize?: string; theme?: string; view?: string; practice?: boolean; stepsFirst?: boolean };
 }
 
 export function createBackup(): Backup {
@@ -474,7 +515,8 @@ export function createBackup(): Backup {
     rounds: rounds.get(),
     path: myPath.get(),
     builds: builds.get(),
-    settings: { fontSize: fontSize.get(), theme: theme.get() ?? undefined, view: view.get(), practice: practice.get() },
+    steps: stepProgress.get(),
+    settings: { fontSize: fontSize.get(), theme: theme.get() ?? undefined, view: view.get(), practice: practice.get(), stepsFirst: stepsFirst.get() },
   };
 }
 
@@ -509,6 +551,9 @@ const isRound = (value: unknown): value is RoundResult =>
   isCount(value.of) &&
   Array.isArray(value.notes) &&
   value.notes.every((note) => typeof note === 'string');
+
+const isStepProgress = (value: unknown): value is StepProgress =>
+  isRecord(value) && Number.isInteger(value.step) && (value.step as number) >= 0 && isNumber(value.at) && isRecord(value.answers) && Object.values(value.answers).every((right) => typeof right === 'boolean');
 
 const isMyPath = (value: unknown): value is MyPath =>
   isRecord(value) &&
@@ -579,11 +624,13 @@ export function readBackup(text: string): Backup | null {
     rounds: pick(data.rounds, (value): value is RoundResult[] => Array.isArray(value) && value.length > 0 && value.every(isRound)),
     path: isMyPath(data.path) ? data.path : null,
     builds: pick(data.builds, isNumber),
+    steps: pick(data.steps, isStepProgress),
     settings: {
       fontSize: ['sm', 'md', 'lg', 'xl'].includes(String(settings.fontSize)) ? String(settings.fontSize) : undefined,
       theme: ['light', 'dark'].includes(String(settings.theme)) ? String(settings.theme) : undefined,
       view: ['short', 'full'].includes(String(settings.view)) ? String(settings.view) : undefined,
       practice: typeof settings.practice === 'boolean' ? settings.practice : undefined,
+      stepsFirst: typeof settings.stepsFirst === 'boolean' ? settings.stepsFirst : undefined,
     },
   };
 }
@@ -620,6 +667,11 @@ export function restoreBackup(backup: Backup) {
     for (const [id, at] of Object.entries(backup.builds ?? {})) next[id] = Math.max(at, next[id] ?? 0);
     return next;
   });
+  stepProgress.set((here) => {
+    const next = { ...here };
+    for (const [id, saved] of Object.entries(backup.steps ?? {})) if (!next[id] || saved.at > next[id].at) next[id] = saved;
+    return next;
+  });
   const walked = myPath.get();
   if (backup.path && (!walked || backup.path.started > walked.started)) myPath.set(backup.path);
   // Settings only fill gaps: the reader may have set this screen up already.
@@ -635,4 +687,5 @@ export function restoreBackup(backup: Backup) {
   if (settings.theme && unset('mig.theme')) setTheme(settings.theme as 'light' | 'dark');
   if (settings.view && unset('mig.view')) setView(settings.view as TopicView);
   if (settings.practice !== undefined && unset('mig.practice')) setPractice(settings.practice);
+  if (settings.stepsFirst !== undefined && unset('mig.stepsFirst')) setStepsFirst(settings.stepsFirst);
 }

@@ -11,7 +11,7 @@ import { PlatformPage } from './pages/PlatformPage';
 import { SectionPage } from './pages/SectionPage';
 import { TopicPage } from './pages/TopicPage';
 import { NotFound } from './pages/NotFound';
-import { CompareIndexPage, ComparePage, DrillPage, MustKnowPage, PathPage, PathsIndexPage, PlanPage, ProgressPage, RoundPage } from './pages/split';
+import { CompareIndexPage, ComparePage, DrillPage, MixPage, MustKnowPage, PathPage, PathsIndexPage, PlanPage, ProgressPage, RoundPage } from './pages/split';
 
 export default function App() {
   const route = useRoute();
@@ -44,6 +44,7 @@ export default function App() {
   if (route.segments.length === 0) page = <HomePage />;
   else if (route.path === '/plan') page = <PlanPage />;
   else if (route.path === '/progress') page = <ProgressPage />;
+  else if (route.path === '/today') page = <MixPage />;
   else if (route.path === '/paths' && paths.length > 0) page = <PathsIndexPage />;
   else if (route.segments.length === 2 && platformId === 'paths' && findPath(sectionSlug)) page = <PathPage key={sectionSlug} slug={sectionSlug} />;
   else if (route.path === '/compare' && comparisons.length > 0) page = <CompareIndexPage />;
@@ -60,7 +61,7 @@ export default function App() {
   if (notFound) page = <NotFound />;
 
   // The drill and the timed round are quiet pages with one thing to do.
-  const focused = Boolean(platform && ['drill', 'shared', 'round'].includes(sectionSlug ?? ''));
+  const focused = route.path === '/today' || Boolean(platform && ['drill', 'shared', 'round'].includes(sectionSlug ?? ''));
   const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound && !focused);
 
   return (

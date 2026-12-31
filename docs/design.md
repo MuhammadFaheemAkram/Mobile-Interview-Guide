@@ -27,6 +27,14 @@ A quiet place to study. Flat paper, dark ink, one deep blue, and enough white sp
 - Line height is 1.7. A new part starts after a clear pause: white space, a thin line, then its title.
 - Questions are a list with thin lines, not a stack of boxes. Callouts are one tinted panel with their kind written on top.
 
+## Short steps
+
+A step is one part of a page, a thin line, and one question. Marks on top show how each question went, and a ring marks the open step. The button to go on appears with the answer, within reach of a thumb. Answers at the end stay closed until the reader opens them.
+
+## Home and progress
+
+A first visit sees what the site is for. After that the same place holds today: what is due, one button for a five-minute mix, the days practised this week, and where the reader stopped. It counts what was done and never what was missed: no streak to lose.
+
 ## Header
 
 The header follows the groups in `content/platforms.json`. A group with two or more tracks is one menu (Mobile, Security). A track alone in its group is a link. From 1280 pixels every field stands in the bar. Below that, one button names the open track and lists all of them by group. Short names and the few words under each track are in `src/content/nav.ts`. Light and dark have their own sun and moon button, next to the text size.

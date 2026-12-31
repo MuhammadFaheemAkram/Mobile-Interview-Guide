@@ -1,0 +1,94 @@
+# Short steps: what each one reads, and the question after it. See docs/content-guide.md.
+
+- topic: runtime-internals/the-gil-and-free-threaded-python
+  steps:
+    - name: "One lock, and what threads are good for"
+      read: ["Overview"]
+      quiz: "What is the GIL?"
+    - name: "When a thread lets others run"
+      read: ["What the GIL protects", "When a thread releases it"]
+      id: long-call-into-c
+      ask: "One thread calls `json.loads` on a huge payload. For two seconds no other thread runs, although the switch interval is 5 ms. Why?"
+      right: { text: "It's one long call into C that keeps the GIL, so there's no point where it can switch", why: "The interpreter checks for a switch between steps of Python code. Inside this call, there are none." }
+      wrong:
+        - { text: "The 5 ms count only for threads that wait for I/O, not for threads that calculate", why: "It's the other way round. A thread that waits gives up the lock itself. The interval is for threads that keep running." }
+        - { text: "The parser is C code, so it runs without the GIL and takes all the cores", why: "C code keeps the GIL unless it releases it on purpose, as `zlib` does. And this call uses one core." }
+        - { text: "The thread took the GIL first, and the others wait in line until it finishes", why: "There's no such line. In a Python loop, the same thread would have to give up the lock every 5 ms." }
+    - name: "What one busy thread does to the others"
+      read: ["What this means in numbers", "One busy thread slows the others"]
+      id: busy-endpoint-neighbours
+      ask: "One endpoint calculates in pure Python for three seconds, in its own thread. Other threads of the same process only read from the database. What do their users notice?"
+      right: { text: "Slower answers, because a thread needs the GIL again after each read", why: "The busy thread may keep it for 5 ms each time. With many small reads, this adds up." }
+      wrong:
+        - { text: "Nothing, because a thread that waits for the database doesn't need the GIL", why: "That's true while it waits. When the data arrives, it needs the GIL to go on, and the busy thread has it." }
+        - { text: "No answers for three seconds, because the calculation keeps the GIL", why: "Pure Python code gives up the lock about every 5 ms when others ask. In asyncio, this would be true." }
+        - { text: "Nothing on a server with free cores, because each thread gets its own", why: "The threads may sit on several cores, but only the one with the GIL runs Python code." }
+    - name: "Why your threads still have races"
+      read: ["The GIL does not prevent races", "A race that the GIL allows"]
+      code: new-lock-for-each-caller
+    - name: "Python without the GIL, and its price"
+      read: ["The free-threaded build", "What the free-threaded build costs"]
+      id: gil-back-in-production
+      ask: "On `python3.14t`, a small test runs four calculating threads on four cores. Your real service runs the same threads on the same Python and uses one core. What is a likely cause?"
+      right: { text: "An imported C extension isn't marked as safe, so the GIL is on again", why: "One such import is enough for the whole process. `sys._is_gil_enabled()` tells you." }
+      wrong:
+        - { text: "The GIL stays on in this build until you start it with `PYTHON_GIL=0`", why: "In this build it's off from the start. The small test shows that too." }
+        - { text: "Only C code runs in parallel in this build, and pure Python takes turns", why: "That describes the default build. Here, pure Python threads run at the same time." }
+        - { text: "Threads with a common heap still take turns, unless each has its own interpreter", why: "Own interpreters are the other way to use many cores. This build runs threads in parallel on one shared heap." }
+    - name: "Four ways to use many cores, or not"
+      read: ["Subinterpreters: one GIL each", "The options side by side"]
+      quiz: "Threads or processes for CPU-bound work?"
+    - name: "What people get wrong about the GIL"
+      read: ["Pitfalls and interview traps"]
+      quiz: "If only one thread runs at a time, why do I need locks?"
+
+- topic: concurrency/mixing-sync-and-async-code
+  steps:
+    - name: "How one call stops every request"
+      read: ["Overview", "One rule: the loop thread must never wait"]
+      quiz: "What does \"blocking the event loop\" mean?"
+    - name: "Move a blocking call into a thread"
+      read: ["From async to sync: move the blocking call off the loop"]
+      id: what-to-thread-gives
+      ask: "In an async endpoint, a blocking SDK call takes two seconds. You change it to `await asyncio.to_thread(sdk.send, text)`. What have you gained?"
+      right: { text: "Other requests go on, but this one still takes two seconds", why: "The waiting has moved from the loop's thread to a worker thread. It hasn't become shorter." }
+      wrong:
+        - { text: "This request gets faster, because two threads now share its work", why: "The SDK call is the same call in another thread. The coroutine only waits for its result." }
+        - { text: "The SDK call is now async, so no thread is held while it waits", why: "The call still blocks. It just holds a worker thread now, and not the one that runs the loop." }
+        - { text: "Thousands of these calls can wait at the same time, as with any `await`", why: "Each waiting call needs a thread, and the default pool has at most 32. The rest wait for a free one." }
+    - name: "Threads, processes and heavy work"
+      read: ["Threads do not fix CPU work"]
+      code: login-stops-the-worker
+    - name: "Call async code from sync code"
+      read: ["From sync to async: who owns the loop?"]
+      quiz: "How do you call an async function from synchronous code?"
+    - name: "Talk to the loop from another thread"
+      read: ["Almost nothing on the loop is thread-safe"]
+      id: callback-from-sdk-thread
+      ask: "An SDK calls your callback on its own thread. The callback runs `queue.put_nowait(event)` on an `asyncio.Queue`, and some events show up seconds late. What do you change?"
+      right: { text: "Give the `put_nowait` call to the loop with `loop.call_soon_threadsafe`", why: "It wakes the sleeping loop, and the loop's own thread then touches the queue." }
+      wrong:
+        - { text: "Put a `threading.Lock` around `put_nowait`, so that only one thread writes", why: "The loop's side doesn't take your lock, and a lock doesn't wake the loop. Late events stay late." }
+        - { text: "Make the callback an `async def`, and use `await queue.put(event)` in it", why: "The SDK calls it like a normal function. It gets a coroutine that nobody runs, so no event arrives at all." }
+        - { text: "Run `asyncio.run(queue.put(event))` in the callback, as its thread has no loop", why: "That starts a second loop. The queue is used by the first one, which still isn't woken." }
+    - name: "Where FastAPI runs your endpoint"
+      read: ["What FastAPI does with def and async def"]
+      quiz: "In FastAPI, when do you use `def` and when `async def`?"
+    - name: "When all 40 threads are busy"
+      read: ["The 40-thread limit"]
+      id: eighty-threads-fifteen-connections
+      ask: "Every `def` endpoint holds a database connection while it runs, and the pool has 15. All 40 threads are busy, so a colleague raises the limit to 80. What changes under full load?"
+      right: { text: "More requests wait for a connection, and the service isn't faster", why: "Only 15 can work at a time, as before. The queue has just moved from the threads to the pool." }
+      wrong:
+        - { text: "Twice as many requests run at once, because the threads were the limit", why: "The threads were full, but mostly with requests that waited for one of the 15 connections." }
+        - { text: "The event loop gets blocked, because 80 threads don't leave it any time", why: "Threads that wait for a connection don't hold the GIL. The loop hardly notices them." }
+        - { text: "Request 16 now fails at once, where it had to wait for a thread before", why: "A pool normally lets it wait for a while, and fails only after a timeout. With 40 threads it was the same." }
+    - name: "Traps with threads, timeouts and loops"
+      read: ["Pitfalls and interview traps"]
+      id: timeout-while-charging
+      ask: "`async with asyncio.timeout(5)` surrounds `await asyncio.to_thread(charge_card, order)`. After five seconds you get a `TimeoutError`. What do you know about the charge?"
+      right: { text: "It may still go through, because the thread runs on after the timeout", why: "Only the waiting was cancelled. So a second try needs an idempotency key, or the customer may pay twice." }
+      wrong:
+        - { text: "It didn't happen, because the timeout cancelled the call that was running", why: "The timeout cancels the coroutine that waits. Python can't stop the thread in which `charge_card` runs." }
+        - { text: "It stops at the thread's next network call, where the cancel arrives", why: "That's how a coroutine is cancelled, at its next `await`. A thread gets no such signal." }
+        - { text: "It has failed, because `charge_card` got the same `TimeoutError`", why: "The error is raised only in the coroutine. For a limit inside the call, `charge_card` needs its own timeout." }

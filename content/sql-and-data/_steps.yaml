@@ -1,0 +1,114 @@
+# Short steps: what each one reads, and the question after it. See docs/content-guide.md.
+
+- topic: sql-foundations/joins
+  steps:
+    - name: "A parent repeats for each child"
+      read: ["Overview"]
+      id: credit-counted-again
+      ask: "A report sums `customers.credit`. Somebody adds a left join to `orders`, to show the order numbers too. Now the sum is too high. Why?"
+      right: { text: "A customer with three orders is now there three times", why: "The credit comes along on each row, so it's added three times. Sum it before the join, or without it." }
+      wrong:
+        - { text: "Customers without an order are now in the result as well", why: "They always were. They have one row each, before and after the join, so the sum doesn't change." }
+        - { text: "The left join adds one more row for each customer itself", why: "There is no such extra row. A customer gets a row without an order only if there is no order." }
+        - { text: "The orders bring null credits, and the sum counts those", why: "`sum` skips nulls, and the credit comes from the left table anyway." }
+    - name: "A join keeps the pairs that pass a test"
+      read: ["Two tables, one link", "A join is a filter over all pairs"]
+      id: price-on-the-edge
+      ask: "Products are joined to price bands with `on p.price between b.low and b.high`. The bands are 0 to 50 and 50 to 100. How many rows does a product for 50 get?"
+      right: { text: "Two, because it passes the test with both bands", why: "`between` includes both ends. For bands without overlap, use `>=` for the low end and `<` for the high end." }
+      wrong:
+        - { text: "One, because the join stops at the first band that fits", why: "A join keeps every pair that passes. It never stops at the first partner." }
+        - { text: "One, because `between` leaves out the upper end", why: "It includes both ends, so 50 is in the lower band as well." }
+        - { text: "None, because a join needs `=` between two keys", why: "The test can be anything. `=` on a key is only the most common one." }
+    - name: "Predict the number of rows"
+      read: ["What happens to rows without a partner"]
+      quiz: "customers has 8 rows and orders has 10. How many rows can customers left join orders on the customer id return?"
+    - name: "The filter that loses your customers"
+      read: ["on decides what matches, where decides what stays"]
+      code: on-tests-the-left-table
+    - name: "Asking only whether a partner exists"
+      read: ["Semi and anti: is there one, is there none"]
+      id: one-row-per-buyer
+      ask: "You want one row for each customer who has ever ordered. `customers join orders` returns Ana three times. What do you change?"
+      right: { text: "Ask with `exists` whether there is an order, without a join", why: "`exists` keeps a customer or drops them. It can't repeat anybody." }
+      wrong:
+        - { text: "Use a left join, because it keeps each customer once", why: "It keeps them at least once. Ana is still there three times, and people without an order come in too." }
+        - { text: "Group by the order's id, so that no order is there twice", why: "No order is there twice now. Ana has three different ones, so her three rows stay." }
+        - { text: "Put `orders` on the left, so that customers don't repeat", why: "An inner join finds the same pairs from both sides. There's still one row for each order." }
+    - name: "How a total doubles without an error"
+      read: ["Rows multiply when both sides have many"]
+      id: three-items-two-payments
+      ask: "An order has 3 items and was paid in 2 parts of 50 euros. You join the items and the payments to the order, and sum the payments. What comes out?"
+      right: { text: "300, because each payment meets each of the three items", why: "That makes 6 rows of 50 euros. Group each side to one row per order first, then join." }
+      wrong:
+        - { text: "100, because each payment is stored only once", why: "It's stored once, but the join repeats it for every item of the order." }
+        - { text: "250, because three items and two payments make five rows", why: "The two sides don't add up, they multiply: 3 times 2 makes 6 rows." }
+        - { text: "200, because two tables are joined to the order", why: "The number of tables doesn't matter. The other side has three rows, so each payment is there three times." }
+    - name: "Check a join before you trust it"
+      read: ["A chain with a gap", "Checking a join before you trust it"]
+      id: customers-lost-on-the-way
+      ask: "You need all 500 customers. You write `customers left join orders`, then `join parcels` on the order's id. Only 320 customers come back. Why?"
+      right: { text: "The second join drops everybody who has no parcel", why: "Without an order, the order's id is null, and null matches no parcel. Make the second one a left join too." }
+      wrong:
+        - { text: "The first join drops everybody who has never ordered", why: "It keeps them, with nulls in the columns of `orders`. They're lost one step later." }
+        - { text: "Customers with several parcels are put into one row", why: "A join never puts rows together. More parcels mean more rows." }
+        - { text: "The database ran the joins in another order", why: "It may do that for speed, but only where the result stays the same." }
+    - name: "Losses and counts that nobody notices"
+      read: ["Pitfalls and interview traps"]
+      id: hana-gets-a-one
+      ask: "You list all customers with their number of orders: `customers left join orders`, grouped by customer, with `count(*)`. Hana has never ordered, but she gets a 1. How does she get a 0?"
+      right: { text: "Write `count(o.id)`, so that only real orders count", why: "Hana's one row has null in `o.id`, and `count` of a column skips nulls. `count(*)` counts the row itself." }
+      wrong:
+        - { text: "Write `coalesce(count(*), 0)`, so that a null becomes 0", why: "There is no null to replace. `count(*)` has found one row for Hana, so it still says 1." }
+        - { text: "Use an inner join, so that no row without an order is made", why: "Then Hana isn't in the list at all. You want her there, with a 0." }
+        - { text: "Write `count(distinct c.id)`, so that repeated rows count once", why: "That counts customers and not orders. Each group holds one customer, so everybody gets a 1." }
+- topic: advanced-sql/window-functions
+  steps:
+    - name: "A new column, and every row stays"
+      read: ["Overview", "The rows stay"]
+      quiz: "What is a window function, and how does it differ from GROUP BY?"
+    - name: "Which rows a window sees"
+      read: ["Partition, order, frame"]
+      id: order-by-in-the-window
+      ask: "`sum(total) over (partition by customer_id)` shows each customer's total. Somebody adds `order by id` inside the brackets, to sort the list. What happens to the sums?"
+      right: { text: "Each row now shows a running total, up to that row", why: "With an order, the frame ends at the current row. To sort the list, write `order by` at the end of the query." }
+      wrong:
+        - { text: "They stay the same, and only the rows are sorted", why: "The order in `over` is for the calculation. It doesn't promise a sorted list, but it does change the sums." }
+        - { text: "They stay the same, because a sum has no order", why: "The order doesn't change what 1 + 2 is, but it changes which rows are added." }
+        - { text: "They're split further, into one sum for each id", why: "That would be `partition by customer_id, id`. An order doesn't make new groups." }
+    - name: "How far a row looks"
+      read: ["The frame, drawn"]
+      code: two-rows-or-two-days-back
+    - name: "Three ways to number rows"
+      read: ["Numbers for positions"]
+      quiz: "What is the difference between ROW_NUMBER, RANK and DENSE_RANK?"
+    - name: "Reading the row before"
+      read: ["Looking at a neighbour"]
+      id: a-gap-that-never-was
+      ask: "For each order, `lag` gives the days since the customer's order before. For a first order, that is null. Somebody turns this null into 0. What happens to the average gap?"
+      right: { text: "It gets too low, because gaps that never existed count", why: "A first order has no gap at all. `avg` leaves out a null, so the null was the honest value." }
+      wrong:
+        - { text: "It stays the same, because `avg` leaves out zeros", why: "It leaves out nulls and not zeros. A zero is a value like any other." }
+        - { text: "It stays the same, because null counted as 0 before", why: "A null isn't counted at all, neither in the sum nor in the number of values." }
+        - { text: "It gets too high, because more values are counted", why: "The sum is the same and is divided by a larger number, so the average falls." }
+    - name: "What has happened before a window runs"
+      read: ["When windows are calculated"]
+      id: april-without-march
+      ask: "A query shows each month's change with `lag`. You add `where month = '2026-04-01'`, and the change is null, although March has data. What do you do?"
+      right: { text: "Calculate over both months in a CTE, and filter outside", why: "`where` had removed March before `lag` ran. Outside the CTE, the change is already there." }
+      wrong:
+        - { text: "Move the filter to `having`, which runs after the windows", why: "`having` runs before the windows too, so March would still be gone." }
+        - { text: "Give `lag` a frame of one month, so that it reaches March", why: "`lag` ignores the frame, and the row for March isn't there any more." }
+        - { text: "Use `lead` in place of `lag`, so that the query looks back", why: "`lag` looks back and `lead` looks ahead. Neither finds a row that `where` has removed." }
+    - name: "Why some windows are slow"
+      read: ["What it costs"]
+      id: slow-moving-max
+      ask: "In Postgres, with the same frame of 1,000 rows, a moving `sum` of integers takes one second, and a moving `max` takes fifty. Why?"
+      right: { text: "A row can be subtracted from a sum, but not taken out of a max", why: "When the old edge of the frame moves on, the sum changes by one row. The max has to read the frame again." }
+      wrong:
+        - { text: "A max needs a second sort by value, but a sum needs none", why: "Both use the same sort, by the order of the window. A max only compares values." }
+        - { text: "A max reads the whole partition, but a sum only its frame", why: "Both see only the frame. The max reads that frame again and again." }
+        - { text: "A max can't use an index for this, but a sum can", why: "An index can save the sort for both, since it gives the rows in order." }
+    - name: "Wrong numbers that look right"
+      read: ["Pitfalls and interview traps"]
+      quiz: "How do you calculate a running total, and what happens with ties?"

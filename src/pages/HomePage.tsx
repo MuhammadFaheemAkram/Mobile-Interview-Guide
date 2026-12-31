@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { comparisons, findPath, findPlatform, findTopic, paths, platforms, platformStats, roundsOf, roundTracks } from '../content';
+import { comparisons, findPath, findPlatform, paths, platforms, platformStats, roundsOf, roundTracks } from '../content';
 import { COMPARED } from '../content/compare';
 import { allTracks } from '../content/nav';
 import type { Platform } from '../content/types';
@@ -8,6 +8,7 @@ import { PlanForm } from '../components/PlanForm';
 import { itemPath, itemTitle, PlanItemList } from '../components/PlanItems';
 import { PathPreview } from '../components/PhoneShowcase';
 import { ChevronRight } from '../components/Icons';
+import { TodayCard, TodayExtras } from '../components/Today';
 import { TrackBadge } from '../components/TrackBadge';
 import { primaryButton, ProgressBar, secondaryButton } from '../components/ui';
 import { duration, plural } from '../lib/day';
@@ -15,7 +16,8 @@ import { usePageMeta } from '../lib/meta';
 import { planStatus, type Plan } from '../lib/plan';
 import { Link, navigate } from '../lib/router';
 import { readiness } from '../lib/score';
-import { dueCards, startPlan, useDone, useDrill, useLastRead, useMyPath, usePlan, useQuick } from '../lib/storage';
+import { dueCards, startPlan, useDone, useDrill, useMyPath, usePlan, useQuick } from '../lib/storage';
+import { useReturning } from '../lib/today';
 
 const HOME_FEATURES: { title: string; text: string }[] = [
   {
@@ -34,42 +36,16 @@ const HOME_FEATURES: { title: string; text: string }[] = [
 
 export function HomePage() {
   const done = useDone();
-  const lastRead = useLastRead();
   const plan = usePlan();
   const activePlan = plan && findPlatform(plan.track) ? plan : null;
   const onPath = findPath(useMyPath()?.slug) !== undefined;
+  const returning = useReturning();
   usePageMeta('/');
-  const resume = Object.values(lastRead)
-    .map((id) => findTopic(id))
-    .filter((ref) => ref !== undefined)
-    .slice(0, 4);
-
   return (
     <div className="mx-auto max-w-6xl px-4 pb-24 sm:px-8">
-      {activePlan ? <TodayPanel plan={activePlan} /> : <Welcome />}
-      {onPath && <MyPathPanel />}
-
-      {resume.length > 0 && (
-        <section className="mt-16" aria-labelledby="resume-heading">
-          <h2 id="resume-heading" className="section-title">
-            Continue reading
-          </h2>
-          <ul className="mt-5 grid border-t border-slate-200 dark:border-slate-800 sm:grid-cols-2 sm:gap-x-12">
-            {resume.map(({ platform, section, topic }) => (
-              <li key={topic.id} className="border-b border-slate-200 dark:border-slate-800">
-                <Link to={`/${topic.id}`} className="group flex items-center gap-4 py-4">
-                  <TrackBadge platform={platform} size="sm" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">{topic.title}</span>
-                    <span className="mt-0.5 block text-sm text-slate-600 dark:text-slate-400">{section.title}</span>
-                  </span>
-                  <ChevronRight className="shrink-0 text-slate-400" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {activePlan ? <TodayPanel plan={activePlan} /> : returning ? <TodayCard /> : <Welcome />}
+      {activePlan && <TodayExtras />}
+      {onPath && <MyPathPanel quiet={returning} />}
 
       {!activePlan && <PlanSection />}
       {!onPath && paths.length > 0 && <PathsTeaser />}
@@ -119,7 +95,7 @@ export function HomePage() {
         </dl>
         <p className="mt-8">
           <Link to="/progress" className="text-link">
-            Save or restore your progress
+            See, save or restore your progress
           </Link>
         </p>
       </section>

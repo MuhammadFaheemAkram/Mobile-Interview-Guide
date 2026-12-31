@@ -14,6 +14,8 @@ Interview plans and career paths for engineers, built as a fast static site: htt
 - **Spoken drill:** ten questions, one at a time, with a 90-second timer. A checklist of three to five points scores the answer to a critical question. Whatever is missed, here or in the quiz, returns at the end of the round and again the next day.
 - **Stars and readiness:** up to three stars for each topic with critical questions, and a score out of 100 for each track. The last star needs an answer said out loud.
 - **Follow-up questions:** after a critical question, on its page or in the drill, open the two or three an interviewer would ask next.
+- **Short steps:** the two most asked topics of each track can be read one part at a time, with a question after each part. The place is kept.
+- **Today:** a returning reader sees what is due, a five-minute mix from the tracks they follow, and where they stopped. The progress page shows readiness, stars and weak spots for every track.
 - **Weak spots:** the drill shows which sections you keep missing, with a quiz and a spoken drill for them.
 - **Share ten questions:** a link opens the same ten questions for a friend, with no account.
 - **One question, four platforms:** 12 questions answered side by side for iOS, Android, Flutter and React Native, for lead roles and for anyone changing platform.
@@ -156,6 +158,7 @@ The workflow builds with `BASE_PATH=/<repository-name>/` so links work under the
 - Topic files are loaded with `import.meta.glob`, so each topic becomes its own chunk.
 - Markdown is rendered with `react-markdown` and `remark-gfm`, plus small plugins in `src/markdown/remark.ts` for callouts, question cards and collapsible solutions.
 - Code is highlighted with Prism; Mermaid loads only on pages that contain a diagram.
+- `plugins/steps.ts` reads the short steps of the topics in each `_steps.yaml`.
 - `plugins/quiz.ts` reads the quizzes, checklists and code questions. Each track's lists load when its drill is opened.
 - `plugins/paths.ts` reads the career paths. Their stages are one chunk that loads only where a path is shown.
 - `plugins/pages.tsx` writes a ready-made HTML file for every address after the build, with its own title, description, link preview and text, plus `sitemap.xml` and `robots.txt`.

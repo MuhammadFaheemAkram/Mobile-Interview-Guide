@@ -16,7 +16,7 @@ export function ReadinessRing({ score, size = 104 }: { score: number; size?: num
         <circle cx="50" cy="50" r="42" className="readiness-ring__track" />
         {score > 0 && <circle cx="50" cy="50" r="42" className="readiness-ring__value"  strokeDasharray={length} strokeDashoffset={length * (1 - score / 100)} />}
       </svg>
-      <span className="readiness-ring__number" aria-hidden="true">
+      <span className="readiness-ring__number" style={size < 80 ? { fontSize: size * 0.3 } : undefined} aria-hidden="true">
         {score}
       </span>
     </span>

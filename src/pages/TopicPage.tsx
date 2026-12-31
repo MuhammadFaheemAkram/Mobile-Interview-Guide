@@ -1,21 +1,30 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { comparisonsOf, levelLabel, loadTopicBody, neighbours } from '../content';
 import type { TopicRef } from '../content/types';
+import type { TopicStep } from '../content/steps';
 import { loadFollowUps, type FollowUp } from '../lib/drill';
-import { Link, useRoute } from '../lib/router';
+import { loadSteps } from '../lib/quick';
+import { Link, navigate, useRoute } from '../lib/router';
+import { splitPage } from '../lib/splitPage';
 import { usePageMeta } from '../lib/meta';
 import { planStatus } from '../lib/plan';
 import { prerenderedArticle } from '../lib/prerendered';
-import { rememberTopic, setPractice, setView, toggleDone, useDone, useDrill, usePlan, usePractice, useView, type TopicView } from '../lib/storage';
+import { goToStep, rememberTopic, setPractice, setStepsFirst, setView, toggleDone, useDone, useDrill, usePlan, usePractice, useStepProgress, useStepsFirst, useView, type StepProgress, type TopicView } from '../lib/storage';
 import { FollowUpContext } from '../components/FollowUps';
 import { JoinedLinks, TryRound } from '../components/Joined';
 import { PathNext } from '../components/MyPath';
 import { itemPath, itemTitle } from '../components/PlanItems';
 import { MustKnowChip, primaryButton, secondaryButton, Segmented } from '../components/ui';
 import { plural } from '../lib/day';
-import { CheckIcon, ChevronDown, ChevronRight } from '../components/Icons';
+import { CheckIcon, ChevronDown, ChevronRight, CloseIcon } from '../components/Icons';
 import { TestYourself } from '../components/TestYourself';
 import { Markdown } from '../markdown/lazy';
+
+/** With the questions and their code colours, so it loads only on a topic that has steps. */
+const StepsView = splitPage(() => import('../components/StepsView').then((module) => module.StepsView));
+
+/** The short steps are a version too, on the topics that have them. */
+type PageView = TopicView | 'steps';
 
 interface TocItem {
   id: string;
@@ -51,12 +60,12 @@ function ReadingProgress() {
   );
 }
 
-function useTableOfContents(container: RefObject<HTMLElement | null>, ready: boolean, view: TopicView) {
+function useTableOfContents(container: RefObject<HTMLElement | null>, ready: boolean, view: PageView) {
   const [items, setItems] = useState<TocItem[]>([]);
   const [active, setActive] = useState<string>('');
 
   useEffect(() => {
-    if (!ready || !container.current) return;
+    if (!ready || !container.current || view === 'steps') return setItems([]);
     const headings = Array.from(container.current.querySelectorAll<HTMLHeadingElement>('h2[id]'));
     setItems(headings.map((heading) => ({ id: heading.id, text: heading.textContent ?? '' })));
 
@@ -105,6 +114,36 @@ function Toc({ items, active }: { items: TocItem[]; active: string }) {
   );
 }
 
+/** The steps by name, with how each question went. Any step can be opened at any time. */
+function StepList({ steps, position, progress, onGo }: { steps: TopicStep[]; position: number; progress: StepProgress | undefined; onGo: (position: number) => void }) {
+  return (
+    <ol className="border-l border-slate-200 text-[0.9375rem] dark:border-slate-800">
+      {[...steps.map(({ name, question }) => ({ name: name.replace(/`/g, ''), right: progress?.answers[question.id] })), { name: 'Now say it out loud', right: undefined }].map(({ name, right }, index) => (
+        <li key={index}>
+          <button
+            type="button"
+            onClick={() => onGo(index)}
+            aria-current={position === index ? 'step' : undefined}
+            className={`-ml-px flex min-h-11 w-full items-start gap-2 border-l-2 py-2 pl-4 text-left leading-snug transition-colors ${
+              position === index
+                ? 'border-brand-700 font-semibold text-slate-900 dark:border-brand-300 dark:text-slate-100'
+                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+            }`}
+          >
+            <span className="min-w-0 flex-1">{name}</span>
+            {right !== undefined && (
+              <span className={`mt-0.5 shrink-0 ${right ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+                {right ? <CheckIcon width={15} height={15} strokeWidth={3} aria-hidden="true" /> : <CloseIcon width={15} height={15} strokeWidth={3} aria-hidden="true" />}
+                <span className="sr-only">{right ? ' (right)' : ' (missed)'}</span>
+              </span>
+            )}
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** Finds the element of a link such as `#how-it-works`, or `#q12` for a question card. */
 function findHashTarget(hash: string): HTMLElement | null {
   const exact = document.getElementById(hash);
@@ -141,14 +180,22 @@ function holdHash(hash: string, container: HTMLElement): () => void {
   return stop;
 }
 
-function viewFrom(search: string): TopicView | null {
+/** The number of the step in the address, from 1. */
+function stepFrom(search: string): number | null {
+  const value = Number(new URLSearchParams(search).get('step'));
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+function viewFrom(search: string, topic: TopicRef['topic']): PageView | null {
   const value = new URLSearchParams(search).get('view');
+  if (topic.steps && (value === 'steps' || stepFrom(search))) return 'steps';
   return value === 'short' || value === 'full' ? value : null;
 }
 
-/** Short or full, with the time each one takes. */
-function ViewSwitch({ topic, view, onChange }: { topic: TopicRef['topic']; view: TopicView; onChange: (view: TopicView) => void }) {
-  const options: [TopicView, string, number][] = [
+/** Steps, short or full, with the time each one takes. */
+function ViewSwitch({ topic, view, onChange }: { topic: TopicRef['topic']; view: PageView; onChange: (view: PageView) => void }) {
+  const options: [PageView, string, number][] = [
+    ...(topic.steps ? [['steps', 'Steps', topic.steps[1]] as [PageView, string, number]] : []),
     ['short', 'Short', topic.short ?? topic.minutes],
     ['full', 'Full', topic.minutes],
   ];
@@ -201,11 +248,21 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
   const [tocOpen, setTocOpen] = useState(false);
   // The address can ask for a version, as links from a plan do. Otherwise the reader's last choice holds.
   const savedView = useView();
-  const [wantedView, setWantedView] = useState<TopicView | null>(() => viewFrom(route.search));
-  const view: TopicView = topic.short === undefined ? 'full' : (wantedView ?? savedView);
+  const stepsFirst = useStepsFirst();
+  // A choice on the page counts for the address it was made at, so a new address is never read through an old choice.
+  const [picked, setPicked] = useState<{ search: string; view: PageView } | null>(null);
+  const wantedView = picked?.search === route.search ? picked.view : viewFrom(route.search, topic);
+  const [steps, setSteps] = useState<TopicStep[] | null>(null);
+  // A link into the text needs the text, so it never opens the steps. Neither does a page whose steps can't load.
+  const asked: PageView = wantedView ?? (topic.steps && stepsFirst && !route.hash ? 'steps' : savedView);
+  const view: PageView = topic.short === undefined || (asked === 'steps' && body !== null && !steps) ? 'full' : asked;
+  const progress = useStepProgress()[topic.id];
+  const stepCount = topic.steps?.[0] ?? 0;
+  const position = Math.min((stepFrom(route.search) ?? (progress?.step ?? 0) + 1) - 1, stepCount);
   const article = useRef<HTMLDivElement>(null);
   const { prev, next } = neighbours(topic.id);
   const isDone = Boolean(done[topic.id]);
+  const inSteps = view === 'steps';
 
   useEffect(() => {
     let cancelled = false;
@@ -216,9 +273,11 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
     rememberTopic(platform.id, topic.id);
     // Follow-ups arrive with the text, so nothing moves later. Without them the page still opens.
     const next = topic.critical ? loadFollowUps(platform.id).catch(() => []) : [];
-    Promise.all([loadTopicBody(topic), next]).then(
-      ([text, list]) => {
+    const parts: Promise<Record<string, TopicStep[]>> = topic.steps ? loadSteps(platform.id).catch(() => ({})) : Promise.resolve({});
+    Promise.all([loadTopicBody(topic), next, parts]).then(
+      ([text, list, byTopic]) => {
         if (cancelled) return;
+        setSteps(byTopic[topic.id] ?? null);
         setFollowUps(new Map(list.filter((item) => item.topic === topic.id).map((item) => [item.number, item.next])));
         setBody(text);
       },
@@ -231,36 +290,47 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
 
   // Markdown renders inside Suspense; wait a frame after the body arrives so the DOM is in place.
   useEffect(() => {
-    if (body === null) return;
+    if (body === null || inSteps) return;
     let frame = requestAnimationFrame(function check() {
       // The placeholder can hold the same headings, so its going away is what counts.
       if (article.current?.querySelector('h2, p') && !article.current.querySelector('[data-placeholder]')) setRendered(true);
       else frame = requestAnimationFrame(check);
     });
     return () => cancelAnimationFrame(frame);
-  }, [body]);
+  }, [body, inSteps]);
 
-  useEffect(() => setWantedView(viewFrom(route.search)), [route.search]);
+  // Each step has an address, so the browser's Back goes one step back. The address also says where the reader is.
+  useEffect(() => {
+    if (!inSteps) return;
+    if (route.hash) return setPicked({ search: route.search, view: 'full' });
+    if (stepFrom(route.search) === null) navigate(`/${topic.id}?step=${position + 1}`, { replace: true });
+    else goToStep(topic.id, position);
+  }, [inSteps, route.search, route.hash, position, topic.id]);
+  const goTo = (next: number) => navigate(`/${topic.id}?step=${next + 1}`);
 
   // A link to something the short version leaves out opens the full version.
   useEffect(() => {
     if (!rendered || !route.hash) return;
     if (scrollToHash(route.hash)) return article.current ? holdHash(route.hash, article.current) : undefined;
-    if (view === 'short') setWantedView('full');
-  }, [rendered, route.hash, view]);
+    if (view !== 'full') setPicked({ search: route.search, view: 'full' });
+  }, [rendered, route.hash, route.search, view]);
 
   const { items, active } = useTableOfContents(article, rendered, view);
   usePageMeta(`/${topic.id}`, `${topic.title} · ${platform.name}`, topic.summary);
 
-  const chooseView = (next: TopicView) => {
-    setWantedView(next);
-    setView(next);
+  const chooseView = (next: PageView) => {
+    if (topic.steps) setStepsFirst(next === 'steps');
+    if (next !== 'steps') setView(next);
+    const step = stepFrom(route.search) !== null;
+    setPicked({ search: step ? '' : route.search, view: next });
+    if (step) navigate(`/${topic.id}`, { replace: true });
   };
+  const atEnd = !inSteps || position === stepCount;
   const waiting = <ArticlePlaceholder html={view === 'full' && !practice ? prerenderedArticle(`/${topic.id}`) : null} />;
 
   return (
     <>
-      <ReadingProgress />
+      {!inSteps && <ReadingProgress />}
       <div className="mx-auto flex w-full max-w-[76rem] gap-16 px-5 pb-28 pt-8 sm:px-10 lg:pt-14">
         <article className="min-w-0 max-w-reading flex-1">
           <div className="max-w-[var(--measure)]">
@@ -289,7 +359,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
             {(topic.short !== undefined || topic.questions > 0) && (
               <div className="no-print mt-7 flex flex-wrap items-center gap-x-5 gap-y-2">
                 {topic.short !== undefined && <ViewSwitch topic={topic} view={view} onChange={chooseView} />}
-                {topic.questions > 0 && (
+                {topic.questions > 0 && !inSteps && (
                   <button
                     type="button"
                     role="switch"
@@ -312,7 +382,9 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
               </p>
             )}
 
-            {items.length > 1 && (
+            {inSteps && <p className="no-print mt-2 text-[0.9375rem] text-slate-600 dark:text-slate-400">One part at a time, with a question after each. Stop whenever you like: your place is kept.</p>}
+
+            {(items.length > 1 || (inSteps && steps)) && (
               <div className="mt-6 border-y border-slate-200 dark:border-slate-800 xl:hidden">
                 <button
                   type="button"
@@ -320,19 +392,29 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
                   aria-expanded={tocOpen}
                   className="flex min-h-12 w-full items-center justify-between py-3 text-[0.9375rem] font-semibold text-slate-700 dark:text-slate-200"
                 >
-                  On this page
+                  {inSteps ? 'All steps' : 'On this page'}
                   <ChevronDown width={18} height={18} className={`transition-transform ${tocOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {tocOpen && (
                   <div className="pb-4 pl-px" onClick={() => setTocOpen(false)}>
-                    <Toc items={items} active={active} />
+                    {inSteps && steps ? <StepList steps={steps} position={position} progress={progress} onGo={goTo} /> : <Toc items={items} active={active} />}
                   </div>
                 )}
               </div>
             )}
           </div>
 
-          <div ref={article} className="article prose prose-slate mt-10 dark:prose-invert sm:mt-12">
+          {inSteps && steps && body !== null && (
+            <div className="mt-10 sm:mt-12">
+              <Suspense fallback={waiting}>
+                <FollowUpContext value={followUps}>
+                  <StepsView refInfo={refInfo} steps={steps} position={position} progress={progress} body={body} onGo={goTo} onFull={() => chooseView('full')} />
+                </FollowUpContext>
+              </Suspense>
+            </div>
+          )}
+
+          <div ref={article} className={inSteps && steps && body !== null ? 'hidden' : 'article prose prose-slate mt-10 dark:prose-invert sm:mt-12'}>
             {error && (
               <p>
                 This topic could not load. If you are offline, open it again once you are connected, and it will stay
@@ -340,7 +422,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
               </p>
             )}
             {!error && body === null && waiting}
-            {body !== null && (
+            {body !== null && !inSteps && (
               <Suspense fallback={waiting}>
                 <FollowUpContext value={followUps}>
                   <Markdown key={view} source={body} short={view === 'short'} critical={topic.critical} />
@@ -349,7 +431,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
             )}
           </div>
 
-          {body !== null && (
+          {body !== null && atEnd && (
             <div className="no-print mt-20 max-w-[var(--measure)] border-t border-slate-200 pt-10 dark:border-slate-800">
               {view === 'short' && (
                 <button
@@ -402,11 +484,11 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
           )}
         </article>
 
-        {items.length > 1 && (
+        {(items.length > 1 || (inSteps && steps)) && (
           <aside className="hidden w-56 shrink-0 xl:block">
             <div className="scrollbar-thin sticky top-[calc(var(--header-h)+3.5rem)] max-h-[calc(100vh-var(--header-h)-4rem)] overflow-y-auto">
-              <p className="label mb-3">On this page</p>
-              <Toc items={items} active={active} />
+              <p className="label mb-3">{inSteps ? 'All steps' : 'On this page'}</p>
+              {inSteps && steps ? <StepList steps={steps} position={position} progress={progress} onGo={goTo} /> : <Toc items={items} active={active} />}
             </div>
           </aside>
         )}

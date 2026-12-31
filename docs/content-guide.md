@@ -229,6 +229,33 @@ cases:                  # the two design cases asked most often, the likelier on
 - At most 20 lines of 54 characters. On a phone longer lines wrap.
 - `npm run check:content` checks both files. To check one while you write it: `node scripts/check-quiz.mjs content/ios/_quiz.yaml`.
 
+## Short steps
+
+`_steps.yaml` cuts a topic into steps: one part of the page, then one question about it. A topic listed there opens with its steps, and the short and full versions stay one tap away.
+
+```yaml
+- topic: memory-management/arc-and-reference-counting
+  steps:
+    - name: "Strong, weak or unowned"        # what the reader gets, at most 48 characters
+      read: ["Strong, weak and unowned in memory", "Unowned and optional unowned"]
+      quiz: "Explain strong, weak and unowned. When do you use each?"
+    - name: "How long an object really lives"
+      read: ["Object lifetime is not lexical scope"]
+      code: method-reference-holds-object
+    - name: "What happens when an object dies"
+      read: ["Deinitialisation order"]
+      id: deinit-thread
+      ask: "..."
+      right: { text: "...", why: "..." }
+      wrong: [ ... ]                          # three
+```
+
+- `read` names headings of the page, word for word but without backticks. A `##` heading brings everything under it. If you reword a heading, change it here too.
+- The question is one from `_quiz.yaml` (by its critical question), one from `_code.yaml` (by its id), or a new one with an `id`. A new one follows the rules of the quiz. It comes back when it was missed, but it doesn't count for stars or readiness.
+- Four to ten steps, most of them 120 to 400 words. Together they read every teaching part, in the order of the page, from "Overview" to "Pitfalls and interview traps". Code examples are optional.
+- The critical questions, closed, and the recap follow the last step by themselves.
+- `npm run check:content` checks the file. For one file: `node scripts/check-steps.mjs ios content/ios/_steps.yaml`.
+
 ## One question, four platforms
 
 Each file in `content/_compare/` is one page under `/compare`. It answers one interview question for iOS, Android, Flutter and React Native.

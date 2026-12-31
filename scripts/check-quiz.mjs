@@ -16,7 +16,7 @@ const isText = (value) => typeof value === 'string' && value.trim().length > 0;
 const lengthOf = (text) => text.replace(/`/g, '').length;
 const same = (text) => text.replace(/[`\s]+/g, ' ').trim().toLowerCase();
 
-function checkText(text, limit, name, say) {
+export function checkText(text, limit, name, say) {
   if (!isText(text)) return say(`${name} has no text. Put a text that contains a colon in double quotes.`);
   if (lengthOf(text) > limit) say(`${name} has ${lengthOf(text)} characters, the limit is ${limit}: "${text.slice(0, 50)}"`);
   if (/[\u2013\u2014]/.test(text)) say(`${name} has a long dash: "${text.slice(0, 50)}"`);
@@ -24,7 +24,7 @@ function checkText(text, limit, name, say) {
 }
 
 /** One right answer, three wrong ones, each with a reason. Returns how the right one compares in length, or nothing if it can't tell. */
-function checkOptions(entry, say, output) {
+export function checkOptions(entry, say, output) {
   const options = [entry.right, ...(Array.isArray(entry.wrong) ? entry.wrong : [])];
   if (options.length !== 4) say(`has ${options.length} options, use one under "right" and three under "wrong"`);
   if (options.some((option) => !option || typeof option !== 'object')) return void say('each option needs a "text" and a "why"');

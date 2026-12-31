@@ -5,7 +5,7 @@
  * Checks every topic for: closed code fences with a language, question numbering without gaps,
  * and no level-1 headings.
  * Checks every `_must-know.yaml` and `_follow-ups.yaml`: each topic and question they name must exist, word for word.
- * Checks every `_quiz.yaml` and `_code.yaml`, see scripts/check-quiz.mjs.
+ * Checks every `_quiz.yaml` and `_code.yaml`, see scripts/check-quiz.mjs, and every `_steps.yaml`, see scripts/check-steps.mjs.
  * Checks every page in `_compare`: its parts, its table and the questions it is built from.
  * Checks every career path in `_paths`: its texts, and that each topic, section, stage and path it names exists.
  */
@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { checkCode, checkQuiz } from './check-quiz.mjs';
+import { checkSteps, stepSources } from './check-steps.mjs';
 
 const root = path.resolve('content');
 const problems = [];
@@ -160,6 +161,7 @@ function checkFollowUps(track) {
 
 let quizzes = 0;
 let snippets = 0;
+let stepped = 0;
 /** The quick quiz with its checklists, and the code questions. A track without the files has neither. */
 function checkQuick(track) {
   const load = (name) => (fs.existsSync(path.join(root, track, name)) ? parseYaml(fs.readFileSync(path.join(root, track, name), 'utf8')) : null);
@@ -175,6 +177,8 @@ function checkQuick(track) {
     checkCode(code, { known, report: say('_code.yaml') });
     snippets += code.length;
   }
+  const steps = load('_steps.yaml');
+  if (steps) stepped += checkSteps(steps, { ...stepSources(path.join(root, track)), report: say('_steps.yaml') })?.topics ?? 0;
 }
 
 const COMPARED = { ios: 'iOS', android: 'Android', flutter: 'Flutter', 'react-native': 'React Native' };
@@ -314,4 +318,4 @@ if (problems.length) {
   console.error(`\n${problems.length} problem(s) in ${topics} topics.`);
   process.exit(1);
 }
-console.log(`OK: ${topics} topics, ${questions} questions, ${quizzes} quizzes, ${snippets} code questions.`);
+console.log(`OK: ${topics} topics, ${questions} questions, ${quizzes} quizzes, ${snippets} code questions, ${stepped} topics in short steps.`);

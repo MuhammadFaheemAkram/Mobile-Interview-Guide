@@ -4,7 +4,8 @@ import { useSyncExternalStore, type ComponentPropsWithRef, type MouseEvent } fro
  * A tiny History API router. The site has a handful of route shapes, so a full router library would
  * only add weight:
  *   /                              home
- *   /plan, /progress               the reader's plan, and progress backup
+ *   /plan, /progress               the reader's plan, and their progress in every track
+ *   /today                         five minutes of questions from the tracks they follow
  *   /paths, /paths/:path           career paths and the questions that find one
  *   /compare, /compare/:page       one question answered for four platforms
  *   /:platform                     platform overview

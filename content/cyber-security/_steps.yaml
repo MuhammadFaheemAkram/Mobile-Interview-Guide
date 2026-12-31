@@ -1,0 +1,114 @@
+# Short steps: what each one reads, and the question after it. See docs/content-guide.md.
+
+- topic: detection-and-monitoring/triaging-an-alert
+  steps:
+    - name: "An alert is a photo, not a live picture"
+      read: ["Overview"]
+      id: the-card-is-old
+      ask: "It's 09:20. An alert card from 09:05 says: \"One account, 12 failed logins, 0 successful.\" What does it tell you about that account?"
+      right: { text: "No guess had worked by 09:05, and later ones aren't on it", why: "Search again, from before the alert until now. The guess that works may come seconds after the rule fired." }
+      wrong:
+        - { text: "No guess has worked by 09:20, since the card is still open", why: "An open card doesn't go on counting. It shows the moment when the rule fired." }
+        - { text: "The guessing ended at 09:05, or the count would be higher", why: "The count stopped because the rule fired. The guessing may have gone on." }
+        - { text: "The password is strong, since 12 guesses didn't find it", why: "Twelve guesses say almost nothing. The next one may be right." }
+    - name: "Four honest ways to close a case"
+      read: ["Four possible answers"]
+      quiz: "What is the difference between a false positive and a benign positive?"
+    - name: "What to ask, and in which order"
+      read: ["Six questions, in this order"]
+      id: when-it-worked
+      ask: "You're five minutes into an alert on the payroll server. A foreign address guessed a password and logged in. Three of your six questions are still open. What now?"
+      right: { text: "Call the person on duty now, and go on together", why: "Something worked on an important system. That is worth waking somebody, even with a picture that isn't complete." }
+      wrong:
+        - { text: "Answer the other three first, then hand over a full picture", why: "While you write, the intruder works. The other answers can come during the call." }
+        - { text: "Block the address, then go on alone with question four", why: "The password still works from any other address, so this only looks like action." }
+        - { text: "Look for a change ticket, before you wake anybody", why: "Even for a planned test, somebody has to confirm that this login was part of it. So you call anyway." }
+    - name: "Follow what was touched"
+      read: ["Two kinds of searching"]
+      id: after-the-block
+      ask: "An attacker guessed Omar's password and logged in. You blocked their address. Which search shows what they do next?"
+      right: { text: "All logins of Omar, from any address", why: "They have a password now, and a new address costs them little. So follow the account." }
+      wrong:
+        - { text: "All events of the blocked address, on every server", why: "That shows the other targets from before the block. What comes next will come from another address." }
+        - { text: "All failed logins since the block, on any account", why: "They don't have to guess any more. Their next login will be a successful one." }
+        - { text: "All new alerts from the rule that fired", why: "That rule finds guessing. A login with the right password doesn't trigger it." }
+    - name: "Which alert to open first"
+      read: ["Which alert first?"]
+      quiz: "You get an alert. Walk me through the first five minutes."
+    - name: "What you may do without asking"
+      read: ["Act now, or ask first?"]
+      id: laptop-calls-home
+      ask: "An ordinary laptop talks to a server that attackers use. Nothing is being encrypted. You're the analyst on duty, alone. What do you do?"
+      right: { text: "Note processes and connections, then cut it from the network", why: "What disappears first is saved, and the attacker loses the laptop in one move. It stays on, so its memory is kept." }
+      wrong:
+        - { text: "Switch it off at once, so that nothing more can run on it", why: "Its memory is lost, and with it good evidence. That's only for running encryption that you can't cut from the network." }
+        - { text: "Block that one server, then watch what the laptop does next", why: "This half measure warns the attacker, who may have other addresses ready." }
+        - { text: "Call the owner, and wait for a yes before you touch it", why: "You need that for a production server. One ordinary laptop is usually the analyst's own decision." }
+    - name: "What to say to the person you wake"
+      read: ["Four sentences for the person you wake"]
+      id: first-sentence-at-night
+      ask: "It's 3 am, and you wake the person on call. Which first sentence helps them most?"
+      right: { text: "\"Somebody logged in to web-1 as lena with a guessed password.\"", why: "It says what happened. Next come how you know it, what you did and what you need." }
+      wrong:
+        - { text: "\"The rule for failed SSH logins fired on web-1, severity medium.\"", why: "Now they have to work out what happened. Say what somebody did, not which rule noticed it." }
+        - { text: "\"I think it's ransomware on web-1, so please come quickly.\"", why: "This starts with a guess and has no fact beside it. Facts come first, and then guesses that are marked." }
+        - { text: "\"I opened an alert, and then I searched the login log of web-1.\"", why: "That is the story of your search. They need its result first." }
+    - name: "Ways to close a real attack by mistake"
+      read: ["Pitfalls and interview traps"]
+      quiz: "The search returns nothing. Can you close the alert?"
+- topic: foundations/how-attacks-unfold
+  steps:
+    - name: "An attack is a chain of small steps"
+      read: ["Overview"]
+      id: where-new-rules-help
+      ask: "A payroll bureau has 151 rules for getting in, and none for moving between machines or taking data. Intruders come in with bought passwords. It can add 20 rules. Where?"
+      right: { text: "Inside, at the steps after the login and before the damage", why: "Most steps inside leave a trace, and today almost no rule looks at them. There is still time to stop the damage." }
+      wrong:
+        - { text: "At the entrance, because every attack has to pass there", why: "A login with a real password looks normal there. All 151 rules had nothing to say about it." }
+        - { text: "At the damage, because the signs are clearest there", why: "They are clear, and they come too late. An alert at an earlier step can stop the rest." }
+        - { text: "At running programs, because an intruder needs a virus", why: "This one needed none. A real account and normal tools are often enough." }
+    - name: "Who attacks, and why small alerts matter"
+      read: ["Who attacks, and what they want"]
+      id: tuesday-and-thursday
+      ask: "On Tuesday, a password stealer ran on a laptop for a minute and was removed. On Thursday, a ransomware group logs in to the VPN as that user. What is the likely link?"
+      right: { text: "The stolen login was sold or handed over to the group", why: "One person steals logins, another runs the extortion. Between them, a hand-over can take less than a minute." }
+      wrong:
+        - { text: "The stealer came back, and opened the VPN from inside", why: "It isn't needed any more. The password was gone before the program was removed." }
+        - { text: "The group used the stealer to test how you react", why: "That's rarely worth it for them. Stealing logins and using them are often two different trades." }
+        - { text: "There is none, because the stealer had been removed", why: "The file was removed, but the password had already left, and it still worked." }
+    - name: "The steps from entry to damage"
+      read: ["The steps, in plain words"]
+      quiz: "Walk me through a typical attack on a company, from the first step to the damage."
+    - name: "What the kill chain is good for"
+      read: ["The kill chain: a good story, an old shape"]
+      id: attack-that-skips-the-chain
+      ask: "Which of these attacks does the Cyber Kill Chain describe worst?"
+      right: { text: "A login to cloud storage with a bought password, then a big download", why: "Nothing is delivered or installed, so most of the seven steps are skipped. The rest falls into the last box." }
+      wrong:
+        - { text: "A mail with an infected file, whose program then calls its server", why: "That is the story it was drawn for: delivery, exploitation, installation, command and control." }
+        - { text: "A hole in a web server, used to install a remote control program", why: "The way in is another one, but malware is still installed and steered from outside. The chain fits." }
+        - { text: "A program on a USB stick that opens a hidden channel to the outside", why: "The stick is the delivery, and the hidden channel is command and control." }
+    - name: "The shared map: why, how, exactly how"
+      read: ["ATT&CK: why, how, and exactly how"]
+      quiz: "How do the Cyber Kill Chain and MITRE ATT&CK differ, and when would you use each?"
+    - name: "How to read \"14 days inside\""
+      read: ["Dwell time: how long they were inside"]
+      quiz: "What is dwell time, and is a low number always good?"
+    - name: "Finding a gap that you can close"
+      read: ["From the map to a gap you can close"]
+      id: recorded-but-silent
+      ask: "You test ten attack steps on your own machines. One login from server to server worked. It's in the log, and nobody was told. What do you do about it?"
+      right: { text: "Write a rule for it, because the data is there already", why: "\"Only logged\" is the cheapest gap to close. And most intruders need to move at some point." }
+      wrong:
+        - { text: "Add a log source, because the step was not seen", why: "It was seen, since there's a record. A new source is for steps that leave no trace at all." }
+        - { text: "Mark it as covered, because there is a record of it", why: "Nobody reads that record. As long as no person is told, the intruder can go on." }
+        - { text: "Leave it, because the entrance should stop an intruder", why: "Some get in, often with a real login. Inside, this step is one of the best places to notice them." }
+    - name: "Mistakes with the map"
+      read: ["Pitfalls and interview traps"]
+      id: whole-matrix-green
+      ask: "Your manager wants a rule for every ATT&CK technique by summer, so that the whole matrix turns green. What do you propose instead?"
+      right: { text: "Tested alerts for the ten steps that attackers need here", why: "Many techniques don't fit your systems or look like normal work. An alert that was tried is worth more than a green box." }
+      wrong:
+        - { text: "One rule for each tactic, so that every phase is covered", why: "One rule sees one way to reach a goal, and each tactic has many. The boxes would be green and almost empty." }
+        - { text: "The easiest techniques first, so that the number grows fast", why: "What is easy to detect isn't what attackers need here. The number grows, and the protection hardly does." }
+        - { text: "Ready-made rules for all of them, so that no time is lost", why: "They don't know your systems or what is normal there. Without a test, nobody knows whether they fire." }

@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import { findPath, findPlatform } from '../content';
+import { TrackProgress } from '../components/TrackProgress';
 import { primaryButton, secondaryButton } from '../components/ui';
+import { Week } from '../components/Week';
 import { dayLabel, dayOf, isoDay, plural, today } from '../lib/day';
 import { usePageMeta } from '../lib/meta';
 import { pageText } from '../site';
@@ -61,23 +63,27 @@ export function ProgressPage() {
   return (
     <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <h1 className="text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.625rem]">Your progress</h1>
-      <p className="mt-3 lede">
+      {empty ? <p className="mt-3 lede">Answer a few questions or finish a topic, and your stars, readiness and weak spots show here.</p> : <Week className="mt-6" />}
+      <TrackProgress />
+
+      <h2 className="mt-14 text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">Keep it safe</h2>
+      <p className="mt-2 leading-relaxed text-slate-600 dark:text-slate-300">
         There is no account. Your progress stays in this browser, so a new phone or a cleared browser starts empty. Save a copy now and then, and restore it anywhere.
       </p>
-      <p className="mt-6 font-semibold text-slate-900 dark:text-slate-100">
+      <p className="mt-4 font-semibold text-slate-900 dark:text-slate-100">
         {empty ? 'Nothing to save on this device yet.' : `On this device: ${describe({ done, drill, quiz, plan, rounds, path, builds })}.`}
       </p>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <section className="card flex flex-col p-5">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Save a copy</h2>
+          <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Save a copy</h3>
           <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Downloads one small file with your finished topics, quiz and drill answers, design rounds, plan, career path and reading settings.</p>
           <button type="button" className={`${primaryButton} mt-auto`} disabled={empty} onClick={save}>
             Save progress
           </button>
         </section>
         <section className="card flex flex-col p-5">
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Restore a copy</h2>
+          <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Restore a copy</h3>
           <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Adds a saved file to what is here. Finished topics and answers from both are kept. There is one plan and one career path at a time, so the newer one stays.</p>
           <input ref={input} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(event) => {
             void choose(event.target.files?.[0]);

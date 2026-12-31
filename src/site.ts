@@ -16,9 +16,13 @@ export const pageText = {
     title: 'Career paths',
     description: 'Learn in a good order over the next months: from mobile to AI engineer, to a Python backend, to data engineering, to DevOps, to app or cyber security, to senior level on iOS, Android, Flutter or React Native, or to leading a team. Answer five questions and get your own path.',
   },
+  today: {
+    title: 'Five-minute mix',
+    description: 'Seven quick interview questions from the tracks you follow, marked at once. What you missed on earlier days comes first.',
+  },
   progress: {
-    title: 'Save and restore your progress',
-    description: 'Save your finished topics, quiz and drill answers, plan and career path to a file, and restore them on another phone or computer.',
+    title: 'Your progress',
+    description: 'See your readiness, stars and weak spots in every track you have started. Save your finished topics, quiz and drill answers, plan and career path to a file, and restore them on another phone or computer.',
   },
   compare: {
     title: 'One question, four platforms',

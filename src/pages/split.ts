@@ -9,12 +9,14 @@ export const MustKnowPage = splitPage(() => import('./MustKnowPage').then((modul
 export const ComparePage = splitPage(() => import('./ComparePage').then((module) => module.ComparePage));
 export const CompareIndexPage = splitPage(() => import('./ComparePage').then((module) => module.CompareIndexPage));
 export const RoundPage = splitPage(() => import('./RoundPage').then((module) => module.RoundPage));
+export const MixPage = splitPage(() => import('./MixPage').then((module) => module.MixPage));
 export const ProgressPage = splitPage(() => import('./ProgressPage').then((module) => module.ProgressPage));
 
 /** Fetches the file of the page at this address, if it has one of its own. */
 export function preloadPage(segments: string[]): Promise<unknown> {
   const [first, second] = segments;
   if (segments.length === 1 && first === 'plan') return PlanPage.preload();
+  if (segments.length === 1 && first === 'today') return MixPage.preload();
   if (segments.length === 1 && first === 'progress') return ProgressPage.preload();
   if (first === 'paths') return segments.length === 2 ? PathPage.preload() : PathsIndexPage.preload();
   if (first === 'compare') return segments.length === 2 ? ComparePage.preload() : CompareIndexPage.preload();

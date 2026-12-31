@@ -1,0 +1,121 @@
+# Short steps: what each one reads, and the question after it. See docs/content-guide.md.
+
+- topic: flutter-internals/widget-element-renderobject-trees
+  steps:
+    - name: "What survives when a label changes"
+      read: ["Overview"]
+      quiz: "What are the three main trees in Flutter and why are there three?"
+    - name: "The rule that keeps an element or drops it"
+      read: ["The three main trees side by side", "Widget: immutable configuration"]
+      id: new-argument-same-element
+      ask: "You replace `ChatPane(id: 1)` with `ChatPane(id: 2)` in the same place. Neither has a key. What does Flutter do with the element that is already there?"
+      right: { text: "It keeps it and gives it the new widget, although the `id` is different", why: "`canUpdate` compares only the type and the key. If each chat needs its own state, give the pane a `ValueKey` with the id." }
+      wrong:
+        - { text: "It replaces it, because the `id` in the new widget is different", why: "Constructor arguments aren't part of the rule. Only the type and the key count." }
+        - { text: "It replaces it, because a widget can't be changed after it is created", why: "Widgets never change, that's true. But the element is mutable, so it simply takes the new widget." }
+        - { text: "It keeps it, but only if both panes are created with `const`", why: "`const` can give Flutter the same instance, so that it skips a rebuild. The element stays without it too." }
+    - name: "The object behind your context"
+      read: ["Element: the real, long-lived node"]
+      quiz: "What exactly is a BuildContext?"
+    - name: "How new values reach the screen"
+      read: ["RenderObject: layout, paint, hit test"]
+      id: meter-never-moves
+      ask: "You write your own render object widget for a signal meter. The first value is drawn. Then the parent rebuilds with new values, but the meter never moves. What do you add?"
+      right: { text: "An `updateRenderObject` that sets the new value on the render object", why: "`createRenderObject` runs once per element. Later values come only through `updateRenderObject`, and the setter then asks for a new paint." }
+      wrong:
+        - { text: "A `shouldRepaint` that returns `true` when the value is new", why: "That method belongs to a `CustomPainter`. A render object asks for a paint itself, in its setters." }
+        - { text: "A `RepaintBoundary` around the meter, so that it can paint alone", why: "It limits how far a repaint spreads. It never starts one, and here none is asked for." }
+        - { text: "A `setState` in the parent, so that the meter gets each value", why: "The parent already rebuilds with the new values. They get as far as the widget, but not to the render object." }
+    - name: "How Flutter matches old and new children"
+      read: ["How build produces widgets and the element reconciles them"]
+      id: removed-row-without-keys
+      ask: "A `Column` has four rows of the same type, without keys. Each row holds its typed text in its own `State`. You remove the second row from the list. Whose text disappears?"
+      right: { text: "The last row's, because old and new rows are paired from the top", why: "The second element takes the third widget, and so on. One element is left over at the end. With keys, the right one would go." }
+      wrong:
+        - { text: "The second row's, because its widget is no longer in the list", why: "That needs keys. Without them, Flutter only sees four rows of one type and then three." }
+        - { text: "The second row's and all after it, because their positions changed", why: "A new position alone doesn't end an element. Type and key match, so each one stays and takes the next widget." }
+        - { text: "Every row's, because the `Column` got a new list of children", why: "The list is new at every rebuild. Flutter compares its entries one by one and keeps what matches." }
+    - name: "How long a removed element waits"
+      read: ["The element lifecycle"]
+      id: global-key-two-seconds-later
+      ask: "A video player has a `GlobalKey` and keeps its playback position in its `State`. You take it out of the tree, and two seconds later you put it back in another place. Where does the video start?"
+      right: { text: "At the beginning, because the old element was unmounted long ago", why: "An inactive element is only kept until the end of the frame. To keep the position, move the player within one frame or store it outside." }
+      wrong:
+        - { text: "Where it stopped, because the `GlobalKey` keeps the state for later", why: "The key only helps to find an element that still exists. After the frame of the removal, this one doesn't." }
+        - { text: "Where it stopped, because the element stays inactive until it is needed", why: "It is inactive only until that frame ends. Then Flutter unmounts it and `dispose` runs." }
+        - { text: "At the beginning, because state is always lost under a new parent", why: "A `GlobalKey` can carry the state to a new parent, but only if removal and insertion are in the same frame." }
+    - name: "What a rebuild really costs"
+      read: ["Why rebuilding widgets is cheap", "The fourth and fifth trees"]
+      quiz: "Why is rebuilding widgets cheap if it happens so often?"
+    - name: "Two changes, followed step by step"
+      read: ["Walkthrough 1: a Text's content changes", "Walkthrough 2: the widget type swaps"]
+      quiz: "How does Flutter decide whether to reuse an element when a parent rebuilds?"
+    - name: "What candidates get wrong about the trees"
+      read: ["Pitfalls and interview traps"]
+      id: fewer-render-objects
+      ask: "A page has 300 widgets in its tree, but only 90 render objects. A new colleague thinks that something is broken. What do you answer?"
+      right: { text: "Many widgets only combine or configure others and have no render object", why: "Your own stateless and stateful widgets are such cases. Only a `RenderObjectWidget` creates one, for example `Padding`." }
+      wrong:
+        - { text: "Many widgets are `const`, and Flutter makes no render object for those", why: "`const` saves rebuilds. A `const Padding` still gets its own render object when it is first built." }
+        - { text: "Flutter merges the render objects of simple widgets before it paints", why: "They are never merged. The tree that gets merged is the one for accessibility, the semantics tree." }
+        - { text: "The others are off screen and get a render object when they appear", why: "A lazy list doesn't even build children that are far away. A widget that is in the tree has its render object already, if its type creates one." }
+
+- topic: flutter-internals/stateful-lifecycle-and-setstate
+  steps:
+    - name: "Three lifecycles that are easy to mix up"
+      read: ["Overview"]
+      id: empty-form-after-a-call
+      ask: "Someone fills in half a form, takes a long phone call and comes back to your app. The form is empty, and there was no crash. What can explain that?"
+      right: { text: "The system ended the app in the background, and nothing restored the form", why: "Then every `State` is gone without a crash report. Only state restoration, or a draft that you saved, brings the text back." }
+      wrong:
+        - { text: "The app went to the background, and Flutter disposed the `State` of the form", why: "Going to the background doesn't remove widgets. As long as the process lives, each `State` lives too." }
+        - { text: "The form was rebuilt on the return, and a rebuild clears the fields", why: "A rebuild calls `build` on the same `State`. Its fields and controllers keep their values." }
+        - { text: "The call changed an inherited value, and `initState` ran again", why: "A changed inherited value calls `didChangeDependencies`. `initState` runs only once for each `State`." }
+    - name: "The methods of a State, in order"
+      read: ["Why State is separate from the widget", "The lifecycle in order"]
+      quiz: "List the StatefulWidget lifecycle methods in order."
+    - name: "Setup that depends on the context"
+      read: ["initState and didChangeDependencies in more detail"]
+      quiz: "When is didChangeDependencies called, and what belongs there?"
+    - name: "When the parent sends new values"
+      read: ["didUpdateWidget"]
+      code: future-in-late-final
+    - name: "What happens after you call setState"
+      read: ["What setState does internally"]
+      quiz: "What does setState actually do?"
+    - name: "Answers that arrive after the screen closed"
+      read: ["deactivate vs dispose, and mounted"]
+      id: save-after-close
+      ask: "A button handler awaits `api.save()` and then calls `setState`. Some people close the screen before the answer arrives, and you see errors in the log. What do you change?"
+      right: { text: "Check `mounted` after the `await`, and return if it is false", why: "Only then do you know whether the `State` still exists. The save itself goes on, just the update of the screen is skipped." }
+      wrong:
+        - { text: "Check `mounted` before the `await`, and return if it is false", why: "At that moment the screen is still open, so the check always passes. It can close during the wait." }
+        - { text: "Move the `await` into the callback that you give to `setState`", why: "That callback must not return a `Future`, and debug builds throw an error for it. The screen could still close during the wait." }
+        - { text: "Cancel the `Future` of the save call in the `dispose` method", why: "A `Future` has no `cancel`. You can cancel a timer or a stream subscription there." }
+    - name: "Visible, covered or in the background"
+      read: ["App lifecycle"]
+      id: video-stops-behind-a-dialog
+      ask: "A workout app stops its video in `onInactive`. People complain that it also stops when a system dialog appears, though they still see the video behind it. Where do you stop it?"
+      right: { text: "In `onHide`, which runs when the app is no longer visible", why: "A dialog only takes the input away, so the app stays at `inactive`. On the way to the background, `hidden` comes next." }
+      wrong:
+        - { text: "In `onDetach`, which runs when the app leaves the screen", why: "It runs when the engine has no view any more. In the background the video would play on, and `onDetach` may never come." }
+        - { text: "In `dispose`, which runs when the video screen is left", why: "Someone who changes to another app doesn't remove the widget. So `dispose` doesn't run, and the video plays on." }
+        - { text: "Still in `onInactive`, but only after a delay of one second", why: "A dialog can stay open much longer than that. The delay is a guess, and `inactive` doesn't tell you whether the app is visible." }
+    - name: "Keeping state that would be lost"
+      read: ["State restoration", "AutomaticKeepAliveClientMixin"]
+      id: form-tab-comes-back-empty
+      ask: "A `TabBarView` has three tabs. Someone types into the form on the first tab, taps Done on the keyboard, looks at the third one and comes back: the form is empty. The app stayed open. What do you add to the form tab's `State`?"
+      right: { text: "`AutomaticKeepAliveClientMixin`, so that the tab stays alive off screen", why: "The tab was disposed when it left the screen. Now its `State` stays, and so does its memory. Without the mixin, only a text field that still has the focus keeps its tab alive." }
+      wrong:
+        - { text: "`RestorationMixin`, so that the text is saved when the tab is disposed", why: "It is for an app that the system ended in the background. A tab that is disposed in a running app drops its restoration data too." }
+        - { text: "A `GlobalKey` for the form, so that Flutter finds the same element again", why: "That only works when the element moves within one frame. Here it was unmounted while the third tab was open." }
+        - { text: "A `const` constructor for the tab, so that Flutter doesn't build it again", why: "`const` lets Flutter skip a rebuild. This tab was removed and created again, which is something else." }
+    - name: "Where setup and cleanup go wrong"
+      read: ["Pitfalls and interview traps"]
+      id: controller-made-in-build
+      ask: "In `build`, a colleague gives a text field `controller: TextEditingController()`. You type a word. Then `setState` updates a price in the same widget. What do you see in the field?"
+      right: { text: "It is empty, because `build` gave it a new controller", why: "The old controller still has the word, but nobody uses or disposes it. Create it once in `initState` and dispose it in `dispose`." }
+      wrong:
+        - { text: "It has the word, because the field keeps its text in its own `State`", why: "When you pass a controller, the text lives in the controller. The field shows what the new one holds." }
+        - { text: "It has the word, and only the memory grows with each new controller", why: "The leak is real. But the field also takes the new controller, and that one is empty." }
+        - { text: "It shows an error, because a controller can't be created in `build`", why: "Flutter doesn't check that. It works until the first rebuild, so the mistake is easy to miss." }

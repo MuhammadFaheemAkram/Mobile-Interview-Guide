@@ -1,0 +1,115 @@
+# Short steps: what each one reads, and the question after it. See docs/content-guide.md.
+
+- topic: architecture/how-react-native-works
+  steps:
+    - name: "What a React Native screen is made of"
+      read: ["Overview"]
+      id: image-in-the-view-debugger
+      ask: "You open a React Native screen in Xcode's view debugger and click on an `Image` from your JSX. What do you find there?"
+      right: { text: "A real `UIView` subclass that was created while the app runs", why: "React describes the screen, and the platform's own views show it. That's why the native debugging tools work on it." }
+      wrong:
+        - { text: "A part of one large canvas on which Fabric paints every component", why: "That is close to how Flutter works. Fabric decides which views are needed, but it doesn't paint them." }
+        - { text: "A Swift view that the build generated from your JSX", why: "JSX is never turned into Swift. It becomes JavaScript, and that code asks for the views at runtime." }
+        - { text: "An `img` element in a web view that fills the whole screen", why: "Cordova and similar tools work like that. React Native has JavaScript, but no HTML and no web view." }
+    - name: "Which part does which job"
+      read: ["The layers of a React Native app"]
+      id: same-flexbox-on-both
+      ask: "UIKit and Android have very different layout systems. Still, a row with `flexGrow` gets the same sizes on both in your app. Who takes care of that?"
+      right: { text: "Yoga, which computes all sizes in C++ code that both platforms share", why: "The platforms only get finished frames. Text is still measured by each platform, so a line can break differently." }
+      wrong:
+        - { text: "React, which computes all sizes in JavaScript before it calls native code", why: "React only finds out what changed in your components. It knows nothing about sizes on the screen." }
+        - { text: "Fabric, which translates Flexbox into Auto Layout and Android layout rules", why: "The platforms' layout systems aren't used for this. Each view is placed at a frame that is already computed." }
+        - { text: "The host views, which have a Flexbox version for each platform", why: "Layout was moved out of the platform code. The host views draw, scroll and handle touches." }
+    - name: "Two threads and what blocks them"
+      read: ["Threads"]
+      quiz: "Which threads does a React Native app use, and what runs on each?"
+    - name: "From your JSX to a view on the screen"
+      read: ["From JSX to native views"]
+      id: forty-small-components
+      ask: "You split a large screen into 40 small components. They return the same JSX as before, with no extra `View`. A colleague worries about the native view tree. What does the change add to it?"
+      right: { text: "Nothing, because only host components get a shadow node", why: "React calls your components until only host components are left, such as `View` and `Text`. Native code never hears of the others." }
+      wrong:
+        - { text: "40 views, because each component needs its own place on the screen", why: "A component is a function that React calls. Only host components like `View` can become a native view." }
+        - { text: "40 shadow nodes, but no views, because flattening removes them", why: "Flattening removes `View`s that are only there for layout. Your own components don't even get a shadow node." }
+        - { text: "Nothing in a release build, because Hermes joins small components", why: "Hermes only compiles the JavaScript to bytecode. In a debug build, the native tree is the same as before too." }
+    - name: "What one tap sets in motion"
+      read: ["Updates: from a tap to new pixels"]
+      quiz: "Explain, end to end, how React Native puts a component on the screen."
+    - name: "Calling native code and starting the app"
+      read: ["Native modules", "Startup, from tap on the icon to first frame", "Surfaces"]
+      id: busy-before-the-first-render
+      ask: "Your release build starts slowly. The trace shows the JS thread busy for 700 ms before React calls your root component for the first time. Where do you look first?"
+      right: { text: "At work that runs at the top level of your modules", why: "The whole bundle is evaluated before the first render. A big table or an SDK that starts during an import costs time right there." }
+      wrong:
+        - { text: "At the effects of the first screen that load data", why: "Effects run after a component has rendered. This time is lost before React calls the first one." }
+        - { text: "At Hermes, which has to parse the JavaScript source first", why: "A release build has bytecode, so there is no source left to parse on the phone. That cost is typical of a debug build." }
+        - { text: "At the size of the first screen, which Yoga has to lay out", why: "Layout belongs to the commit, and that comes after the components were called." }
+    - name: "Two frame budgets, two kinds of jank"
+      read: ["What runs where: the cheat sheet", "Frame budgets"]
+      quiz: "What happens to the app when the JS thread is blocked for two seconds?"
+    - name: "What people get wrong about the threads"
+      read: ["Pitfalls and interview traps"]
+      id: async-index-still-blocks
+      ask: "An effect builds a search index in one long loop, and taps wait two seconds for it. A colleague makes the function `async` and awaits it in the effect. What does that change for the taps?"
+      right: { text: "Nothing, because the loop still runs on the same JS thread", why: "`async` changes when code runs, not where. Do less work, split the loop, or move it to native code or a worklet runtime." }
+      wrong:
+        - { text: "They work at once, because `await` leaves the JS thread free", why: "It is free only while you wait for work that happens elsewhere, such as a request. Here the thread does the work itself." }
+        - { text: "They work at once, because an `async` function runs in the background", why: "JavaScript has no hidden background thread for it. Promises and timers all run on the JS thread." }
+        - { text: "Nothing, because an effect blocks the main thread until it ends", why: "Effects run on the JS thread. The main thread is free, and that's why the page still scrolls." }
+
+- topic: architecture/the-legacy-bridge-and-the-new-architecture
+  steps:
+    - name: "The delay that hid a limit"
+      read: ["Overview"]
+      id: hint-without-the-jump
+      ask: "You remove the 60 ms delay from the promo code hint in an app on a current version. The hint must be in the right place from its first frame. How do you get its `top`?"
+      right: { text: "Read the position of the field in `useLayoutEffect`, and set `top` there", why: "Layout can now be read synchronously, and the update is applied before the frame is shown. So nobody sees the wrong place." }
+      wrong:
+        - { text: "Read it from `onLayout`, which is synchronous since the bridge is gone", why: "`onLayout` is still an event that arrives later. The first frame can be on the screen before your handler runs." }
+        - { text: "Read the position of the field in `useEffect`, and set `top` there", why: "Nothing guarantees that an effect runs before the frame is shown. The hint could still jump." }
+        - { text: "Set `top` in `requestAnimationFrame`, so that the layout is done by then", why: "That is the old delay again, only shorter. The hint can be seen in the wrong place for a frame." }
+    - name: "How an old native call travelled"
+      read: ["The legacy architecture in one picture", "How a call crossed the bridge"]
+      id: hundred-calls-in-a-loop
+      ask: "In an app on the old architecture, a loop called `NativeModules.Log.write(text)` 100 times. What happened with these calls?"
+      right: { text: "They went into a queue, and native code got them later in batches", why: "Each entry was a module ID, a method ID and the arguments. That saved trips, but no call could give a result at once." }
+      wrong:
+        - { text: "They ran on the native side one by one, before the loop went on", why: "A normal call was only written down, and the loop went on at once. Direct calls came with JSI." }
+        - { text: "They crossed the bridge one by one, each as its own JSON string", why: "They were grouped to save trips. And the values became JSON-like structures, not always strings." }
+        - { text: "They ran on the main thread, all together in the next frame", why: "Modules had their own queues, away from the main thread. A module had to ask for the main queue." }
+    - name: "Why the bridge became a bottleneck"
+      read: ["How rendering crossed the bridge", "What the bridge could not do well"]
+      quiz: "What were the concrete problems with the bridge?"
+    - name: "Which new part does the old job"
+      read: ["The New Architecture: what replaced what"]
+      quiz: "Name the parts of the New Architecture and what each replaces."
+    - name: "When the old way ended"
+      read: ["The timeline"]
+      id: opt-out-line-on-083
+      ask: "You take over an Android app on React Native 0.83. Its `gradle.properties` still says `newArchEnabled=false`. What does the app run on?"
+      right: { text: "On the New Architecture, because the line has no effect any more", why: "Since 0.82 there is nothing to switch. Delete the line, because it makes people believe the opposite." }
+      wrong:
+        - { text: "On the legacy architecture, which is frozen but still included", why: "That was true for 0.80 and 0.81. Both still let you choose the old architecture." }
+        - { text: "On the New Architecture, but without the interop layer for old modules", why: "The line never controlled the interop layer. That is part of the New Architecture and still on by default." }
+        - { text: "On neither, because the build stops when it finds this setting", why: "The setting is ignored, so the build goes through. That's why such a line can stay there unnoticed." }
+    - name: "How old libraries keep working"
+      read: ["The interop layer", "Detecting the runtime from JavaScript"]
+      quiz: "What is the interop layer, and what are its limits?"
+    - name: "The order of a safe migration"
+      read: ["What a migration actually involves"]
+      id: why-stop-at-081
+      ask: "An app on 0.75 uses the legacy architecture and 40 native libraries. Your manager wants to jump straight to the newest version. What is the best reason to ship 0.81 first?"
+      right: { text: "You can turn the New Architecture on there, and off again if it fails", why: "It is the last version with a way back. From 0.82 on, a library that breaks has to be fixed or replaced before you can ship." }
+      wrong:
+        - { text: "The interop layer is still there, and 0.82 took it out", why: "It is still there in later versions as well. What 0.82 took away is the choice of the architecture." }
+        - { text: "The legacy architecture still gets fixes there, while you migrate step by step", why: "It has been frozen since 0.80, so there are no more fixes. Version 0.81 only still lets you use it." }
+        - { text: "You can move one screen at a time there, and mix both architectures", why: "The setting is for the whole app. What you can do one by one is upgrade the libraries and your own native code." }
+    - name: "What the New Architecture doesn't fix"
+      read: ["Pitfalls and interview traps"]
+      id: synchronous-read-from-disk
+      ask: "A colleague writes a TurboModule with a synchronous method that reads a 20 MB file, \"because JSI calls are fast\". It is called in a press handler. What will people notice?"
+      right: { text: "Taps and updates wait, because the JS thread waits for the whole read", why: "Only the call itself is fast. Work that takes long belongs in an asynchronous method that returns a promise." }
+      wrong:
+        - { text: "Scrolling stops, because native methods run on the main thread", why: "A synchronous method runs on the thread that calls it, and here that's the JS thread. Scrolling goes on." }
+        - { text: "Almost nothing, because native code reads the file in the background", why: "A synchronous method has to return the result, so its caller waits. Only an asynchronous one can use another thread meanwhile." }
+        - { text: "A pause after the read, while the content is converted to JSON", why: "JSI doesn't use JSON for its calls. The time goes into the read, and JavaScript waits for it." }

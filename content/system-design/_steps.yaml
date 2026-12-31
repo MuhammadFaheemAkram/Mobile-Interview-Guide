@@ -1,0 +1,100 @@
+# Short steps: what each one reads, and the question after it. See docs/content-guide.md.
+
+- topic: the-method/the-45-minute-method
+  steps:
+    - name: "One system with two sides"
+      read: ["Overview"]
+      quiz: "How is designing an app and its server together different from designing each one alone?"
+    - name: "Questions that change the drawing"
+      read: ["Requirements: ask what changes the design"]
+      id: question-worth-asking
+      ask: "You design an app where drivers write a report after each delivery. There's time for one more question to the interviewer. Which one is worth it?"
+      right: { text: "\"Must a driver be able to write a report without a network?\"", why: "A yes adds a store of unsent reports, ids made on the phone, and safe retries. The answer changes boxes on both sides." }
+      wrong:
+        - { text: "\"Should the app talk to the server with REST or GraphQL?\"", why: "That's your own choice, and the boxes stay the same. Interviewers want to see you decide it." }
+        - { text: "\"Do we build two native apps, or one app with Flutter or React Native?\"", why: "It matters to the team, but the design has the same parts in both cases." }
+        - { text: "\"How many screens do you expect in the first version?\"", why: "Three screens or nine, the data and the calls stay nearly the same. Ask about use, not about size." }
+    - name: "Numbers that decide something"
+      read: ["Estimates: three numbers, three decisions"]
+      quiz: "The interviewer says \"what if you had ten times the users?\" How do you answer?"
+    - name: "What the app and the server agree on"
+      read: ["The contract: where the two sides meet"]
+      quiz: "What belongs in the contract between an app and its server?"
+    - name: "One picture, and one action traced through it"
+      read: ["The drawing: both sides on one picture"]
+      id: push-says-look-again
+      ask: "You trace one action through the drawing: parcel 7 is delivered, a push goes out, and Mia opens the app. Where does the list get the new status from?"
+      right: { text: "From the sync call, which asks for all changes after the last one it saw", why: "So the list is also right when the push was lost, or when three changes came with only one push." }
+      wrong:
+        - { text: "From the push, which carries the new status and its version to the app", why: "A push can be late, merged or lost. It tells the app to look again, and the data comes from a call." }
+        - { text: "From the local copy, which the push has updated in the background", why: "The list does read the local copy, but you can't count on a push to fill it. The sync call does that." }
+        - { text: "From the notify worker, which the app asks when it opens", why: "The worker only sends pushes. The app asks the API, with a call that is in the contract." }
+    - name: "The hard parts, and the price you pay"
+      read: ["Deep dives: choose the hard parts yourself", "Wrap-up: what breaks, how you ship, what you gave up"]
+      id: old-status-arrives-last
+      ask: "A courier's system sends \"delivered\", and ten seconds later the older \"out for delivery\". The parcel must not go back. Which sentence solves this in a deep dive?"
+      right: { text: "\"We save a change only if its event time is newer than the row's.\"", why: "It's a mechanism: the check and the write are one `UPDATE` with a condition, so the late event changes nothing." }
+      wrong:
+        - { text: "\"We put Kafka in front, which keeps the events of a parcel in order.\"", why: "Kafka keeps the order in which events arrive. These two already arrived in the wrong order." }
+        - { text: "\"We lock the row, so that two events can't change it at the same time.\"", why: "The events are ten seconds apart. The old one gets the lock too, and overwrites the new status." }
+        - { text: "\"We number the events as they come in, and the highest number wins.\"", why: "The old event came in last, so it gets the highest number. Only the courier's time tells which one is older." }
+    - name: "Which side makes which decision"
+      read: ["Who decides what"]
+      quiz: "Why should the server decide the order, and not the phone's clock?"
+    - name: "What a senior answer sounds like"
+      read: ["What each level sounds like"]
+      id: sentence-of-a-senior
+      ask: "You design photo upload, and nobody has asked about failures yet. Which sentence sounds senior and not mid-level?"
+      right: { text: "\"Uploads will stop halfway, so I send parts. The price is that the server must track them.\"", why: "It brings up the failure unasked, gives a way out, and names what that costs." }
+      wrong:
+        - { text: "\"If an upload fails, the app shows an error, and the user can tap to try again.\"", why: "It's correct, but it's the mid-level answer: the normal case plus an error message." }
+        - { text: "\"I'd use S3 with a CDN in front, because that scales to any number of photos.\"", why: "These are good parts, but only names. It doesn't say what goes wrong or what the choice costs." }
+        - { text: "\"We also have to think about security, bad networks, cost and monitoring.\"", why: "A list of topics isn't a decision. Take one of them, and say what you'd do about it." }
+    - name: "Where good candidates lose the round"
+      read: ["Pitfalls and interview traps"]
+      id: leave-the-easy-half
+      ask: "You're a mobile engineer. For ten minutes you've explained your view model and the local database, and the interviewer only nods. Where do you go next?"
+      right: { text: "To a request whose answer gets lost, and what the app and the server do then", why: "The line between the two sides is where you can surprise them. They know from your CV that you can build the app." }
+      wrong:
+        - { text: "Deeper into the app, to threading and tests, where you're the strongest", why: "That's the easy half again. The nodding says that they believe you already." }
+        - { text: "To the server's services one by one, to show that you know that side too", why: "Now you answer for the other side alone. What crosses between the two is still missing." }
+        - { text: "Back to the drawing, to add a cache, a queue and a gateway before time runs out", why: "Boxes that no story needs don't help you. Each one only brings a question you haven't prepared." }
+
+- topic: building-blocks/safe-retries
+  steps:
+    - name: "The third result: unknown"
+      read: ["Overview"]
+      quiz: "A payment request timed out. What do you know, and what do you do?"
+    - name: "Sort every answer into three groups"
+      read: ["Failed or unknown?"]
+      quiz: "Which errors do you retry, and which not?"
+    - name: "One key for one decision of the user"
+      read: ["One key, from the tap to the bank"]
+      code: second-tap-new-key
+    - name: "What the server has to remember"
+      read: ["What the server keeps"]
+      code: keys-forgotten-too-early
+    - name: "Wait longer each time, and stop in time"
+      read: ["How long to wait, and when to stop"]
+      quiz: "Your app has a million users, and the server was down for ten minutes. What happens when it comes back?"
+    - name: "When retries make an outage worse"
+      read: ["Retries that make it worse"]
+      id: one-layer-retries
+      ask: "The app, the BFF and the service each try a failed call three times. During an outage, one tap becomes 27 calls to the database. Where do you keep the retries for a user's action?"
+      right: { text: "In the app's outbox, because only this one survives a lost answer and a restart", why: "The other layers now pass the error on at once, and the weak database gets room to recover." }
+      wrong:
+        - { text: "In the service, because it's the closest to the database and sees the error first", why: "It can't help when its own answer gets lost on the way to the phone. The app would have to ask again anyway." }
+        - { text: "In the BFF, because it knows whether the app or the service has the problem", why: "It can't know that, and after a restart it has forgotten the call. Only the phone still holds what the user wanted." }
+        - { text: "In all three, with two tries each, because every layer has its own failures", why: "The layers still multiply: 2 x 2 x 2 is 8 calls for one tap, in the middle of an outage." }
+    - name: "The whole answer in one minute"
+      read: ["In a design round"]
+      quiz: "When does the user get a new key?"
+    - name: "Mistakes that look like good code"
+      read: ["Pitfalls and interview traps"]
+      id: two-copies-at-once
+      ask: "Two copies of one payment reach two API servers at the same moment. The code looks for the key with a `SELECT`, finds nothing, and pays. Both copies pay. What is the fix?"
+      right: { text: "Insert the key first, with a unique constraint, in the payment's transaction", why: "The database lets only one insert through. The other copy waits, sees the key and returns the first answer." }
+      wrong:
+        - { text: "Put the `SELECT` and the payment in one normal Postgres transaction", why: "By default, neither transaction sees what the other hasn't committed. Both still find no key." }
+        - { text: "Hold a lock for each key in the memory of the API server while it pays", why: "That works with one server. Here the copies reach two servers, and each has its own locks." }
+        - { text: "Save the key right after the payment, so that the second copy finds it", why: "The second copy has looked already. And a crash between the two steps leaves a payment without a key." }

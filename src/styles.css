@@ -806,11 +806,20 @@ pre {
   @apply bg-rose-600;
 }
 
+/* Under a question in the middle of a page, which has wider margins than the quiz. */
+.step-bar {
+  @apply -mx-5 mt-6 sm:mx-0 sm:rounded-2xl sm:border sm:px-5 sm:py-3;
+}
+
 .round-mark {
   @apply flex h-4 max-w-9 flex-1 items-center justify-center rounded-full bg-slate-200 text-white dark:bg-slate-800;
 }
 .round-mark--now {
   @apply bg-brand-300 dark:bg-brand-500;
+}
+/* The open step, also when its question is answered. */
+.round-mark--here {
+  @apply ring-2 ring-brand-700 ring-offset-2 ring-offset-paper dark:ring-brand-300 dark:ring-offset-paper-dark;
 }
 .round-mark--right {
   @apply bg-emerald-600 dark:bg-emerald-600;

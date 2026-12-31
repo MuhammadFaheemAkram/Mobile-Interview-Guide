@@ -1,0 +1,120 @@
+# Short steps: what each one reads, and the question after it. See docs/content-guide.md.
+
+- topic: kubernetes/debugging-kubernetes
+  steps:
+    - name: "Find the stage, then ask its owner"
+      read: ["Overview", "Five stages, five places to look"]
+      quiz: "A pod doesn't work. What are your first steps?"
+    - name: "Which evidence disappears"
+      read: ["Events are the cluster's diary", "What a restart destroys"]
+      id: last-night-crash
+      ask: "A pod crashed once at 02:00, was restarted, and has run well since. Its logs aren't exported anywhere. At 09:00 you want to know why it crashed. Where do you look?"
+      right: { text: "In the log of the crashed container, with `--previous`", why: "The last run is kept as long as the pod exists. Read it before somebody deletes the pod or it crashes again." }
+      wrong:
+        - { text: "In the events at the end of `kubectl describe pod`", why: "Events are deleted after one hour by default, so those from 02:00 are gone." }
+        - { text: "At the start of the log that `kubectl logs` shows", why: "That log belongs to the new container. It was empty after the crash, and began with the fresh start." }
+        - { text: "Only in the monitoring graphs, since a restart deletes the log", why: "The new container starts with an empty log, but the log of the run before it is still there." }
+    - name: "What an exit code tells you"
+      read: ["Read the exit code"]
+      id: exit-137-at-every-deploy
+      ask: "At every deploy, the old pods of a service end with exit code 137, always 30 seconds after they were told to stop. Memory is far below the limit. What is the cause?"
+      right: { text: "The process doesn't end after signal 15, so signal 9 kills it", why: "137 is 128 plus 9. After the time to stop, 30 seconds by default, whatever still runs is killed." }
+      wrong:
+        - { text: "The process stops as asked, and 137 is the code for signal 15", why: "That would be 143, which is 128 plus 15. It's the normal code of a program that was asked to stop." }
+        - { text: "The node runs out of memory while old and new pods overlap", why: "Memory can also end in 137, but not exactly 30 seconds after the stop request at every deploy." }
+        - { text: "The application crashes while it closes its connections", why: "Then it would end with a code of its own, often 1, and its log would say why." }
+    - name: "Stop the damage before you study it"
+      read: ["Ask what changed"]
+      id: errors-after-a-release
+      ask: "Ten minutes after a release, a third of the requests fail. All failing pods run the new version. What do you do first?"
+      right: { text: "Save the logs and the `describe` output, then roll back", why: "All failing pods share one version, so it's the release. Users get the good version back, and the evidence is there for later." }
+      wrong:
+        - { text: "Find the faulty change in the logs, then deploy a fix", why: "Users get errors the whole time. The search can wait until the old version is back." }
+        - { text: "Delete the failing pods, so that they start again clean", why: "They come back with the same faulty version, and their logs are gone." }
+        - { text: "Drain the nodes of the failing pods, then watch the errors", why: "That helps when all failing pods are on one node. Here they share the version." }
+    - name: "Why a pod waits next to idle nodes"
+      read: ["Pending: no node fits"]
+      id: idle-nodes-but-pending
+      ask: "A pod is `Pending`. Its event says `0/5 nodes are available: 5 Insufficient cpu`. The dashboard shows all five nodes at 10% CPU. How does that fit together?"
+      right: { text: "The scheduler counts requests, and too little is left to promise", why: "Idle CPU that is promised to other pods isn't free. Lower the requests that are too high, or add a node." }
+      wrong:
+        - { text: "The scheduler looks at the peaks, and the dashboard shows an average", why: "It doesn't look at measured use at all, neither at peaks nor at averages." }
+        - { text: "The scheduler adds up the CPU limits, and those are used up", why: "Limits may add up to more than a node has. For placing a pod, only the requests count." }
+        - { text: "The scheduler works with old numbers, and will soon see the space", why: "Its numbers are current. The pod waits until a request goes away or a node with more room appears." }
+    - name: "Healthy pods behind a broken Service"
+      read: ["Healthy pods, broken Service"]
+      quiz: "All pods are Running and 1/1. Users get \"connection refused\" from the Service. What do you check?"
+    - name: "When a whole node goes silent"
+      read: ["Node NotReady"]
+      quiz: "A node becomes NotReady. What happens to its pods, and when?"
+    - name: "Habits that destroy the evidence"
+      read: ["Pitfalls and interview traps"]
+      id: keep-the-bad-pod
+      ask: "One of three identical pods gives wrong answers. Users should stop reaching it, and you want to study it while it runs. What do you do?"
+      right: { text: "Change the label that its Service and ReplicaSet look for", why: "The pod gets no more traffic and keeps running, with its log and its memory. The ReplicaSet starts a new third one." }
+      wrong:
+        - { text: "Delete it, and read its log with `--previous` afterwards", why: "The log and the memory go with the pod. `--previous` works only while the pod exists." }
+        - { text: "Scale the Deployment down to two, so that it's taken out", why: "You don't choose which pod goes, and the one that goes is deleted." }
+        - { text: "Cordon its node, so that the pod gets no more requests", why: "That only keeps new pods away from the node. The Service still sends traffic to this one." }
+- topic: kubernetes/how-kubernetes-works
+  steps:
+    - name: "What a successful apply really means"
+      read: ["Overview"]
+      id: what-exit-code-zero-proves
+      ask: "A pipeline runs `kubectl apply`, gets exit code 0 and reports \"deployed\". What has it really proved?"
+      right: { text: "The API server has accepted the objects and stored them", why: "Everything after that is done later by other programs, and `kubectl` doesn't wait for them." }
+      wrong:
+        - { text: "The pods have been created, but they may not be ready yet", why: "Perhaps there isn't even a pod. If creating one is refused, `apply` has already ended with success." }
+        - { text: "The nodes have enough room for the pods and can pull the image", why: "Nobody has checked that yet. A node is chosen later, and the image is pulled after that." }
+        - { text: "The old pods are being replaced by pods of the new version", why: "That is the wish. Whether it happens shows only when other programs have read it and tried." }
+    - name: "Who does what, and who talks to whom"
+      read: ["One database, one door, many workers"]
+      id: scheduler-is-down
+      ask: "The scheduler is down, and everything else works. You create a Deployment with three replicas. What do you see?"
+      right: { text: "Three pods without a node, until the scheduler is back", why: "The other parts only need the API server. The pods wait in the database, and the scheduler finds them there when it returns." }
+      wrong:
+        - { text: "No pods at all, because the controllers wait for the scheduler", why: "Controllers never call the scheduler. They create the Pod objects and leave the node empty." }
+        - { text: "Three running pods, because each free kubelet takes one", why: "A kubelet starts only pods that carry its node's name. Writing that name is the scheduler's job." }
+        - { text: "An error from `kubectl apply`, because one part is missing", why: "`apply` talks only to the API server, and that one is up." }
+    - name: "What you want, and what is true"
+      read: ["An object has two halves"]
+      id: ready-before-it-began
+      ask: "A script applies a new image and reads the Deployment's `status` at once: 3 of 3 pods are ready. But the rollout hasn't even begun. How can that be?"
+      right: { text: "The `status` still describes the version before your change", why: "`observedGeneration` is lower than `generation` until the controller has handled the change. `kubectl rollout status` checks that for you." }
+      wrong:
+        - { text: "The API server copies the new `spec` into the `status`", why: "It never does that. A controller writes the `status`, from what it has seen." }
+        - { text: "The `status` changes only when a rollout is complete", why: "It changes during the rollout too. It's only behind until the controller has read the new `spec`." }
+        - { text: "The new `spec` is stored only after the rollout", why: "It's stored before `apply` returns. The rollout starts from it." }
+    - name: "From your file to a running container"
+      read: ["From apply to a running container"]
+      quiz: "You run `kubectl apply` with a new Deployment. What happens until a container runs?"
+    - name: "Why the system repairs itself"
+      read: ["The reconcile loop"]
+      quiz: "What is a reconcile loop, and why is it level-triggered?"
+    - name: "How changes travel, and how they collide"
+      read: ["Watches: how everybody hears the news"]
+      id: conflict-on-update
+      ask: "Your tool reads a Deployment, changes a label and sends the whole object back. The answer is `409 Conflict`. What should the tool do?"
+      right: { text: "Read the object again, repeat the change and send that", why: "Somebody else changed the object after you read it. This way, their change stays and yours is added." }
+      wrong:
+        - { text: "Wait a few seconds, then send the same object again", why: "It still carries the old version number, so it's refused each time." }
+        - { text: "Remove the `resourceVersion`, so that the update passes", why: "It would pass, and it would throw away the change that the other client made." }
+        - { text: "Wait until the other client gives back its lock on the object", why: "There is no lock, and nobody has to give anything back. The server only compares version numbers." }
+    - name: "When the control plane is in trouble"
+      read: ["What etcd needs", "If the control plane stops"]
+      id: two-of-three-etcd-lost
+      ask: "Two of your three etcd copies are lost, and the repair takes an hour. Your shop runs in this cluster. What does that hour look like?"
+      right: { text: "The shop works, but deploys fail and lost pods aren't replaced", why: "A write needs two of the three copies. The nodes go on with what they already know." }
+      wrong:
+        - { text: "The shop works, and so do deploys, because one copy is left", why: "One of three isn't a majority, so no write counts." }
+        - { text: "The shop is down, because Services need etcd to find the pods", why: "The nodes already know where the pods are, and they keep sending traffic there." }
+        - { text: "The shop works, and deploys wait in a queue until etcd is back", why: "The API server keeps no such queue. `kubectl apply` fails, and you have to run it again." }
+    - name: "Half-truths that interviewers wait for"
+      read: ["Pitfalls and interview traps"]
+      id: autoscaler-against-pipeline
+      ask: "An autoscaler looks after the Deployment `web`. But at every release, it falls back to 3 pods, whatever the number was before. What do you change?"
+      right: { text: "Take `replicas` out of the file, so that one writer is left", why: "The pipeline and the autoscaler both set this field, and the last one wins. Take care the first time: with client-side apply, removing the line sets the number to 1 once." }
+      wrong:
+        - { text: "Raise the autoscaler's minimum to the number that is usual", why: "The next apply still writes 3, and the missing pods start only after that." }
+        - { text: "Set `replicas` in the file to the number needed at peak", why: "Each release would still overwrite the autoscaler, only with another number." }
+        - { text: "Add a disruption budget, so that fewer pods may be removed", why: "That limits evictions, for example when a node is drained. Scaling down ignores it." }
