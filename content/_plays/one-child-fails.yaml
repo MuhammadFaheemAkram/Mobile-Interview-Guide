@@ -1,0 +1,111 @@
+title: "One child fails: who stops, and in which order"
+language: kotlin
+code: |
+  import kotlinx.coroutines.*
+
+  suspend fun load(name: String, ms: Long) {
+      try {
+          delay(ms)
+          if (name == "hotel") error("no hotel")
+          println("$name done")
+      } catch (e: CancellationException) {
+          println("$name cancelled")
+          throw e
+      }
+  }
+
+  suspend fun loadTrip() = coroutineScope {
+      launch { load("flight", 300) }
+      launch { load("hotel", 100) }
+      launch { load("map", 200) }
+  }
+
+  fun main() = runBlocking<Unit> {
+      try { loadTrip() }
+      catch (e: Exception) { println("caught ${e.message}") }
+  }
+lanes:
+  caller: { name: "Caller", empty: "nothing" }
+  parent: { name: "Parent", empty: "nothing" }
+  kids: { name: "Children", empty: "none" }
+  lost: { name: "Uncaught", empty: "nothing" }
+  out: { name: "Printed", empty: "nothing yet" }
+tokens:
+  main: "main"
+  cs: "coroutineScope"
+  ss: "supervisorScope"
+  flight: "flight"
+  hotel: "hotel"
+  map: "map"
+  x: "exception"
+  p1: "flight cancelled"
+  p2: "map cancelled"
+  p3: "caught no hotel"
+  p4: "map done"
+  p5: "flight done"
+  p6: "no hotel shown"
+states:
+  runs: { word: "running", tone: on }
+  waits: { word: "waiting", tone: wait }
+  ends: { word: "cancelling", tone: wait }
+  gone: { word: "cancelled", tone: off }
+  failed: { word: "failed", tone: bad }
+  ok: { word: "finished", tone: good }
+frames:
+  - say: "`loadTrip` opens a `coroutineScope` and starts three children. They run at the same time: `hotel` needs 100 ms, `map` 200 and `flight` 300. The scope waits for all of them, and `main` waits for the scope."
+    lines: [14, 15, 16, 17]
+    board: { caller: ["main:waits"], parent: ["cs:waits"], kids: ["flight:runs", "hotel:runs", "map:runs"] }
+  - say: "After 100 ms, `hotel` throws. The `catch` in `load` is only for a `CancellationException`, and this isn't one. So `hotel` has failed."
+    lines: [6]
+    board: { kids: ["flight:runs", "hotel:failed", "x", "map:runs"] }
+  - say: "The exception goes up to the parent. A `coroutineScope` accepts it: from now on, the scope itself is being cancelled."
+    guess:
+      ask: "`hotel` was started with `launch`, and nobody waits for its result. Who hears about the failure first?"
+      options:
+        - { text: "The `catch` in `main`", why: "It will get the exception too, but only when the scope is over." }
+        - { text: "The parent", right: true, why: "A failed child tells its parent at once, whether or not somebody waits for it." }
+        - { text: "`flight` and `map`", why: "Children don't know each other. The news has to go through the parent." }
+    lines: [14, 16]
+    board: { parent: ["cs:ends", "x"], kids: ["flight:runs", "hotel:failed", "map:runs"] }
+  - say: "The parent cancels its other children, in the order in which they were started. That's only a message. Both of them still have to wake up and end."
+    lines: [15, 17]
+    board: { kids: ["flight:ends", "hotel:failed", "map:ends"] }
+  - say: "`flight` was waiting in `delay`. There it gets a `CancellationException`, prints its line and passes it on."
+    guess:
+      ask: "The parent has the exception, and `flight` and `map` are cancelling. What is printed first?"
+      options:
+        - { text: "`flight cancelled`", right: true, why: "The parent first waits until every child has ended. Only then does it pass the exception on." }
+        - { text: "`caught no hotel`", why: "The scope can't return, not even with an exception, while a child is still there." }
+        - { text: "`hotel cancelled`", why: "`hotel` failed with its own exception. It was never cancelled, so its `catch` didn't run." }
+    lines: [5, 8, 9, 10]
+    board: { kids: ["flight:gone", "hotel:failed", "map:ends"], out: [p1] }
+  - say: "`map` does the same. Now no child is left, and the parent can end too."
+    lines: [5, 8, 9, 10]
+    board: { kids: ["flight:gone", "hotel:failed", "map:gone"], out: [p1, p2] }
+  - say: "The scope throws the exception of `hotel` to its caller, and the `catch` in `main` works. That's all or nothing: right when you can't use half of the result."
+    lines: [21, 22]
+    board: { caller: [main, x], parent: ["cs:failed"], out: [p1, p2, p3] }
+  - say: "Now change line 14 to `supervisorScope` and start again. The three children start as before."
+    lines: [14, 15, 16, 17]
+    board: { caller: ["main:waits"], parent: ["ss:waits"], kids: ["flight:runs", "hotel:runs", "map:runs"], out: [] }
+  - say: "The parent doesn't take the failure, so it lands with the handler for uncaught exceptions. This program on a plain JVM prints a stack trace and goes on. An Android app without a `CoroutineExceptionHandler` crashes here."
+    guess:
+      ask: "`hotel` throws again. This parent refuses the failure of a child. Where does the exception go?"
+      options:
+        - { text: "To the `catch` in `main`", why: "The scope hasn't failed, so it has nothing to throw to its caller." }
+        - { text: "Nowhere, because a supervisor ignores failures", why: "It only refuses to fail with its child. The exception still needs somebody." }
+        - { text: "To the handler for uncaught exceptions", right: true, why: "Under a supervisor, a failed `launch` counts as a root. Nobody above it takes the exception." }
+    lines: [6, 14]
+    board: { kids: ["flight:runs", "hotel:failed", "map:runs"], lost: [x] }
+  - say: "The other two finish, and the scope returns normally. The `catch` in `main` never runs."
+    guess:
+      ask: "On the plain JVM, the program goes on. What else does it print?"
+      options:
+        - { text: "`flight done`, then `map done`", why: "They were started in this order, but `map` needs only 200 ms." }
+        - { text: "`map done`, `flight done`, then `caught no hotel`", why: "The scope ended without an exception, so there's nothing to catch." }
+        - { text: "`map done`, then `flight done`", right: true, why: "Nobody cancelled them, so each one finishes after its own time." }
+    lines: [7]
+    board: { caller: ["main:ok"], parent: ["ss:ok"], kids: ["flight:ok", "hotel:failed", "map:ok"], out: [p4, p5] }
+  - say: "The missing piece: under a supervisor, each child handles its own failure. Give `load` a second `catch`, below the first, for `IllegalStateException`. It prints `no hotel shown`. Now `hotel` ends normally, and nothing is uncaught."
+    lines: [4, 8]
+    board: { kids: ["flight:ok", "hotel:ok", "map:ok"], lost: [], out: [p6, p4, p5] }

@@ -204,7 +204,7 @@ flowchart TD
 - `RenderObjectElement`: calls `widget.updateRenderObject(this, renderObject)`, then updates its children.
 - `InheritedElement`: calls `updateShouldNotify` and notifies dependents if needed.
 
-For multi-child elements, `updateChildren` matches the old and new lists. It walks from the top while `canUpdate` succeeds, walks from the bottom the same way, and in the middle builds a map of the old **keyed** children so moved keyed children are found and reused. Old un-keyed children left in the middle are deactivated, never reused: un-keyed children only match by lining up from the top or the bottom.
+For multi-child elements, `updateChildren` matches the old and new lists. It walks from the top while `canUpdate` succeeds, compares from the bottom as far as `canUpdate` succeeds (those are updated last), and in the middle builds a map of the old **keyed** children so moved keyed children are found and reused. Old un-keyed children left in the middle are deactivated, never reused: un-keyed children only match by lining up from the top or the bottom.
 
 ### The element lifecycle
 
@@ -497,7 +497,7 @@ The parent rebuilds and produces a new `Padding`. `canUpdate` is true, so the el
 
 ### Q11. How are multi-child lists reconciled?
 
-`RenderObjectElement.updateChildren` matches the old and new child lists: it syncs from the top while `canUpdate` holds, then from the bottom, then for the middle it builds a map from key to old element for keyed children. New widgets with a matching key reuse that element even if it moved; un-keyed old children left in the middle are deactivated, not reused, and so are keyed leftovers. This is why keys are needed when stateful items are reordered or removed.
+`RenderObjectElement.updateChildren` matches the old and new child lists: it syncs from the top while `canUpdate` holds, then compares from the bottom, then for the middle it builds a map from key to old element for keyed children. New widgets with a matching key reuse that element even if it moved; un-keyed old children left in the middle are deactivated, not reused, and so are keyed leftovers. This is why keys are needed when stateful items are reordered or removed.
 
 ### Q12. What are the layer tree and semantics tree, and who builds them?
 

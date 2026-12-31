@@ -96,6 +96,12 @@ sequenceDiagram
   Act-->>B: resume, store image again
 ```
 
+Here it is step by step, first with two downloads and then with the task stored first:
+
+```play
+actor-reentrancy
+```
+
 Why reentrant? A non-reentrant actor would hold its mailbox closed during every `await`. Two actors awaiting each other would deadlock, and any slow network call inside an actor would block every other caller, which is the thread-blocking problem actors were meant to avoid. Reentrancy keeps progress guaranteed and makes deadlocks between actors impossible, at the cost of making every `await` a point where invariants may break.
 
 The rules that follow:

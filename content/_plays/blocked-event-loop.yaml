@@ -1,0 +1,116 @@
+title: "One blocking call, and everybody waits"
+language: python
+code: |
+  import asyncio, time
+
+  async def quick(name):
+      print(name, "in")
+      await asyncio.sleep(0.1)  # an async query
+      print(name, "out")
+
+  async def report(in_thread):
+      print("report in")
+      if in_thread:
+          await asyncio.to_thread(time.sleep, 1)
+      else:
+          time.sleep(1)  # a sync client
+      print("report out")
+
+  async def main(in_thread):
+      async with asyncio.TaskGroup() as group:
+          group.create_task(quick("A"))
+          group.create_task(report(in_thread))
+          group.create_task(quick("B"))
+
+  asyncio.run(main(False))
+  asyncio.run(main(True))
+lanes:
+  run: { name: "On the loop's thread", empty: "nothing" }
+  ready: { name: "Ready queue", empty: "empty" }
+  wait: { name: "Paused", empty: "nobody" }
+  other: { name: "Another thread", empty: "nothing" }
+  out: { name: "Printed", empty: "nothing yet" }
+tokens:
+  main: "main"
+  a: "A"
+  report: "report"
+  b: "B"
+  sleep: "time.sleep(1)"
+  p1: "A in"
+  p2: "report in"
+  p3: "report out"
+  p4: "B in"
+  p5: "A out"
+  p6: "B out"
+states:
+  blocks: { word: "holds the thread", tone: bad }
+  due: { word: "could go on", tone: wait }
+facts:
+  clock: "Seconds passed"
+frames:
+  - say: "`main(False)` starts three tasks on one loop: A, the report and B. `create_task` only puts them into the ready queue, so nothing is printed yet."
+    lines: [17, 18, 19, 20, 22]
+    board: { run: [main], ready: [a, report, b] }
+    facts: { clock: "0" }
+  - say: "`main` pauses, because it waits for its tasks. The first task in the queue is A, and it prints its first line."
+    lines: [4]
+    board: { run: [a], ready: [report, b], wait: [main], out: [p1] }
+  - say: "At `await`, A pauses for 0.1 seconds and gives the thread back. So the next task runs: the report."
+    lines: [5, 9]
+    board: { run: [report], ready: [b], wait: [main, a], out: [p1, p2] }
+  - say: "`time.sleep` waits without `await`, so the thread stays inside it. The loop runs on the same thread and can't do anything. B hasn't even started."
+    guess:
+      ask: "The report now calls `time.sleep(1)`. After 0.1 seconds, the time of A is over. What happens?"
+      options:
+        - { text: "A goes on, because its `await` is over", why: "Somebody has to wake it. That's the loop, and the loop has no thread now." }
+        - { text: "Nothing, until the report lets go", right: true, why: "One thread, and `time.sleep` holds it. A pause is only possible at an `await`." }
+        - { text: "A interrupts the report for a moment", why: "Nobody can interrupt a task here. It gives way by itself, or not at all." }
+    lines: [13]
+    board: { run: ["report:blocks"], wait: [main, "a:due"] }
+    facts: { clock: "0.1" }
+  - say: "After a full second, the call returns and the report prints its last line. A could have gone on 0.9 seconds ago."
+    lines: [14]
+    board: { run: [report], out: [p1, p2, p3] }
+    facts: { clock: "1.0" }
+  - say: "B was in the queue from the start, so it's next. It has waited a full second only to begin."
+    guess:
+      ask: "The report has ended. A waits for the loop to notice that its time is over. B is still in the ready queue. What prints next?"
+      options:
+        - { text: "`B in`", right: true, why: "The loop first runs what is already in the queue. A isn't back in it yet." }
+        - { text: "`A out`", why: "A started first, but it has to get into the ready queue again. B is there already." }
+        - { text: "Both at once", why: "There's one thread, so there's always an order." }
+    lines: [4]
+    board: { run: [b], ready: [], out: [p1, p2, p3, p4] }
+  - say: "Then the loop sees that A is late and lets it finish. B ends 0.1 seconds later. A only needed 0.1 seconds, and it took a full one."
+    lines: [6]
+    board: { wait: [main], out: [p1, p2, p3, p4, p5, p6] }
+    facts: { clock: "1.1" }
+  - say: "Now `main(True)`, with the same three tasks. A has had its turn. The report gives `time.sleep` to another thread with `asyncio.to_thread`, and pauses at the `await`."
+    lines: [11, 23]
+    board: { run: [], ready: [b], wait: [main, a, report], other: [sleep], out: [p1, p2] }
+    facts: { clock: "0" }
+  - say: "The loop's thread is free, so B starts at once. The slow call goes on beside it."
+    guess:
+      ask: "`time.sleep(1)` has just begun in the other thread. What prints next?"
+      options:
+        - { text: "`report out`, after one second", why: "The report is paused now, and a paused task doesn't hold up the others." }
+        - { text: "`A out`, after 0.1 seconds", why: "That comes soon. But somebody is in the ready queue already." }
+        - { text: "`B in`, at once", right: true, why: "B is in the ready queue, and the loop's thread is free." }
+    lines: [4]
+    board: { run: [b], ready: [], wait: [main, a, report], out: [p1, p2, p4] }
+  - say: "After 0.1 seconds, A and B go on and finish. They don't notice the slow call."
+    lines: [6]
+    board: { wait: [main, report], out: [p1, p2, p4, p5, p6] }
+    facts: { clock: "0.1" }
+  - say: "The other thread is done, and the loop wakes the report. It prints its last line on the loop's own thread, like everybody else."
+    guess:
+      ask: "After one second, `time.sleep` returns. Which thread prints `report out`?"
+      options:
+        - { text: "The thread that ran `time.sleep`", why: "Only the function you gave to `to_thread` runs there." }
+        - { text: "The loop's thread", right: true, why: "The task goes back into the ready queue, and asyncio always goes on there." }
+        - { text: "Whichever of the two is free", why: "That's how Swift may do it. An asyncio task always goes on in the loop's thread." }
+    lines: [14]
+    board: { run: [report], wait: [main], other: [], out: [p1, p2, p4, p5, p6, p3] }
+    facts: { clock: "1.0" }
+  - say: "The report still needs a second, but nobody else waits for it. The rule: what waits without `await` stops everybody. Take an async client, or `to_thread`. For heavy work in pure Python, a process is better, because of the GIL."
+    board: { run: [main], wait: [] }

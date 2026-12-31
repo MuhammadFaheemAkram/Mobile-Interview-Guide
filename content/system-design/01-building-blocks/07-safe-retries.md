@@ -55,6 +55,12 @@ flowchart TB
 1. **Pay**, with key K. Repeated until there is a clear answer.
 2. **Ask**: "what happened to K?" Useful when the app opens again later. If the server has never heard of K, the app may send the request again, still with K.
 
+Here is one payment, first without a key and then with one:
+
+```play
+safe-retry
+```
+
 **Where is the key made?** In the app, at the moment when the user confirms. Not in the network layer. A key that is made there protects a retry inside that layer, but not a second tap, and not a restart of the app.
 
 **Where is it saved?** On the disk, together with the request, **before the first byte is sent**. If you save it after the timeout, a crash in between loses it. The row also names the user. After a sign-out, it must never go out under the next person's login.

@@ -212,6 +212,12 @@ sequenceDiagram
 
 Notice the last two arrows. `set_result` does **not** jump into the waiting task. It puts the task in the ready queue, behind whatever is already there. So a result can be ready while your code still waits for its turn. If the queue is long, that wait becomes real latency.
 
+In this program, somebody else holds the thread, and a wait that is over has to go on waiting:
+
+```play
+blocked-event-loop
+```
+
 ## Code examples
 
 ### Tasks take turns only at await points

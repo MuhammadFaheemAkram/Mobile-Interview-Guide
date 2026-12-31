@@ -1,0 +1,81 @@
+title: "What passes through a false login page"
+lanes:
+  emp: { name: "Employee", empty: "nothing" }
+  fake: { name: "False page", empty: "nothing" }
+  real: { name: "Real login server", empty: "nothing" }
+  log: { name: "Login log", empty: "nothing new" }
+tokens:
+  pw: "password"
+  code: "one-time code"
+  ses: "session"
+  own: "stranger's login method"
+  pw2: "new password"
+  app: "app for push"
+  num: "42"
+  ses2: "second session"
+  key: "passkey"
+  ask: "request to sign"
+  ok1: "success, new network"
+  add: "login method added"
+  cut: "account blocked"
+  no: "refused"
+states:
+  right: { word: "correct", tone: good }
+  valid: { word: "valid", tone: good }
+  held: { word: "in wrong hands", tone: bad }
+  ended: { word: "ended", tone: off }
+  sus: { word: "look here", tone: bad }
+  stays: { word: "stays here", tone: good }
+frames:
+  - say: "A mail leads an employee to a login page. It looks like `login.example.com`, but the address is another one. Behind it, a program passes everything on to the real login server."
+    board: { emp: [pw, code] }
+  - say: "The employee types the password. The false page hands it to the real server, which says \"correct\" and asks for a one-time code. The false page shows the same question."
+    board: { fake: ["pw@f"], real: ["pw@r:right"] }
+  - say: "The code from the employee's phone goes the same way, within a second. It's fresh and it's used once, so the real server accepts it."
+    board: { fake: ["pw@f", "code@f"], real: ["pw@r:right", "code@r:right"] }
+  - say: "The real server creates a session and gives it to the false page. In the log it's a success with a second factor. Only the network is new."
+    guess:
+      ask: "Password and code are correct, so the real server creates a session. Who receives it?"
+      options:
+        - { text: "The employee's browser", why: "That browser has never talked to the real server, only to the false page." }
+        - { text: "The false page", right: true, why: "The server answers the one who asked, and that was the false page." }
+        - { text: "Nobody, the server sees two addresses", why: "It sees one: the false page sent both the password and the code." }
+    board: { fake: ["ses@f:held"], real: ["ses@r:valid"], log: [ok1] }
+  - say: "The employee sees an ordinary page and forgets it. A few minutes later, a stranger uses the session and adds a login method of their own. These two lines together are the sign to look for."
+    board: { real: ["ses@r:valid", own], log: ["ok1:sus", "add:sus"] }
+  - say: "The account is blocked, and the session is ended on the server. The stranger's copy is worth nothing now. An access token that is already out can still work for up to an hour."
+    guess:
+      ask: "You're the defender and see these two lines. What do you do first?"
+      options:
+        - { text: "Block the account and end its sessions", right: true, why: "The stranger is inside now. First close that, then clean up." }
+        - { text: "Set a new password and close the ticket", why: "The stranger's own login method needs no old password. And in some systems, the session goes on too." }
+        - { text: "Ask for a second factor at the next login", why: "It was asked for, and it was correct. The session came after it." }
+    board: { fake: ["ses@f:ended"], real: ["ses@r:ended", own], log: ["ok1:sus", "add:sus", cut] }
+  - say: "Then you remove what was added, set a new password and a new login method, open the account again, and watch it. The company now uses push: the login page shows a number, and you type it into an app."
+    board: { emp: [pw2, app], fake: [], real: [], log: [] }
+  - say: "The false page shows the real number, 42. The employee is really logging in, so they type it. The number helps against requests that the employee didn't start, not here."
+    guess:
+      ask: "The next mail leads to the next false page. Does the number stop it?"
+      options:
+        - { text: "Yes, only the real page knows the number", why: "The false page gets it from the real server and shows it." }
+        - { text: "Yes, the app compares the addresses", why: "The app only sees the number. It doesn't know which page you read it from." }
+        - { text: "No, the number is passed on as well", right: true, why: "Whatever a person can read and type can go through a page in the middle." }
+    board: { emp: [pw2, "num@e"], fake: ["num@f", "ses2@f:held"], real: ["num@r:right", "ses2@r:valid"], log: [ok1] }
+  - say: "You end that session too, and the company moves to passkeys. The false page passes on the request to sign. The browser looks at the address, finds no passkey for it, and signs nothing."
+    guess:
+      ask: "The same false page again, but now the login needs a passkey. What happens?"
+      options:
+        - { text: "The signature is passed on like the code", why: "No signature is made. The browser compares the address before it uses a passkey." }
+        - { text: "The browser has no passkey for this address", right: true, why: "A passkey belongs to the real address. The browser checks that, not the person." }
+        - { text: "It works, unless the employee sees the address", why: "That was true for codes. Here nobody has to notice anything." }
+    board: { emp: ["key:stays"], fake: ["ask@f"], real: ["ask@r"], log: [] }
+  - say: "So the false page says \"passkey not working? Use a code\". The employee does. The server accepts only passkeys for this account and refuses."
+    guess:
+      ask: "Now the false page asks for a one-time code in place of the passkey. What makes this fail?"
+      options:
+        - { text: "The passkey, because it's already set up", why: "A passkey that nobody has to use protects nothing." }
+        - { text: "The code, because it soon ends", why: "It's passed on within a second, as at the start." }
+        - { text: "The server, if it takes no weaker method", right: true, why: "The strongest method only helps if the weaker ones are switched off." }
+    board: { emp: ["key:stays", "code"], fake: ["code@f"], real: [], log: [no] }
+  - say: "The rule: what a person can type can be passed on, a passkey can't. It guards the login, not the session after it. So keep watching the log, and be ready to end sessions."
+    board: { emp: ["key:stays"], fake: [] }

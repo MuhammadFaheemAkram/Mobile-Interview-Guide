@@ -91,6 +91,12 @@ A **detector** is a small model or service that marks suspicious text. It is use
 - In one study from October 2025, researchers attacked 12 published defences with methods adapted to each one. Most were broken more than 90% of the time, although their authors had reported very low numbers.
 - Normal customers write strange things. A strict filter blocks real people.
 
+One harmless sentence shows what each wall does:
+
+```play
+injected-mail
+```
+
 ### Designs that limit the damage
 
 These patterns come from a 2025 paper by researchers from several companies and universities. All share one rule: once the model has read untrusted text, that text must not be able to trigger an important action.

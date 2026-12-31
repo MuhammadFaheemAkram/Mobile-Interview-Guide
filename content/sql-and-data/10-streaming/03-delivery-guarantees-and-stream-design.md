@@ -32,6 +32,12 @@ Interviewers love the sentence "Kafka has exactly once", because the next questi
 
 A consumer does two things: the work, and the commit of its position. They go to two systems, so one comes first.
 
+Here are both orders, each with a crash in between:
+
+```play
+kafka-crash
+```
+
 ```mermaid
 sequenceDiagram
   participant K as Kafka

@@ -1,0 +1,74 @@
+title: "Which row keeps which points?"
+lanes:
+  widgets: { name: "New widgets, from build", empty: "none left" }
+  elements: { name: "Elements with their State", empty: "none" }
+  gone: { name: "Thrown away", empty: "nothing" }
+  screen: { name: "On the screen", empty: "nothing" }
+tokens:
+  ana: "ScoreRow(Ana)"
+  ben: "ScoreRow(Ben)"
+  cy: "ScoreRow(Cy)"
+  e1: "element 1: 5 points"
+  e2: "element 2: 9 points"
+  e3: "element 3: 2 points"
+  sa5: "Ana 5"
+  sb9: "Ben 9"
+  sc2: "Cy 2"
+  sb5: "Ben 5"
+  sc9: "Cy 9"
+  sb2: "Ben 2"
+states:
+  waits: { word: "not matched yet", tone: wait }
+  fits: { word: "matched", tone: good }
+  a: { word: "has Ana's widget" }
+  b: { word: "has Ben's widget" }
+  c: { word: "has Cy's widget" }
+  wrongb: { word: "has Ben's widget", tone: bad }
+  wrongc: { word: "has Cy's widget", tone: bad }
+frames:
+  - say: "A game shows three players in a `Column`. The name comes from the widget, `ScoreRow(name: 'Ana')`. The points were counted by tapping, so they live in the row's `State`. Nobody has given the rows a key."
+    board: { widgets: ["ana:fits", "ben:fits", "cy:fits"], elements: ["e1:a", "e2:b", "e3:c"], screen: [sa5, sb9, sc2] }
+  - say: "Ana leaves, and `build` runs again. It returns two new widgets. The three elements are still the old ones, and the `Column` now has to match both lists. It looks only at type and key."
+    board: { widgets: ["ben:waits", "cy:waits"] }
+  - say: "`canUpdate` compares type and key. Both are `ScoreRow`, and both have no key, so they fit. Element 1 takes Ben's widget and keeps its 5 points."
+    guess:
+      ask: "Flutter starts at the top: element 1, which was Ana's, and the new widget for Ben. What does it do with them?"
+      options:
+        - { text: "It skips element 1, because the names differ", why: "Flutter doesn't look at `name`. It compares only type and key." }
+        - { text: "It makes a new element for Ben with 0 points", why: "That only happens when type or key differ." }
+        - { text: "It gives Ben's widget to element 1", right: true, why: "Same type, and no key on either side. That's enough for a match." }
+    board: { widgets: ["ben:fits", "cy:waits"], elements: ["e1:wrongb", "e2:b", "e3:c"] }
+  - say: "The second pair fits for the same reason. Element 2 now has Cy's widget, and still the 9 points that Ben made."
+    board: { widgets: ["ben:fits", "cy:fits"], elements: ["e1:wrongb", "e2:wrongc", "e3:c"] }
+  - say: "Element 3 finds no widget, so it goes, together with Cy's 2 points. Ana left the game, but Cy's `State` was thrown away."
+    guess:
+      ask: "Both new widgets have an element now. Whose points does Flutter throw away?"
+      options:
+        - { text: "Cy's 2 points", right: true, why: "Without keys, the last element is the one left over." }
+        - { text: "Ana's 5 points, because Ana's widget is gone", why: "Those points stay in element 1, and that one has just been used again." }
+        - { text: "Nobody's, the points move up with the names", why: "Points live in a `State`. It stays in its element, and one element is too many." }
+    board: { elements: ["e1:wrongb", "e2:wrongc"], gone: [e3] }
+  - say: "Names from the widgets, points from the `State`: the screen shows Ben with Ana's points and Cy with Ben's. No error, no warning."
+    board: { screen: [sb5, sc9] }
+  - say: "Back to the start, with one change: `ScoreRow(key: ValueKey(p.id), name: p.name)`. The id comes from the player, not from the place in the list."
+    board: { widgets: ["ana:fits", "ben:fits", "cy:fits"], elements: ["e1:a", "e2:b", "e3:c"], gone: [], screen: [sa5, sb9, sc2] }
+  - say: "Ana leaves again. At the top, element 1 has Ana's key and the new widget has Ben's. They don't fit, so Flutter stops there and goes on from the bottom. Cy fits Cy, and Ben fits Ben."
+    board: { widgets: ["ben:fits", "cy:fits"] }
+  - say: "Element 1 is left over, and that's the right one. Each `State` stayed with its player: Ben 9, Cy 2."
+    guess:
+      ask: "Elements 2 and 3 have found their widgets. What will the screen show?"
+      options:
+        - { text: "Ben 5, Cy 9", why: "That was the result without keys. Now element 1 has no widget." }
+        - { text: "Ben 9, Cy 2", right: true, why: "Elements 2 and 3 kept both their points and their players." }
+        - { text: "Ben 0, Cy 0", why: "Rows start at 0 only in a new element. Both elements were kept." }
+    board: { elements: ["e2:b", "e3:c"], gone: [e1], screen: [sb9, sc2] }
+  - say: "Now the list is sorted, and Cy moves to the top. Neither end fits. For what lies between, Flutter puts the old elements into a map by key and finds both. They change places with their points."
+    board: { widgets: ["cy:fits", "ben:fits"], elements: ["e3:c", "e2:b"], gone: [], screen: [sc2, sb9] }
+  - say: "Element 3 had key 0, and Ben's new widget has key 0. They fit, so Ben gets Cy's points. The rule: a key names the thing, not its place, and it belongs on the direct child of the list that changes."
+    guess:
+      ask: "Take the same screen, but this time each row has `ValueKey(index)` as its key. Now Cy, at the top, leaves. What does the screen show?"
+      options:
+        - { text: "Ben 2", right: true, why: "The first row always has key 0, whoever stands there. So it's the same as no key." }
+        - { text: "Ben 9", why: "Ben's row had key 1. After the removal it has key 0, and that was Cy's." }
+        - { text: "Ben 0", why: "There's an element with key 0, so no new one is made." }
+    board: { widgets: ["ben:fits"], elements: ["e3:wrongb"], gone: [e2], screen: [sb2] }

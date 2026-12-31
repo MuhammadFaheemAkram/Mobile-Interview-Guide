@@ -1,0 +1,67 @@
+title: "One good passage gets lost"
+lanes:
+  talk: { name: "Question and answer", empty: "nothing" }
+  meaning: { name: "Search by meaning, first three", empty: "not yet" }
+  words: { name: "Search by words, first three", empty: "not yet" }
+  joined: { name: "Joined list", empty: "not yet" }
+  prompt: { name: "In the prompt", empty: "empty" }
+tokens:
+  q: "I have a flat tyre. Do I pay for it?"
+  damage: "Damage: you pay"
+  punct: "Punctures: we cover them"
+  care: "Tyre care: check the pressure"
+  late: "Late return: you pay per day"
+  rules: "Rules: use only the passages"
+  wrong: "Yes, you pay for damage [1]."
+  right: "No, we cover punctures. Keep the receipt [1]."
+states:
+  sent: { word: "sent", tone: "on" }
+  out: { word: "not sent", tone: off }
+  lost: { word: "not sent", tone: bad }
+  bad: { word: "wrong", tone: bad }
+  good: { word: "right", tone: good }
+frames:
+  - say: "The assistant of a bike rental gets this question. Its documents hold the right rule under \"Punctures\": \"We cover punctures. Keep the receipt.\" The scores behind this example are invented."
+    board: { talk: [q] }
+  - say: "The search by meaning puts Damage first and Punctures second. It connects \"flat tyre\" with \"punctures\", although no word is the same. So the right passage has been found."
+    board: { meaning: [damage, punct, late] }
+  - say: "The search by words looks for \"flat\", \"tyre\" and \"pay\". \"Tyre\" is the rarest word that it finds, so Tyre care comes first."
+    guess:
+      ask: "The search by words runs as well. The right passage says: \"We cover punctures. Keep the receipt.\" Where will it stand in this list?"
+      options:
+        - { text: "In first place, because it's the best answer", why: "This search doesn't know what a good answer is. It only compares words." }
+        - { text: "In second place, as in the other list", why: "The two searches know nothing of each other." }
+        - { text: "Nowhere, because it shares no word", right: true, why: "Neither \"flat\" nor \"tyre\" nor \"pay\" is in it." }
+    board: { words: ["care@w", "damage@w", "late@w"] }
+  - say: "Joining looks only at places. Damage and Late return are in both lists, so they get points twice. Punctures has only one good place, and lands at the end."
+    guess:
+      ask: "The lists are joined with RRF: each list gives a passage 1 / (60 + place) points. Late return is third in both lists. Punctures is second in one and missing from the other. Which one ends up higher?"
+      options:
+        - { text: "Late return", right: true, why: "Two modest places give almost twice the points of one good place." }
+        - { text: "Punctures", why: "One second place gives 1/62. Two third places give 2/63, nearly double." }
+        - { text: "Neither, they end up equal", why: "One of them gets points from two lists, the other from only one." }
+    board: { joined: ["damage@j", "late@j", "care@j", "punct@j"] }
+  - say: "To keep the prompt short, the code sends the first two. Here the right passage is lost. Nothing reports an error, because choosing two is exactly what the code should do."
+    board: { joined: ["damage@j:sent", "late@j:sent", "care@j:out", "punct@j:lost"], prompt: ["damage@p", "late@p"] }
+  - say: "The code adds the rules and the question. This text is all that the model will see."
+    board: { prompt: [rules, "damage@p", "late@p", "q@p"] }
+  - say: "\"Yes, you pay for damage\", with a real source. The model did its job: it used only the passages, and it named one. The answer is still wrong."
+    guess:
+      ask: "The model gets this prompt and follows the rules exactly. What will the person most likely read?"
+      options:
+        - { text: "That punctures are free", why: "Nothing in the prompt says so, and the model may use only the passages." }
+        - { text: "That they have to pay", right: true, why: "Damage is the passage that comes closest, and it says \"you pay\"." }
+        - { text: "Nothing, the request ends with an error", why: "No step has failed in a way that code could notice." }
+    board: { talk: [q, "wrong:bad"] }
+  - say: "A second model, a reranker, now reads the question together with each of the four passages and sorts them again. Punctures rises from the last place to the first."
+    guess:
+      ask: "Somebody complains. The log shows Punctures in the joined list, in place 4, and two passages in the prompt. Which change helps?"
+      options:
+        - { text: "Sort the joined list again before choosing", right: true, why: "The passage was found and then lost in the choice. So that step needs the repair." }
+        - { text: "Use a stronger model for the answer", why: "It would get the same two passages. It can't read what wasn't sent." }
+        - { text: "Write \"check punctures\" into the rules", why: "The passage still isn't in the prompt. And the next question will be about something else." }
+    board: { joined: ["punct@j", "damage@j", "care@j", "late@j"] }
+  - say: "The code still sends two passages. This time, the right one is among them."
+    board: { joined: ["punct@j:sent", "damage@j:sent", "care@j:out", "late@j:out"], prompt: [rules, "punct@p", "damage@p", "q@p"] }
+  - say: "Same question, same model, same rules, right answer. For each bad answer, ask first: was the right passage in the prompt? If not, go back step by step until you find the place where it was lost."
+    board: { talk: [q, "right:good"] }

@@ -208,6 +208,12 @@ Two opt-outs exist for the rare cases where the new behaviour is wrong:
 - `@NonSkippableComposable` on a function makes it run whenever its parent does, as before.
 - `@DontMemoize` on a lambda expression stops the automatic `remember`.
 
+One tap on a small screen shows the rules together:
+
+```play
+compose-recomposition
+```
+
 ### So does stability still matter?
 
 Yes, but for a narrower reason. With strong skipping, an unstable parameter only causes a recomposition when the **instance** changes. That is free when your data layer keeps references stable (a `StateFlow` that re-emits the same list object, a Room query whose result did not change because `distinctUntilChanged` filtered it). It costs you when your pipeline allocates new but equal objects on every emission, which is common:

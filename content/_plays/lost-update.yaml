@@ -1,0 +1,86 @@
+title: "Two sessions, one gift card"
+lanes:
+  a: { name: "Session A pays 20", empty: "nothing" }
+  row: { name: "The card in the table", empty: "nothing" }
+  b: { name: "Session B pays 10", empty: "nothing" }
+tokens:
+  v50: "balance 50"
+  v40: "balance 40"
+  v30: "balance 30"
+  v20: "balance 20"
+  minus20: "balance - 20"
+  minus10: "balance - 10"
+  ask: "select ... for update"
+states:
+  read: { word: "read" }
+  locked: { word: "read and locked", tone: on }
+  open: { word: "not committed", tone: wait }
+  waits: { word: "waits", tone: wait }
+  wrong: { word: "wrong", tone: bad }
+  right: { word: "right", tone: good }
+  error: { word: "error 40001", tone: bad }
+facts:
+  paid: "Paid with the card"
+  should: "Balance should be"
+frames:
+  - say: "A gift card holds 50 euros, and two purchases use it at the same moment: one for 20, one for 10. Both sessions run in read committed, the default in Postgres."
+    board: { row: [v50] }
+    facts: { paid: 0, should: 50 }
+  - say: "Session A begins and reads 50. The app calculates: 50 minus 20 is 30."
+    board: { a: ["v50@a:read"] }
+  - say: "B reads 50 as well, and its app calculates 40. Both sums are correct, and both are made from the same old number."
+    guess:
+      ask: "A's transaction is still open. Now B begins and reads the same row with a plain `select`. What does it get?"
+      options:
+        - { text: "Nothing yet, it waits for A", why: "A plain `select` never waits for a writer. And A has written nothing yet." }
+        - { text: "30, because A has calculated it", why: "That number exists only in A's app. Nobody has written it." }
+        - { text: "50, at once", right: true, why: "The row holds 50, and reading it is free for everybody." }
+    board: { b: ["v50@b:read"] }
+  - say: "A writes `set balance = 30`. It hasn't committed yet, so everybody else still reads 50."
+    board: { row: [v50, "v30:open"] }
+  - say: "B writes `set balance = 40`. It's the same row, and A holds its lock, so B has to wait."
+    board: { b: ["v40@b:waits"] }
+  - say: "B's 40 replaces A's 30. The shop has sold for 30 euros, and the card has lost only 10. This is a lost update, and nobody got an error."
+    guess:
+      ask: "A commits. B stops waiting, its `set balance = 40` runs, and B commits too. What does the card hold?"
+      options:
+        - { text: "20, because B waited for A", why: "The waiting doesn't change the statement. It says 40, and that was made from the old 50." }
+        - { text: "40", right: true, why: "The statement carries a finished number. The wait only puts the two writes in order." }
+        - { text: "30, because B gets an error", why: "Read committed raises no error here. It takes the new row and writes over it." }
+    board: { a: [], row: ["v40:wrong"], b: [] }
+    facts: { paid: 30, should: 20 }
+  - say: "Back to 50, and now the database calculates. A has run `set balance = balance - 20` and hasn't committed. B sends `balance - 10` and waits again."
+    board: { a: [minus20], row: [v50, "v30:open"], b: ["minus10:waits"] }
+    facts: { paid: 0, should: 50 }
+  - say: "30 minus 10 is 20, and that's right. One atomic `update` needs no other tool. It's the first thing to try."
+    guess:
+      ask: "A commits, and B's `set balance = balance - 10` goes on. Which balance does it start from?"
+      options:
+        - { text: "30, the one that A has just committed", right: true, why: "After the wait, Postgres takes the newest version of the row and calculates from there." }
+        - { text: "50, the one from when the statement began", why: "It saw 50 first. But after the wait, read committed takes the new version of the row." }
+        - { text: "None, it has to be sent again", why: "That's how repeatable read behaves. Read committed goes on by itself." }
+    board: { a: [], row: ["v20:right"], b: [] }
+    facts: { paid: 30, should: 20 }
+  - say: "Sometimes your code has to decide something between reading and writing. Then `for update` locks the row with the read. B can't calculate from an old number, because it doesn't get one."
+    guess:
+      ask: "Back to 50. A reads with `select ... for update`. Then B sends the same `select ... for update`. What does B get?"
+      options:
+        - { text: "50, because reading never waits", why: "That's true for a plain `select`. This one asks for the lock too, and A has it." }
+        - { text: "Nothing yet, it waits for A", right: true, why: "Only one session can hold this lock, and A keeps it until its transaction ends." }
+        - { text: "An error, because the row is locked", why: "Without `nowait`, a session waits for a lock and gets no error at once." }
+    board: { a: ["v50@a:locked"], row: [v50], b: ["ask:waits"] }
+    facts: { paid: 0, should: 50 }
+  - say: "A writes 30 and commits. Only now does B get its answer, and it's 30, not 50. B's app calculates 20, and that will be right."
+    board: { a: [], row: [v30], b: ["v30@b:locked"] }
+    facts: { paid: 20, should: 30 }
+  - say: "B's snapshot still shows 50, and Postgres doesn't let B write over a change that B can't see. The error has saved A's payment. B's payment hasn't happened yet."
+    guess:
+      ask: "Back to 50, now in repeatable read, with plain reads. Both have read 50. A writes 30 and commits. What happens to B's `set balance = 40`?"
+      options:
+        - { text: "It writes 40, as before", why: "That was read committed. Here, B may not write over a row that changed after its snapshot." }
+        - { text: "It takes 30 and calculates again", why: "The database doesn't know how your app came to 40. It can't calculate again for you." }
+        - { text: "It fails with error `40001`", right: true, why: "The row has changed since B's snapshot, and Postgres refuses the write." }
+    board: { row: [v30], b: ["v40@b:error"] }
+  - say: "B runs the whole transaction again: it reads 30 and writes 20. What to say: one atomic `update` first, `for update` if code must decide, repeatable read only with a retry. And name Postgres: MySQL's repeatable read gives no error here."
+    board: { row: ["v20:right"], b: [] }
+    facts: { paid: 30, should: 20 }

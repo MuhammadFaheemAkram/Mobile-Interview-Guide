@@ -151,6 +151,12 @@ What survives and what does not:
 | Intent extras of the launching intent | Kept | Kept | Lost |
 | Room, DataStore, files | Kept | Kept | Kept |
 
+Here are all three events, one after the other, on one screen:
+
+```play
+rotate-and-process-death
+```
+
 ### Where state belongs
 
 ```mermaid

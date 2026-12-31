@@ -114,6 +114,12 @@ setCount(42);           // replace with 42
 
 Use the updater form whenever the next value depends on the previous one and several updates might be queued, or when the setter is called from a closure that might be stale (a timer, a subscription, an effect that does not list the state as a dependency). Updater functions must be pure: in Strict Mode React calls them twice in development.
 
+Both forms in one press, and a timer that holds an old value:
+
+```play
+react-state-batch
+```
+
 ### Batching
 
 React does not render after each setter call. It collects all updates scheduled in the same task and renders once, which is called **batching**.

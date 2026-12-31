@@ -1,0 +1,78 @@
+title: "One payment, and an answer that gets lost"
+lanes:
+  app: { name: "App", empty: "nothing" }
+  way: { name: "On the way", empty: "nothing" }
+  server: { name: "Server remembers", empty: "nothing" }
+  bank: { name: "The bank has taken", empty: "nothing" }
+tokens:
+  ticket: "your ticket"
+  friend: "your friend's ticket"
+  req: "pay 30"
+  ans: "answer: paid"
+  busy: "answer: still processing"
+  k1: "key K1"
+  k2: "key K2"
+  c1: "30"
+  c2: "30 again"
+  c3: "30 for your friend"
+states:
+  waits: { word: "waits for the answer", tone: wait }
+  unknown: { word: "unknown", tone: wait }
+  saved: { word: "saved", tone: on }
+  pending: { word: "pending", tone: wait }
+  paid: { word: "paid", tone: good }
+facts:
+  total: "Taken from you"
+frames:
+  - say: "You buy a train ticket for 30. The app sends the payment, and there's no key in the request."
+    board: { app: ["ticket:waits"], way: [req] }
+    facts: { total: 0 }
+  - say: "The server calls the bank, and the bank takes 30. The answer sets off for your phone."
+    board: { way: [ans], bank: [c1] }
+    facts: { total: 30 }
+  - say: "Nobody on your side can know what happened. A lost request and a lost answer look the same on the phone: a timeout."
+    guess:
+      ask: "The train enters a tunnel, and the answer never arrives. The app sees a timeout. What does it know now?"
+      options:
+        - { text: "The payment failed", why: "Look at the bank: the 30 are gone. A timeout isn't a no." }
+        - { text: "The payment worked", why: "This time it did. But the request could also have been lost on its way there." }
+        - { text: "Neither, the result is unknown", right: true, why: "A network call has three results: success, failure and unknown." }
+    board: { app: ["ticket:unknown"], way: [] }
+  - say: "The bank takes another 30. This time the answer arrives, and the app shows one paid ticket. You've paid for two."
+    guess:
+      ask: "The app takes the timeout for a failure and sends the same payment again. What does the server do?"
+      options:
+        - { text: "It lets the bank take 30 again", right: true, why: "Nothing in the request says that it's a copy." }
+        - { text: "It sees the same user and amount, and stops", why: "Two tickets for 30 are normal. It can't tell a copy from a second purchase." }
+        - { text: "It sends the first answer again", why: "It has kept nothing that could connect the two requests." }
+    board: { app: ["ticket:paid"], bank: [c1, c2] }
+    facts: { total: 60 }
+  - say: "The same purchase again, now with an idempotency key. The app makes K1 when you tap, and saves it with the request before it sends anything."
+    board: { app: ["ticket:waits", "k1:saved"], bank: [] }
+    facts: { total: 0 }
+  - say: "The server first saves K1 as `pending`, and only then calls the bank, with a key of its own. Today the bank is slow, and there's no result yet."
+    board: { server: ["k1@srv:pending"] }
+  - say: "One line in the server's table is enough to stop the second payment. The app still doesn't know the result, so it waits a little and asks again."
+    guess:
+      ask: "The app stops waiting and sends K1 again, while the first request is still running. The server finds K1 as `pending`. What should it do?"
+      options:
+        - { text: "Call the bank, as there's no result yet", why: "The first call is still running. A second one could take the money twice." }
+        - { text: "Answer `still processing`, and call nobody", right: true, why: "The first request is doing the work, so the app only has to ask again. The status can be 202 or 409." }
+        - { text: "Answer `payment refused`, as it's a copy", why: "The app would take that for a clear no, while the bank may be taking your money." }
+    board: { app: ["ticket:unknown", "k1:saved"], way: [busy] }
+  - say: "Now the bank has taken 30, and the server saves the result with K1. The app stopped listening to the first request long ago, so nobody gets this answer."
+    board: { way: [], server: ["k1@srv:paid"], bank: [c1] }
+    facts: { total: 30 }
+  - say: "The app sends K1 for the third time. The server finds the saved result and sends it back. The bank isn't called."
+    board: { app: ["ticket:unknown", "k1:saved"], way: [ans] }
+  - say: "The app saves K2 and sends the new request. The server knows K1, but not K2. So it saves K2 as `pending` and calls the bank."
+    guess:
+      ask: "The answer arrives. The next day you buy the same ticket for a friend: same user, same amount. Which key does the app send?"
+      options:
+        - { text: "K1, because the request is the same", why: "The server would send yesterday's answer, and your friend would have no ticket." }
+        - { text: "No key, because K1 has done its work", why: "Any answer can get lost, this one too." }
+        - { text: "A new one, K2", right: true, why: "It's a new decision. The key stands for the decision, not for the text of the request." }
+    board: { app: ["ticket:paid", "friend:waits", "k2:saved"], way: [], server: ["k1@srv:paid", "k2@srv:pending"] }
+  - say: "60 again, and this time it's right: two decisions, two payments. What to say: a timeout means unknown, not failed. One decision gets one key, and each try carries it. The server saves the key before the work, and answers a copy with the saved result."
+    board: { app: ["ticket:paid", "friend:paid"], server: ["k1@srv:paid", "k2@srv:paid"], bank: [c1, c3] }
+    facts: { total: 60 }

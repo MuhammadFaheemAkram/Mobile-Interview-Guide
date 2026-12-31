@@ -1,0 +1,70 @@
+title: "One refresh token, two holders"
+lanes:
+  phone: { name: "Phone", empty: "nothing" }
+  thief: { name: "Thief", empty: "nothing" }
+  valid: { name: "Server accepts", empty: "nothing" }
+  spent: { name: "Server knows as used up", empty: "none" }
+tokens:
+  acc: "access token"
+  r1: "R1"
+  r2: "R2"
+  r3: "R3"
+  r4: "R4"
+  r5: "R5"
+  r6: "R6"
+  r7: "R7"
+  n1: "R1 of a new login"
+states:
+  newest: { word: "newest", tone: good }
+  back: { word: "one step back", tone: wait }
+  way: { word: "answer lost", tone: bad }
+  copied: { word: "copied", tone: bad }
+  dead: { word: "useless now", tone: off }
+  ends: { word: "ends in minutes", tone: wait }
+frames:
+  - say: "You log in on your phone. It gets an access token for some minutes, and the refresh token R1, which fetches the next pair."
+    board: { phone: [acc, r1], valid: ["r1@srv:newest"] }
+  - say: "The access token ends, so the phone sends R1 and gets R2. This server is strict: each refresh token works once. If a used one comes back, it assumes that there are two copies."
+    board: { phone: [acc, r2], valid: ["r2@srv:newest"], spent: ["r1@srv"] }
+  - say: "The next time, the phone is in a lift. R2 reaches the server, and the server makes R3. The answer never arrives, so the phone still has R2."
+    board: { phone: [r2], valid: ["r3@srv:way"], spent: ["r1@srv", "r2@srv"] }
+  - say: "The server ends the login, R3 included. You have to log in again, and there was no thief. The strict rule can't tell a bad network from a theft."
+    guess:
+      ask: "The phone has a connection again and sends R2 once more. What does the strict server do?"
+      options:
+        - { text: "It sends R3 again", why: "It can't know that the first answer was lost. And it only has a hash of R3." }
+        - { text: "It ends the whole login", right: true, why: "R2 is used up. A used token that comes back looks like a copy." }
+        - { text: "It refuses R2, and the login goes on", why: "Then a thief who already had R3 could go on too." }
+    board: { phone: ["r2:dead"], valid: [], spent: ["r1@srv", "r2@srv"] }
+  - say: "The same moment with a better rule: a token stays good until its successor has been used. R3 never was, so R2 still counts. The phone gets R4, and R3 is dead."
+    board: { phone: [acc, r4], valid: ["r4@srv:newest", "r2@srv:back"], spent: ["r1@srv", "r3@srv"] }
+  - say: "The phone uses R4 and gets R5. That proves that R4 had arrived, so nobody needs R2 any more."
+    board: { phone: [acc, r5], valid: ["r5@srv:newest", "r4@srv:back"], spent: ["r1@srv", "r3@srv", "r2@srv"] }
+  - say: "Now somebody copies R5 from the phone. Nothing changes on the server, and the app still works."
+    board: { thief: ["r5@thief:copied"] }
+  - say: "The thief gets R6 and an access token. For the server this was a normal refresh."
+    guess:
+      ask: "The thief is faster than the phone and sends R5. What does the server notice?"
+      options:
+        - { text: "That R5 is a copy", why: "A copy is the same text. Nothing in it says who sends it." }
+        - { text: "That R5 comes too early", why: "An app may refresh at any time, for example after a start." }
+        - { text: "Nothing", right: true, why: "R5 is the newest token, and this is its first use." }
+    board: { thief: ["acc@thief", "r6@thief"], valid: ["r6@srv:newest", "r5@srv:back"], spent: ["r1@srv", "r3@srv", "r2@srv", "r4@srv"] }
+  - say: "The phone gets R7, and R6 is dead. To the server it looks like the lift again: maybe R6 never arrived. So there's still no alarm, but only one side holds the newest token."
+    guess:
+      ask: "Later the phone sends its own R5. R6 hasn't been used yet. What does the server do under the new rule?"
+      options:
+        - { text: "It gives the phone R7, and R6 stops working", right: true, why: "R5 is one step back, and its successor R6 hasn't been used." }
+        - { text: "It ends the login, because R5 was used before", why: "That was the strict rule. Now one step back is allowed." }
+        - { text: "It gives the phone R7, and R6 goes on working", why: "Then two token chains would live side by side, and no alarm would ever come." }
+    board: { phone: [acc, r7], valid: ["r7@srv:newest", "r5@srv:back"], spent: ["r1@srv", "r3@srv", "r2@srv", "r4@srv", "r6@srv"] }
+  - say: "R6 is used up, so this is the alarm. The server ends the whole login, R7 included. Access tokens that are already out still work for their last minutes."
+    guess:
+      ask: "The thief's access token ends, and the thief sends R6. Who can go on after that?"
+      options:
+        - { text: "Only the phone, because it has R7", why: "The server sees two holders. It can't know which of them is you." }
+        - { text: "Only the thief, because R6 came first", why: "R6 died when the server gave out R7." }
+        - { text: "Neither of them", right: true, why: "Two holders are proven, and nobody can say who is honest. So the whole family ends." }
+    board: { phone: ["acc:ends", "r7:dead"], thief: ["r6@thief:dead"], valid: [] }
+  - say: "You log in again, and the thief can't. If the phone had been first, the alarm would have come as well. But it needs both sides: if you never open the app again, only an end date stops the thief."
+    board: { phone: [acc, n1], valid: ["n1@srv:newest"], spent: [] }

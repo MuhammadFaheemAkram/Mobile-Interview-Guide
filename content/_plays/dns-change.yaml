@@ -1,0 +1,86 @@
+title: "You change an address. Who still has the old one?"
+lanes:
+  auth: { name: "Your DNS server", empty: "nothing" }
+  comp: { name: "Company resolver", empty: "no copy" }
+  phone: { name: "Phone", empty: "no copy" }
+  job: { name: "Report job", empty: "not running" }
+  old: { name: "Still at the old server", empty: "nobody" }
+tokens:
+  a: "old address"
+  b: "new address"
+  office: "office computers"
+  ph: "phone"
+  rep: "report job"
+states:
+  t60: { word: "TTL 60 min" }
+  t1: { word: "TTL 1 min" }
+  l60: { word: "60 min left", tone: wait }
+  l50: { word: "50 min left", tone: wait }
+  l40: { word: "40 min left", tone: wait }
+  l30: { word: "30 min left", tone: wait }
+  l29: { word: "29 min left", tone: wait }
+  l1: { word: "1 min left", tone: good }
+  open: { word: "connection open", tone: bad }
+  fresh: { word: "new connection", tone: good }
+facts:
+  minute: "Minute"
+frames:
+  - say: "`shop.example.com` points to the old server, with a TTL of 60 minutes. An office computer asks for it, and the company resolver keeps the answer for an hour."
+    board: { auth: ["a:t60"], comp: ["a@c:l60"], old: [office] }
+    facts: { minute: 0 }
+  - say: "You'll move the shop soon, so you lower the TTL to one minute. Your DNS server has the new number at once. The copy in the company resolver goes on with the old one."
+    board: { auth: ["a:t1"], comp: ["a@c:l50"] }
+    facts: { minute: 10 }
+  - say: "A phone in the office Wi-Fi asks the company resolver. It gets the copy, and with it only the time that is left."
+    guess:
+      ask: "A phone asks the company resolver for the address at minute 20. How long may the phone keep the answer?"
+      options:
+        - { text: "1 minute, the TTL you've just set", why: "Only somebody who asks your DNS server sees that number. The phone gets a copy." }
+        - { text: "40 minutes, what is left of the copy", right: true, why: "A resolver counts down and passes on the rest. Otherwise old answers could live for ever." }
+        - { text: "60 minutes, the TTL of the copy", why: "The hour began at minute 0, when the resolver got the answer." }
+    board: { comp: ["a@c:l40"], phone: ["a@p:l40"], old: [office, ph] }
+    facts: { minute: 20 }
+  - say: "In the same minute, the report job on a server looks up the name too. It connects to the old server and keeps this one connection open for all its work."
+    board: { job: ["a@j:open"], old: [office, ph, rep] }
+  - say: "You change the address. The new server is ready. Only your own DNS server has changed: it doesn't tell anybody, and it doesn't know who holds a copy."
+    board: { auth: ["b:t1"], comp: ["a@c:l30"], phone: ["a@p:l30"] }
+    facts: { minute: 30 }
+  - say: "All three are still at the old server. The short TTL came too late for them: their copies were made before it, or from a copy that was."
+    guess:
+      ask: "One minute has passed, and the TTL has been one minute for a while. Which of the three use the new server now?"
+      options:
+        - { text: "None of them", right: true, why: "Both copies still run for 29 minutes, and the job doesn't ask at all." }
+        - { text: "All of them", why: "The short TTL only counts for answers that were given after you set it." }
+        - { text: "The office and the phone, but not the job", why: "The job is a special case, but the two copies also have 29 minutes left." }
+    board: { comp: ["a@c:l29"], phone: ["a@p:l29"] }
+    facts: { minute: 31 }
+  - say: "Both copies end at the same moment. The phone and the office ask again and get the new address, now for one minute only."
+    board: { comp: ["b@c:l1"], phone: ["b@p:l1"], old: [rep] }
+    facts: { minute: 60 }
+  - say: "The old server has to stay up for the job. An open connection never asks DNS again, whatever the TTL says."
+    guess:
+      ask: "Every copy of the old address in a resolver has ended. You switch the old server off at minute 90. What breaks?"
+      options:
+        - { text: "Nothing, all of them have asked again", why: "Look at the job. It got its address at minute 20 and had no reason to ask again." }
+        - { text: "The phone, until its app is started again", why: "The phone has had the new address since minute 60." }
+        - { text: "The report job", right: true, why: "It still sends everything through the connection that it opened at minute 20." }
+    board: { old: [rep] }
+    facts: { minute: 90 }
+  - say: "You let the old server close its open connections. The job has to connect again, asks DNS, and gets the new address. Now the old access log is quiet, and you can switch the old server off."
+    board: { job: ["b@j:fresh"], old: [] }
+    facts: { minute: 180 }
+  - say: "The same move in the right order. At minute 0 you lower the TTL and change nothing else. The copies still have up to an hour to live."
+    board: { auth: ["a:t1"], comp: ["a@c:l60"], phone: ["a@p:l60"], job: ["a@j:open"], old: [office, ph, rep] }
+    facts: { minute: 0 }
+  - say: "You wait one old TTL. Nobody has moved, but the long copies are gone. The new ones are only good for a minute."
+    board: { comp: ["a@c:l1"], phone: ["a@p:l1"] }
+    facts: { minute: 61 }
+  - say: "The change took one minute, and a way back would take one too. Only the job is left, so the rule stays: keep the old server up until its access log is quiet."
+    guess:
+      ask: "At minute 70 you change the address. How long can the office and the phone stay at the old server?"
+      options:
+        - { text: "Up to 60 minutes", why: "The last copy with 60 minutes ended at minute 60." }
+        - { text: "Up to one minute", right: true, why: "Every copy that exists now was given out with the short TTL." }
+        - { text: "Not at all, it works at once", why: "A copy made just before the change still runs for its minute." }
+    board: { auth: ["b:t1"], comp: ["b@c:l1"], phone: ["b@p:l1"], old: [rep] }
+    facts: { minute: 71 }

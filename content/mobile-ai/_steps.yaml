@@ -4,7 +4,7 @@
     - name: "What a session remembers"
       read: ["Overview", "A session is a document"]
       id: deleted-on-screen-only
-      ask: "In a recipe chat, someone deletes her second message on the screen: \"I'm allergic to nuts.\" The same session stays open, and the next recipe still avoids nuts. Why?"
+      ask: "In a recipe chat, someone deletes their second message on the screen: \"I'm allergic to nuts.\" The same session stays open, and the next recipe still avoids nuts. Why?"
       right: { text: "The message is still in the transcript, which the model reads each time", why: "The list on the screen is yours, the transcript belongs to the session. Only a new session without the message forgets it." }
       wrong:
         - { text: "The model has learned the fact and keeps it for this person", why: "Its weights don't change while people use it. It knows only what is in the document of this session." }

@@ -82,6 +82,12 @@ Consumer phones are usually more generous, such as 30 days idle and 90 days in t
 
 **Rotation** means that each refresh token works once and gives a new one. If an old token comes back, there are two copies, so the server ends the whole login. That's **reuse detection**.
 
+Follow one login, first with a bad network and then with a thief:
+
+```play
+stolen-refresh-token
+```
+
 The theory has a hole that every mobile team falls into. The phone sends the refresh, the server rotates, and the answer is lost in a lift. The phone still has the old token and sends it again. It looks exactly like theft.
 
 Many servers allow the old token for some seconds more. There is a rule without a timer: **the previous token stays valid until its replacement is used.** The use of the new token proves that the phone received it.

@@ -60,7 +60,7 @@ Step 2 is why the owner notices nothing. The customer asks "is that really your 
 
 ### What survives a new password
 
-This table is the heart of the topic. "We reset the password" handles only the first row.
+This table is the heart of the topic. "We reset the password" is only sure to handle the first row.
 
 | What they have | How long it lives | What ends it |
 | --- | --- | --- |
@@ -71,6 +71,8 @@ This table is the heart of the topic. "We reset the password" handles only the f
 | Their own login method or device | Until removed | Delete it |
 | App passwords | Until deleted | Delete one by one |
 | Rules, forwarding, delegates | Until removed | Look and delete |
+
+Sessions depend on the system. In Entra, a reset ends those that began with the password, but those that began without it, for example with a passkey, can stay. So always revoke them all.
 
 An **app password** is a separate password for an old program that can't do a second factor. A **delegate** is another mailbox that may read this one.
 
@@ -423,7 +425,7 @@ Two mistakes to avoid: sending it from Ines's mailbox, and writing "no data was 
 - Imitation or stolen mailbox? Look at the exact domain, `Reply-To`, and the oldest station.
 - Trust only header lines written by your own servers.
 - Order: block, end sessions, export, remove, new password and method, unblock, watch.
-- Sessions, apps, methods, devices, app passwords, rules, forwarding and delegates survive a reset.
+- Apps, methods, devices, app passwords, rules, forwarding, delegates and some sessions survive a reset.
 - Separate the owner from the stranger by session and address. A session without a login points to an app.
 - No access log means that everything may have been read. Export logs on day one.
 - Money gone: bank's fraud line first, then police. Hours decide.

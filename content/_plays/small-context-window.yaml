@@ -1,0 +1,84 @@
+title: "A talk that outgrows the window"
+lanes:
+  next: { name: "Next request", empty: "none" }
+  window: { name: "In the window", empty: "empty" }
+  app: { name: "Your app's own data", empty: "nothing saved" }
+  gone: { name: "Left behind", empty: "nothing" }
+tokens:
+  rules: "rules and tool: 150"
+  q1: "\"Dark room, and I have a cat\": 50"
+  a1: "answer about light: 200"
+  list: "\"What do you have?\", with shop list: 300"
+  a2: "answer, Boston fern or palm: 150"
+  q3: "\"And one for the kitchen?\": 50"
+  ask: "\"Sum up our talk\", with summary: 130"
+  sum: "summary, dark room, Boston fern or palm: 100"
+  lily: "\"Take the peace lily\": 200"
+  fern: "\"Take the Boston fern, it's safe for cats\": 200"
+  cat: "has a cat: 50"
+states:
+  waits: { word: "waits", tone: wait }
+  new: { word: "new", tone: "on" }
+  bad: { word: "bad for cats", tone: bad }
+  good: { word: "right", tone: good }
+  lost: { word: "lost fact", tone: bad }
+  pinned: { word: "pinned", tone: good }
+facts:
+  used: "Tokens used, of 1,000"
+frames:
+  - say: "A plant shop's app has a small model on the phone. All numbers here are invented and round: its window holds 1,000 tokens. The rules and the description of one tool are in it from the start."
+    board: { window: [rules] }
+    facts: { used: 150 }
+  - say: "The first question names two facts, a dark room and a cat. It joins the rules in the window."
+    board: { window: [rules, "q1:new"] }
+    facts: { used: 200 }
+  - say: "The answer stays in the window too. Question and answer share the same 1,000 tokens."
+    guess:
+      ask: "200 tokens are used. The model writes an answer of 200 tokens, and the app shows it. How many are used now?"
+      options:
+        - { text: "Still 200, because only input is counted", why: "The answer is part of the document that the model reads next time." }
+        - { text: "200 for now, 400 once the next question is sent", why: "Nothing has to be sent back. The session adds the answer at once." }
+        - { text: "400, because the answer counts as well", right: true, why: "In a chat, the model's own answers are often the biggest part." }
+    board: { window: [rules, q1, "a1:new"] }
+    facts: { used: 400 }
+  - say: "For the second question, the model calls your tool, and your code returns the list of plants in the shop. Question, call and list take 300 tokens."
+    board: { window: [rules, q1, a1, "list:new"] }
+    facts: { used: 700 }
+  - say: "The model names two plants from the list. The list itself stays, with all its tokens. Nothing leaves this window by itself."
+    guess:
+      ask: "The model has read the shop list and answers in 150 tokens. What happens to the list?"
+      options:
+        - { text: "It leaves, because the tool call is done", why: "A result is an entry in the document, like a question or an answer." }
+        - { text: "It stays, and it's read again for each answer", right: true, why: "Tool calls and results are part of the session, like all the rest." }
+        - { text: "It shrinks to the two plants in the answer", why: "Nobody shortens it for you. That would be your code's job." }
+    board: { window: [rules, q1, a1, list, "a2:new"] }
+    facts: { used: 850 }
+  - say: "The question would fit, but the answer wouldn't: 850 + 50 + 200 is 1,100. The request would fail, and this session would take no more. Your app counts before it sends, so it knows."
+    guess:
+      ask: "850 tokens are used. The next question has 50, and a normal answer has 200. What happens if your app simply sends it?"
+      options:
+        - { text: "It fails, because there's no room for the answer", right: true, why: "The window has to hold both. After the question, only 100 tokens are free." }
+        - { text: "It works, because the question fits", why: "The question fits. The answer needs room in the same window." }
+        - { text: "It works, and the oldest question drops out", why: "The session doesn't cut by itself. It throws an error." }
+    board: { next: ["q3:waits"], window: [rules, q1, a1, list, a2] }
+  - say: "So the app asks the model for a summary while there's still room for one: 30 tokens for the request, 100 for the text. After the error, this session couldn't have written it."
+    board: { window: [rules, q1, a1, list, a2, "ask:new"] }
+    facts: { used: 980 }
+  - say: "A new session starts with the rules and the summary. All other entries stay behind. The summary kept the dark room and the two plants, but not the cat."
+    board: { window: [rules, sum], gone: ["q1:lost", a1, list, a2, ask] }
+    facts: { used: 250 }
+  - say: "There's plenty of room again, so no error. But a peace lily is toxic to cats, and the model can't know that something is missing."
+    guess:
+      ask: "The waiting question goes to the new session: a plant for the kitchen. What is the danger now?"
+      options:
+        - { text: "The request fails, because the shop list is missing", why: "Nothing fails. The model can call the tool again or simply name a plant." }
+        - { text: "The model suggests a plant that is bad for cats", right: true, why: "The cat stands neither in the rules nor in the summary." }
+        - { text: "The model asks again whether there are any pets", why: "It sees no gap. What's in the window is everything there is." }
+    board: { next: [], window: [rules, sum, q3, "lily:bad"] }
+    facts: { used: 500 }
+  - say: "Now the same cut with one difference. At the first question, the app saved the cat in its own data. It puts this fact into the new session itself, whatever the summary says."
+    board: { next: ["q3:waits"], window: [rules, "cat@w:pinned", sum], app: ["cat:pinned"], gone: [q1, a1, list, a2, ask] }
+    facts: { used: 300 }
+  - say: "This answer respects the cat. The rule: count before you send, cut before the error, and keep what must survive in your own data. A summary is for the rest."
+    board: { next: [], window: [rules, "cat@w:pinned", sum, q3, "fern:good"] }
+    facts: { used: 550 }

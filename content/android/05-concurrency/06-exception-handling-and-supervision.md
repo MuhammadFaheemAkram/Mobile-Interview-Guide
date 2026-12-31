@@ -108,6 +108,12 @@ flowchart LR
 - **`coroutineScope`**: one failing child cancels the scope and every other child, then the scope **rethrows** the exception to its caller. A `try/catch` around `coroutineScope { ... }` is therefore the clean way to catch failures from parallel decomposition. This is "all or nothing".
 - **`supervisorScope`**: a failing child does not affect its siblings or the scope. Each child is a root of failure, so `launch` children use the handler in context (or crash), and `async` children keep their exception for `await()`. If the **body** of `supervisorScope` itself throws, all children are cancelled and the exception is rethrown. This is "independent tasks".
 
+The same three children, first in one scope and then in the other:
+
+```play
+one-child-fails
+```
+
 ### SupervisorJob
 
 `SupervisorJob()` is a `Job` whose `childCancelled` returns `false`: it never takes a child's failure. A scope built on it (`CoroutineScope(SupervisorJob() + dispatcher)`) keeps working when one of its coroutines fails, and each top-level coroutine in it is a root of failure. That is exactly what you want for long-lived scopes that host independent operations: `viewModelScope`, `lifecycleScope`, an application scope, a repository's sync scope.

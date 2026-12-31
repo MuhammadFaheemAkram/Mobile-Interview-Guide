@@ -1,0 +1,75 @@
+title: "Two devices change the same note"
+lanes:
+  phone: { name: "Your phone", empty: "nothing" }
+  box: { name: "Outbox of the phone", empty: "empty" }
+  server: { name: "Server", empty: "nothing" }
+  laptop: { name: "Laptop at home", empty: "nothing" }
+tokens:
+  v4: "version 4"
+  v5: "version 5"
+  v6: "version 6"
+  v7: "version 7"
+  v8: "version 8"
+  camping: "Camping"
+  trip: "Lake trip"
+  camp: "Lake camp"
+  family: "Family trip"
+  fri: "Friday"
+  sat: "Saturday"
+  e1: "Saturday, based on 4"
+  e2: "Saturday, based on 5"
+  e3: "Lake camp, based on 6"
+  c5: "server's copy, version 5"
+  c7: "server's copy, version 7"
+states:
+  unsent: { word: "not sent yet", tone: wait }
+  waits: { word: "waits", tone: wait }
+  refused: { word: "409", tone: bad }
+  new: { word: "new", tone: good }
+frames:
+  - say: "A shared note has a title and a day. The phone, the server and the laptop all hold version 4. Then your phone loses its network."
+    board: { phone: ["v4@p", "camping@p", "fri@p"], server: ["v4@s", "camping@s", "fri@s"], laptop: ["v4@l", "camping@l", "fri@l"] }
+  - say: "You change the day to Saturday, and your screen shows it at once. The edit waits in the outbox, together with the copy it started from: version 4."
+    board: { phone: ["v4@p", "camping@p", "sat@p:unsent"], box: ["e1:waits"] }
+  - say: "At home, somebody changes the title on the laptop. That edit is based on 4 too, and the server still has 4. So it's accepted and makes version 5."
+    board: { server: ["v5@s", "trip@s:new", "fri@s"], laptop: ["v5@l", "trip@l:new", "fri@l"] }
+  - say: "The server changes nothing. It answers `409` and sends its current copy along."
+    guess:
+      ask: "Your phone is online again and pushes its edit. You changed the day, the laptop changed the title. What does the server answer?"
+      options:
+        - { text: "`409`, because the edit is based on 4", right: true, why: "The version counts edits of the whole note, and the note is at 5." }
+        - { text: "`200`, because the fields are different", why: "The version belongs to the whole note. The server only sees that 4 is old." }
+        - { text: "`200`, and the old title comes back", why: "That can happen when nobody checks the version. Here the edit names its version." }
+    board: { box: ["e1:refused", c5], server: ["v5@s", "trip@s", "fri@s"], laptop: ["v5@l", "trip@l", "fri@l"] }
+  - say: "The app puts both changes together. Then it replaces the old edit with a new one: based on 5, with a new id, because the old one has had its answer."
+    guess:
+      ask: "The app compares three copies: the one it started from, its own, and the server's. What should the note say now?"
+      options:
+        - { text: "Lake trip, Friday", why: "That's only the server's copy. Your change of the day would be gone." }
+        - { text: "Camping, Saturday", why: "That's only your copy. The new title from the laptop would be gone." }
+        - { text: "Lake trip, Saturday", right: true, why: "Each side changed another field, so both changes can stay." }
+    board: { phone: ["v5@p", "trip@p", "sat@p:unsent"], box: ["e2:waits"] }
+  - say: "The server accepts it as version 6. The laptop asks for everything after its cursor and gets the same note. There was a conflict, and no user noticed it."
+    board: { phone: ["v6@p", "trip@p", "sat@p"], box: [], server: ["v6@s", "trip@s", "sat@s:new"], laptop: ["v6@l", "trip@l", "sat@l:new"] }
+  - say: "A week later, the phone is offline again. At 9:00, you change the title to Lake camp."
+    board: { phone: ["v6@p", "camp@p:unsent", "sat@p"], box: ["e3:waits"], server: ["v6@s", "trip@s", "sat@s"], laptop: ["v6@l", "trip@l", "sat@l"] }
+  - say: "At 10:00, the laptop changes the same title to Family trip. The server accepts that as version 7."
+    board: { server: ["v7@s", "family@s:new", "sat@s"], laptop: ["v7@l", "family@l:new", "sat@l"] }
+  - say: "Now both sides have changed the same field, so the app can't keep both titles. It needs a rule, and that's a decision about the product."
+    guess:
+      ask: "At 11:00, the phone is back and pushes. It gets `409` and version 7. What do the version numbers tell the app?"
+      options:
+        - { text: "The laptop wins, because 7 is newer than 6", why: "7 only says that the laptop's edit reached the server first." }
+        - { text: "There's a conflict, but not who wins", right: true, why: "A version finds the conflict. It doesn't solve it." }
+        - { text: "The phone wins, because its edit is older", why: "The numbers don't say when somebody typed. And being older is no rule." }
+    board: { box: ["e3:refused", c7], server: ["v7@s", "family@s", "sat@s"], laptop: ["v7@l", "family@l", "sat@l"] }
+  - say: "The app sends a new edit, based on 7, and the server makes version 8. The title that was typed first has won, because it arrived last. For a title, that's usually fine. For a long text, keep both versions or merge them."
+    guess:
+      ask: "The rule for titles is: the last one to arrive wins. You typed at 9:00, the laptop at 10:00, and your phone came back at 11:00. Which title stays?"
+      options:
+        - { text: "Lake camp, from the phone", right: true, why: "It was typed first, but it reached the server last." }
+        - { text: "Family trip, from the laptop", why: "It was typed last. But it arrived at 10:00, an hour before yours." }
+        - { text: "Lake trip, as nobody may win", why: "The rule names a winner. Going back to the old title would lose both changes." }
+    board: { phone: ["v8@p", "camp@p", "sat@p"], box: [], server: ["v8@s", "camp@s:new", "sat@s"] }
+  - say: "The laptop pulls, and Family trip disappears. What to say: the base version finds the conflict. The three copies show if both changed the same field. If they did, a rule for that field decides, and you can say what happens to the edit that loses."
+    board: { server: ["v8@s", "camp@s", "sat@s"], laptop: ["v8@l", "camp@l:new", "sat@l"] }

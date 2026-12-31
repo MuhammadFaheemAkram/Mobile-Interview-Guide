@@ -1,0 +1,101 @@
+title: "A retain cycle, reference by reference"
+language: swift
+code: |
+  final class CartModel {
+      var onChange: (() -> Void)?
+      deinit { print("model gone") }
+  }
+
+  final class CartScreen {
+      let model = CartModel()
+      var title = "Cart"
+      func open() {
+          model.onChange = { self.title = "Cart (1)" }
+      }
+      deinit { print("screen gone") }
+  }
+
+  var shown: CartScreen? = CartScreen()
+  shown?.open()
+  shown = nil
+lanes:
+  shown: { name: "Navigation holds", empty: "nothing" }
+  screen: { name: "Screen holds", empty: "nothing" }
+  model: { name: "Model holds", empty: "nothing" }
+  closure: { name: "Closure holds", empty: "nothing" }
+  freed: { name: "Gone", empty: "nothing yet" }
+tokens:
+  screen: "screen"
+  model: "model"
+  closure: "closure"
+states:
+  loop: { word: "in the loop", tone: wait }
+  stuck: { word: "never freed", tone: bad }
+  weak: { word: "weak", tone: off }
+  none: { word: "reads nil", tone: off }
+facts:
+  s: "Strong count: screen"
+  m: "Strong count: model"
+  c: "Strong count: closure"
+frames:
+  - say: "A screen is open. `shown` stands for the navigation stack, which holds the screen. The screen has made its own model. Each of the two has one strong reference."
+    lines: [7, 15]
+    board: { shown: [screen], screen: [model] }
+    facts: { s: 1, m: 1, c: 0 }
+  - say: "The closure uses `self`, so it keeps a strong reference to the screen. The model keeps the closure, because it's stored in a property."
+    guess:
+      ask: "`open()` stores a closure in the model, and the closure uses `self`. How many strong references does the screen have now?"
+      options:
+        - { text: "One, from `shown`", why: "Using `self` in a stored closure isn't free. The closure holds what it captures." }
+        - { text: "Two, from `shown` and from the closure", right: true, why: "A closure captures `self` strongly, unless you say something else." }
+        - { text: "Three, from `shown`, the closure and the model", why: "The model holds the closure. It has no reference of its own to the screen." }
+    lines: [10, 16]
+    board: { model: [closure], closure: ["screen@closure"] }
+    facts: { s: 2, c: 1 }
+  - say: "Read the lanes from top to bottom: the screen holds the model, the model holds the closure, and the closure holds the screen. That's a loop. While the screen is open, nobody notices it."
+    lines: [7, 10]
+    board: { screen: ["model:loop"], model: ["closure:loop"], closure: ["screen@closure:loop"] }
+  - say: "`shown` lets go, and the count of the screen falls from 2 to 1. It isn't zero, so no `deinit` runs."
+    guess:
+      ask: "Line 17 closes the screen. What does the program print?"
+      options:
+        - { text: "`screen gone`, then `model gone`", why: "That's what you want. But one strong reference to the screen is left, in the closure." }
+        - { text: "`model gone`, then `screen gone`", why: "The screen still holds the model, so the model can't go first." }
+        - { text: "Nothing", right: true, why: "`deinit` runs when the count reaches zero, and the closure keeps it at 1." }
+    lines: [17]
+    board: { shown: [] }
+    facts: { s: 1 }
+  - say: "Two objects and a closure stay. No variable of yours leads to them any more, so you can't free them now. ARC only counts, and it never looks for loops. Each time you open and close this screen, another set stays."
+    board: { screen: ["model:stuck"], model: ["closure:stuck"], closure: ["screen@closure:stuck"] }
+  - say: "Now change line 10 to `{ [weak self] in self?.title = \"Cart (1)\" }` and start again. The first step looks the same."
+    lines: [10, 15]
+    board: { shown: [screen], screen: [model], model: [], closure: [] }
+    facts: { s: 1, m: 1, c: 0 }
+  - say: "The closure still knows the screen, but it doesn't own it. The loop is open at this one place, and that's enough."
+    guess:
+      ask: "`open()` stores the new closure in the model. What's different from the first time?"
+      options:
+        - { text: "The count of the screen stays at 1", right: true, why: "A weak reference doesn't add to the strong count." }
+        - { text: "The count of the closure stays at 0", why: "The model still stores the closure, and it has to. That's one strong reference." }
+        - { text: "The count of the model falls to 0", why: "The screen still holds its model, just as before." }
+    lines: [10, 16]
+    board: { model: [closure], closure: ["screen@closure:weak"] }
+    facts: { c: 1 }
+  - say: "The last strong reference is gone, so `deinit` runs at once and prints `screen gone`. From now on, the weak reference reads `nil`."
+    lines: [12, 17]
+    board: { shown: [], closure: ["screen@closure:none"], freed: [screen] }
+    facts: { s: 0 }
+  - say: "After its `deinit`, the screen lets go of its properties. The count of the model falls to zero, and it prints `model gone`."
+    guess:
+      ask: "The `deinit` of the screen has run. Nobody has set `model` to `nil`. What happens to the model?"
+      options:
+        - { text: "It stays, because nobody has released it", why: "The screen releases its properties itself. You don't write that code." }
+        - { text: "It's freed the next time ARC checks for unused objects", why: "ARC never checks from time to time. An object goes when its last strong reference does." }
+        - { text: "It's freed now, because the screen was its only owner", right: true, why: "The count of the model goes from 1 to 0 at this moment." }
+    lines: [3, 7]
+    board: { screen: [], freed: [screen, model] }
+    facts: { m: 0 }
+  - say: "The model lets go of the closure, and nothing is left. In an interview, first name the references that form the loop, then the one that you make weak. A closure that nobody stores can't form a loop, so it doesn't need `[weak self]`."
+    lines: [2]
+    board: { model: [], closure: [], freed: [screen, model, closure] }
+    facts: { c: 0 }

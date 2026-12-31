@@ -86,6 +86,12 @@ The first row solves most features. If the user doesn't refer to earlier answers
 
 Plan the cut **before** the error. When the next prompt and a normal answer no longer fit, condense while the user is reading. And do it once, thoroughly. Small cuts after each turn change the beginning of the document each time, so the phone must read everything again. (From iOS 27, a dynamic profile can trim the history before each request with `historyTransform`. The question of what to keep stays yours.)
 
+The cut with a summary, and what it loses:
+
+```play
+small-context-window
+```
+
 ```mermaid
 flowchart TD
   A["Next question"] --> B{"Fits, with room for an answer?"}

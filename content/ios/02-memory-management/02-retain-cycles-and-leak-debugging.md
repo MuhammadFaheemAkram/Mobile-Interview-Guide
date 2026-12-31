@@ -49,6 +49,12 @@ A closure is a reference-counted heap object (a context) holding everything it c
 
 A cycle needs **storage**. A closure that is executed and discarded (a `map` body, `UIView.animate`, a one-shot `DispatchQueue.main.async`) cannot form a cycle, because nothing keeps the closure alive after it runs. It can only **extend** `self`'s lifetime until it finishes.
 
+What one weak reference changes is easiest to see when a screen is closed:
+
+```play
+retain-cycle
+```
+
 ### Roots and why "leaked" is not the same as "abandoned"
 
 The leak detectors work like a tracing collector run on demand. They scan memory from **roots** (globals, thread stacks, registers) and report heap blocks that nothing reachable points to. That definition matters:

@@ -1,0 +1,94 @@
+title: "One tap: what runs again, and what is skipped"
+language: kotlin
+code: |
+  data class Pizza(val name: String, var note: String)
+
+  @Composable
+  fun OrderScreen(pizza: Pizza, price: Int) {
+      var count by remember { mutableIntStateOf(1) }
+      Column {
+          Title("Pizza at $price euros")
+          PizzaInfo(pizza)
+          Button(onClick = { count++ }) { Text("Add one") }
+          Total(count * price)
+      }
+  }
+
+  @Composable
+  fun Title(text: String) { Text(text) }
+  @Composable
+  fun PizzaInfo(pizza: Pizza) { Text(pizza.name) }
+  @Composable
+  fun Total(euros: Int) { Text("$euros euros") }
+lanes:
+  state: { name: "State", empty: "none" }
+  run: { name: "Runs", empty: "nothing yet" }
+  skip: { name: "Skipped", empty: "nothing" }
+  rest: { name: "Not looked at", empty: "nothing" }
+tokens:
+  c1: "count = 1"
+  c2: "count = 2"
+  screen: "OrderScreen"
+  title: "Title"
+  info: "PizzaInfo"
+  button: "Button"
+  total: "Total"
+states:
+  new: { word: "changed", tone: on }
+frames:
+  - say: "The screen opens, and every function runs once. Each of them can be skipped later. Compose keeps the arguments and notes who read `count`. That's `OrderScreen`, in line 10. `Column` is inline, so it doesn't count as a reader of its own."
+    lines: [4, 5, 6, 7, 8, 9, 10]
+    board: { state: [c1], run: [screen, title, info, button, total] }
+  - say: "You tap the button, and `count` is 2. Nothing runs at once. Compose marks `OrderScreen` as out of date and waits for the next frame."
+    lines: [9]
+    board: { state: ["c2:new"], run: [], rest: [screen, title, info, button, total] }
+  - say: "`OrderScreen` runs from the top and calls `Title`. A `String` is stable, so Compose compares the old and the new text with `equals`. They are equal, and `Title` is skipped: its body doesn't run."
+    lines: [4, 5, 6, 7]
+    board: { run: [screen], skip: [title], rest: [info, button, total] }
+  - say: "Compose compares an unstable parameter by instance, with `===`. It's the same object as before, so `PizzaInfo` is skipped."
+    guess:
+      ask: "`Pizza` has a `var`, so its type is unstable: Compose can't notice when a field changes. `OrderScreen` passes the same `pizza` object as before. Does `PizzaInfo` run again?"
+      options:
+        - { text: "Yes, an unstable parameter rules out skipping", why: "That was true before Kotlin 2.0.20. Since then, strong skipping is on by default." }
+        - { text: "No, Compose sees that it's the same object", right: true, why: "With strong skipping, the same instance is enough, even if the type is unstable." }
+        - { text: "No, Compose sees that no field has changed", why: "It can't trust the fields of an unstable type, so it doesn't compare them." }
+    lines: [8]
+    board: { skip: [title, info], rest: [button, total] }
+  - say: "The lambda holds the state object, not the number in it. So `Button` gets the same lambda as before and is skipped. `Total` gets a new number, and it runs. Two of five functions ran."
+    guess:
+      ask: "Line 9 passes a lambda that uses `count`, and `count` has changed. The compiler has put a `remember` around this lambda. Does `Button` run again?"
+      options:
+        - { text: "No, it gets the same lambda object as before", right: true, why: "The lambda captured the state object, and that object is still the same." }
+        - { text: "Yes, the new `count` makes a new lambda", why: "`remember` makes a new one only if something captured is new. The state object isn't." }
+        - { text: "Yes, because its lambda reads a changed value", why: "It reads `count` only when you tap. A click isn't part of composition." }
+    lines: [9, 10]
+    board: { run: [screen, total], skip: [title, info, button], rest: [] }
+  - say: "Now somebody changes line 8 to `PizzaInfo(pizza.copy())`: a new object with the same content, in every run. Code that builds new models for each update does the same. You open the screen again and tap once."
+    lines: [8, 9]
+    board: { state: ["c2:new"], run: [], skip: [], rest: [screen, title, info, button, total] }
+  - say: "`PizzaInfo` runs, though it will show the same text. With `===`, an equal copy is a different object."
+    guess:
+      ask: "`Pizza` is a data class, and the copy is equal to the old one. What happens to `PizzaInfo` this time?"
+      options:
+        - { text: "It's skipped, because `equals` says they are the same", why: "Compose calls `equals` only for stable types. This one has a `var`." }
+        - { text: "It's skipped, because `copy()` without changes is free", why: "`copy()` always builds a new object, even if you change nothing." }
+        - { text: "It runs, because the object is a new one", right: true, why: "The type is unstable, so only the instance counts, and this instance is new." }
+    lines: [8]
+    board: { run: [screen, info, total], skip: [title, button], rest: [] }
+  - say: "Make `note` a `val`. All fields are read-only and stable now, so `Pizza` is stable. Compose may use `equals`, finds the copy equal, and skips `PizzaInfo` again. Stability decides how things are compared."
+    lines: [1, 8]
+    board: { run: [screen, total], skip: [title, info, button] }
+  - say: "One more change. Line 10 passes a lambda, `Total { count * price }`, and `Total` takes a `() -> Int` and calls it in its own `Text`. The screen opens. This time it's `Total` that reads `count`, not `OrderScreen`."
+    lines: [10, 19]
+    board: { state: [c1], run: [screen, title, info, button, total], skip: [] }
+  - say: "`Total` runs alone. `OrderScreen` isn't called, so nothing is passed on and nothing has to be compared."
+    guess:
+      ask: "You tap once more, and `count` becomes 2. What runs in the next frame?"
+      options:
+        - { text: "`OrderScreen` and `Total`, as before", why: "`OrderScreen` only builds the lambda now. It never reads the number." }
+        - { text: "Only `Total`", right: true, why: "A change goes to the function that read the state, and that's `Total` now." }
+        - { text: "Nothing, because `Total` still has the same lambda", why: "An equal argument helps against a call from above. Here, state that `Total` read has changed." }
+    lines: [19]
+    board: { state: ["c2:new"], run: [total], rest: [screen, title, info, button] }
+  - say: "So ask in this order: who reads the state, are the arguments still the same, and does it matter? Measure before you change types. For five small functions, none of this is worth the work."
+    board: { run: [total] }

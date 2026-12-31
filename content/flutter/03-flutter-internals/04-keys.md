@@ -8,7 +8,7 @@ checked: 2026-12-23
 
 ## Overview
 
-Omar, Maria and Lea book a flight, and Omar drops out. After his card is removed, the first card is titled "Maria", but its passport field still shows Omar's number.
+Omar, Maria and Lea book a flight, and Omar drops out. After that card is removed, the first card is titled "Maria", but its passport field still shows Omar's number.
 
 ```dart
 Column(
@@ -41,7 +41,7 @@ static bool canUpdate(Widget oldWidget, Widget newWidget) {
 For a parent with a fixed child list (`Row`, `Column`, `Stack`; lazy lists work by index, see below), `updateChildren` compares the old and new child lists:
 
 1. Walk from the **top** while `canUpdate` succeeds, updating in place.
-2. Walk from the **bottom** the same way.
+2. Walk from the **bottom** while `canUpdate` succeeds, but only compare. These children are updated last, after the middle section.
 3. For the remaining middle section, build a map from **key to old element** for the old keyed children. Old un-keyed children here are deactivated.
 4. For each new widget in the middle, if it has a key found in the map, reuse that element (even if it moved). Un-keyed widgets in the middle always get a new element.
 5. Deactivate any keyed old element that was not reused.
@@ -50,6 +50,12 @@ Two consequences follow directly:
 
 - **Keys are compared only among siblings** of the same parent. A key on a grandchild does nothing for the matching at this level.
 - **Without keys, matching is positional.** If you swap two children of the same type, each element simply receives the other's widget. The elements, and their `State`s, stay where they were.
+
+Three rows of a game, first without keys and then with them:
+
+```play
+flutter-keys
+```
 
 ### The classic swap bug
 

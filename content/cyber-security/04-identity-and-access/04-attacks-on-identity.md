@@ -74,6 +74,12 @@ After a login, the browser or app holds a **session cookie** or tokens. An acces
 
 They get copied in three common ways: by a relay page during the login, by malware that empties the browser's storage (an **infostealer**), or from a file that somebody shares. A browser's network recording (HAR file) contains live cookies. When Okta's support system was broken into in autumn 2023, files of 134 customers were accessed, and tokens in some of them were used to take over sessions at five.
 
+Here's the first of the three, and what stops it:
+
+```play
+fake-login-page
+```
+
 A stolen token used later shows no new login prompt. In Entra you find it in the **non-interactive** sign-in log, which many companies don't collect. That's where tokens are renewed.
 
 Three defences: sessions that end sooner for risky applications, tokens **bound** to the device so that a copy is useless elsewhere, and a managed device required at each renewal. In December 2026 binding doesn't cover every application and browser.
@@ -233,7 +239,7 @@ Put this chain into one rule. It also catches ways in that nobody has thought of
 > **Waiting for the product's spray alert.** Microsoft's password spray detection fires only when an attacker has found a **valid** password. It's a report of success, not of the attack. No alert doesn't mean that nobody tried.
 
 > [!TRAP]
-> **Resetting the password and closing the ticket.** Sessions, app passwords, an added login method, a consented app and mailbox rules survive it. An access token that has been issued can work for up to an hour.
+> **Resetting the password and closing the ticket.** App passwords, an added login method, a consented app, mailbox rules and some sessions survive it. In Entra, a reset ends sessions that began with the password, but those that began without it, for example with a passkey, can stay. An access token that has been issued can work for up to an hour.
 
 > [!TRAP]
 > **"With passkeys we're done."** They stop fake pages. Device codes, consent screens, stolen sessions and the help desk are other doors. And as long as a weaker method is still accepted, the fake page asks for that one.
@@ -427,6 +433,6 @@ Deleting is better than a rule that nobody reads. But the real case was in the d
 - Device codes, consent screens, stolen tokens and the help desk go round a passkey. Each needs its own control.
 - A stolen token appears in the log of token renewals, so collect it.
 - After a strange login, look for a new method, a new device, a mailbox rule, a consent, a bulk download.
-- Password reset alone leaves sessions, apps, rules and added methods in place.
+- Password reset alone leaves some sessions, apps, rules and added methods in place.
 - Mark known VPN exits in travel alerts, and don't drop them.
 - Connected applications are accounts too: owner, scope, normal address, last use.

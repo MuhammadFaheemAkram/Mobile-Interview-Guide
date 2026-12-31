@@ -207,6 +207,12 @@ To merge by field, the phone needs three things: the copy it started from, its o
 
 After the merge, the phone sends a **new** edit, based on version 8, with a new id. The old one was answered, so its id is used up. Remove the old outbox row and add the new one in one transaction, or a crash between the two loses the edit.
 
+Watch both cases, two different fields and then the same one:
+
+```play
+offline-edits-meet
+```
+
 When many people type in the same text at once, versions stop being enough. That is [Shared Editing](/system-design/more-cases/shared-editing).
 
 ## The first sync, and starting fresh

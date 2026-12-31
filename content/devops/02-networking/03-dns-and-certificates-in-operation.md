@@ -93,6 +93,12 @@ api.example.com.  3600  IN  A  198.51.100.40
 
 The truth has changed. The resolver counts down from 3593 and will repeat the old answer for almost an hour. Nothing "propagates": nobody sends the new value anywhere. Old copies simply run out, each at its own time.
 
+Here's a whole move, minute by minute:
+
+```play
+dns-change
+```
+
 Resolvers cache the answer "this name doesn't exist" as well. This is **negative caching**. Ask for a name one minute too early, and you've planted a problem:
 
 ```text

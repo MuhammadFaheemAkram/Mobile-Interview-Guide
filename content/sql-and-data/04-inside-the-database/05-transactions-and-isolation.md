@@ -95,6 +95,12 @@ The result is 7, though five tents were sold. That's the **lost update**. The ap
 
 With `set on_hand = on_hand - 3` the same order of steps gives 5. After the wait, B doesn't use its old view of the row. Postgres takes the newest version, checks the `where` **again** on it, and calculates from there.
 
+The same loss on a gift card, step by step, and three ways to stop it:
+
+```play
+lost-update
+```
+
 That second check has a side that surprises people. A table `shelf` has the rows (1, 9) and (2, 10):
 
 | | Session A | Session B |

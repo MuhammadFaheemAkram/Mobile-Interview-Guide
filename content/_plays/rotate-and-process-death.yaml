@@ -1,0 +1,74 @@
+title: "Rotate, get killed, swipe away: what is left"
+lanes:
+  run: { name: "Running", empty: "nothing" }
+  field: { name: "In the activity", empty: "nothing" }
+  vm: { name: "In the ViewModel", empty: "nothing" }
+  saved: { name: "In saved state", empty: "nothing" }
+  disk: { name: "On disk", empty: "nothing" }
+tokens:
+  p1: "process 1"
+  p2: "process 2"
+  p3: "process 3"
+  a1: "activity 1"
+  a2: "activity 2"
+  a3: "activity 3"
+  a4: "activity 4"
+  menu: "menu is open"
+  reviews: "20 reviews"
+  text: "my text"
+  stars: "4 stars"
+  old: "my review of May"
+states:
+  gone: { word: "destroyed", tone: off }
+  back: { word: "in the background", tone: wait }
+  held: { word: "copy at the system", tone: good }
+  again: { word: "loaded again", tone: on }
+frames:
+  - say: "You're writing a review in an app built with Compose. Whether the menu is open is a plain field of the activity. The ViewModel has 20 loaded reviews and your text. Your stars are in its `SavedStateHandle`. An older review is in the database."
+    board: { run: [p1, a1], field: [menu], vm: [reviews, text], saved: [stars], disk: [old] }
+  - say: "By default, a rotation destroys the activity, and its fields go with it. The process lives on, and the ViewModel is kept for the next activity."
+    guess:
+      ask: "You turn the phone. Which of these things are lost?"
+      options:
+        - { text: "The open menu", right: true, why: "It's the only thing that lives in the activity itself." }
+        - { text: "The open menu, the reviews and your text", why: "The ViewModel isn't part of the activity. It outlives a rotation." }
+        - { text: "None, because the process goes on", why: "The process does, but the activity is destroyed and built again." }
+    board: { run: [p1, "a1:gone"], field: [] }
+  - say: "A new activity gets the same ViewModel. Your text is there, and only the menu is closed. In a test, this looks perfect."
+    board: { run: [p1, a2] }
+  - say: "Your phone rings, and the app goes into the background. The activity is stopped, and the system gets a copy of the saved state. It gets nothing from the ViewModel's other fields."
+    board: { run: [p1, "a2:back"], saved: ["stars:held"] }
+  - say: "All memory of the process is gone, and `onCleared` wasn't even called. The system still has the copy of the saved state, and it remembers which screen was open."
+    guess:
+      ask: "During the call, the system needs memory and kills your process. Where is something left now?"
+      options:
+        - { text: "In the ViewModel, in saved state and on disk", why: "A ViewModel is kept in the memory of the process. It can't outlive it." }
+        - { text: "Only on disk", why: "The copy of the saved state is outside your process, at the system." }
+        - { text: "In saved state and on disk", right: true, why: "Both are outside the process, so its end doesn't touch them." }
+    board: { run: [], vm: [] }
+  - say: "You come back through Recents. The system starts a new process and opens the same screen, with your four stars. The ViewModel is a new one, and it's empty."
+    board: { run: [p2, a3], saved: [stars] }
+  - say: "The reviews come from the server a second time. Your text existed only in the old ViewModel, so the input box is empty. There's no crash and no report, only an annoyed user."
+    guess:
+      ask: "The new ViewModel loads the reviews again. What about the text that you had typed?"
+      options:
+        - { text: "It's back, as the system restores a ViewModel", why: "The system restores the activity and its saved state. It knows nothing about your ViewModel's fields." }
+        - { text: "It's gone, as no other place had it", right: true, why: "A server can send the reviews again. Nobody can send your text again." }
+        - { text: "It's back, as the ViewModel saved it when it ended", why: "Nothing runs at that moment. The process is simply killed." }
+    board: { vm: ["reviews:again"] }
+  - say: "So you keep the text in the `SavedStateHandle` as well, and play the same call again. After the kill, the stars and the text are both there."
+    board: { run: [p2, a3], vm: ["reviews:again"], saved: [stars, text] }
+  - say: "The swipe removes the task, and the system throws its saved state away. The ViewModel is lost too. On this phone the process ends as well. On others it may stay for a while, but that doesn't help you."
+    guess:
+      ask: "Now you swipe the app away in Recents. What will be there when you open it again?"
+      options:
+        - { text: "The stars, the text and the old review", why: "Saved state belongs to the task, and the swipe removes the task." }
+        - { text: "The old review", right: true, why: "Only what's on disk is left. For the system, a swipe means that you're done." }
+        - { text: "Nothing at all", why: "The database stays, as long as the app is installed and nobody clears its data." }
+    board: { run: [], vm: [], saved: [] }
+  - say: "You open the app from the launcher. It's a fresh start, with an empty form."
+    board: { run: [p3, a4], vm: ["reviews:again"] }
+  - say: "If a user would miss the text tomorrow, write it to disk as a draft while they type. Then it's there after the same swipe too. The stars are only one tap, so losing them is fine."
+    board: { disk: [old, text] }
+  - say: "The rule: what you can load again goes into the ViewModel. Small input, and what the user was doing, goes into saved state. What must not get lost goes on disk. Test it by killing the process, not only by turning the phone."
+    board: { disk: [old, text] }

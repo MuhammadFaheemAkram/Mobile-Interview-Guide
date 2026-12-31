@@ -279,7 +279,7 @@ It treats all hosts the same. For a laptop, isolation is cheap. For the database
 
 The alert may name a service account, and disabling that one can stop an application.
 
-A new password doesn't end existing sessions, so the attacker may stay logged in. And closing the alert means that nobody asks how it happened or which other machines are affected.
+A new password doesn't always end existing sessions, so the attacker may stay logged in. And closing the alert means that nobody asks how it happened or which other machines are affected.
 
 I'd limit the trigger to one well-tested rule, isolate laptops only, at most five an hour, exclude listed machines and accounts, end sessions, and leave the ticket open for a person.
 

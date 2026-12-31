@@ -1,0 +1,74 @@
+title: "A crash between the row and the commit"
+lanes:
+  log: { name: "Partition", empty: "empty" }
+  run: { name: "In the consumer", empty: "nothing" }
+  pos: { name: "Committed offset", empty: "none" }
+  table: { name: "Table", empty: "no rows" }
+tokens:
+  s0: "sale 0"
+  s1: "sale 1"
+  s2: "sale 2"
+  s3: "sale 3"
+  n0: "next: 0"
+  n2: "next: 2"
+  n4: "next: 4"
+states:
+  twice: { word: "twice", tone: bad }
+  lost: { word: "never written", tone: bad }
+facts:
+  rows: "Rows in the table"
+frames:
+  - say: "Four sales wait in one partition, at the offsets 0 to 3. The consumer takes two at a time, writes them into a table, and then commits its offset."
+    board: { log: [s0, s1, s2, s3], pos: [n0] }
+    facts: { rows: 0 }
+  - say: "It takes the first two. They stay in the partition as well, because reading deletes nothing."
+    board: { run: ["s0@c", "s1@c"] }
+  - say: "Two rows are written, and the consumer commits 2. The committed offset is the next one to read, not the last one that is done."
+    guess:
+      ask: "Sales 0 and 1 are in the table. The consumer commits. Which offset does it save?"
+      options:
+        - { text: "0, where this batch began", why: "Then a new start would read the same two again." }
+        - { text: "1, the last one it has written", why: "Then a new start would read sale 1 again." }
+        - { text: "2, the next one to read", right: true, why: "A new start reads from this number on, so it has to be the next one." }
+    board: { run: [], pos: [n2], table: ["s0@row", "s1@row"] }
+    facts: { rows: 2 }
+  - say: "The next two are written as well. The commit would come now."
+    board: { run: ["s2@c", "s3@c"], table: ["s0@row", "s1@row", "s2@row", "s3@row"] }
+    facts: { rows: 4 }
+  - say: "The process dies one moment before the commit. The four rows are safe in the table. In Kafka, the committed offset is still 2."
+    board: { run: [] }
+  - say: "The new process starts at offset 2 and takes sales 2 and 3 again. It has no idea that they're done."
+    guess:
+      ask: "The program is started again. What does it take from Kafka first?"
+      options:
+        - { text: "Sales 2 and 3", right: true, why: "Kafka only knows the committed offset, and that is 2." }
+        - { text: "Nothing, all four are in the table", why: "Kafka can't see your table. It only knows the committed offset." }
+        - { text: "Sales 0 and 1", why: "The commit after them worked, so they're behind the starting point." }
+    board: { run: ["s2@c", "s3@c"] }
+  - say: "It writes them a second time, and this time the commit works. Nothing is lost, but two sales are counted twice. This is at least once."
+    board: { run: [], pos: [n4], table: ["s0@row", "s1@row", "s2@row", "s3@row", "s2@again:twice", "s3@again:twice"] }
+    facts: { rows: 6 }
+  - say: "The team begins again with an empty table and changes the order: commit first, then write. Sales 0 and 1 went well. For 2 and 3, only the commit is done."
+    board: { run: ["s2@c", "s3@c"], pos: [n4], table: ["s0@row", "s1@row"] }
+    facts: { rows: 2 }
+  - say: "Two sales are missing, and no error tells you. They're still in the partition, but this consumer starts behind them. This is at most once."
+    guess:
+      ask: "The process dies at exactly this point and is started again. How many rows are in the table when it has caught up?"
+      options:
+        - { text: "Four, it writes the two rows now", why: "The two sales were only in its memory, and the memory is gone." }
+        - { text: "Two, and it stays like this", right: true, why: "The committed offset is 4, so it never asks for sales 2 and 3 again." }
+        - { text: "Six, two of them are doubles", why: "That was the other order. Here nothing had been written before the crash." }
+    board: { log: [s0, s1, "s2:lost", "s3:lost"], run: [] }
+  - say: "Back to the first order, with a new table: each sale number is allowed only once, and the insert says `on conflict do nothing`. The crash hits between the rows and the commit again."
+    board: { log: [s0, s1, s2, s3], pos: [n2], table: ["s0@row", "s1@row", "s2@row", "s3@row"] }
+    facts: { rows: 4 }
+  - say: "Sales 2 and 3 come again and are inserted again. The table already has their numbers, so nothing changes."
+    guess:
+      ask: "The new process takes sales 2 and 3 once more and inserts them. What happens in the table?"
+      options:
+        - { text: "It has six rows, as before", why: "This table has a key, and a sale number can't be in it twice." }
+        - { text: "The insert fails, and so does the next start", why: "Without `do nothing`, that would happen. Here a known number is skipped." }
+        - { text: "It stays at four rows", right: true, why: "Both numbers are known, so the insert skips them without an error." }
+    board: { run: ["s2@c", "s3@c"] }
+  - say: "Now the commit works too. The rule: write first, then commit, and make the write safe to repeat. The code ran twice for two sales, but the result looks like once."
+    board: { run: [], pos: [n4] }

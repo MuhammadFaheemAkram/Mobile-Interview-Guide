@@ -1,0 +1,115 @@
+title: "Two calls, one actor, two downloads"
+language: swift
+code: |
+  import Foundation
+
+  func download(_ name: String) async throws -> Data {
+      let url = URL(string: "https://example.com/\(name)")!
+      return try await URLSession.shared.data(from: url).0
+  }
+  actor Avatars {
+      var ready: [String: Data] = [:]
+      func get(_ name: String) async throws -> Data {
+          if let data = ready[name] { return data }
+          let data = try await download(name)
+          ready[name] = data
+          return data
+      }
+  }
+  actor SharedAvatars {
+      var tasks: [String: Task<Data, Error>] = [:]
+      func get(_ name: String) async throws -> Data {
+          if let t = tasks[name] { return try await t.value }
+          let task = Task { try await download(name) }
+          tasks[name] = task
+          return try await task.value
+      }
+  }
+lanes:
+  on: { name: "On the actor now", empty: "nobody, it's free" }
+  wait: { name: "Waiting", empty: "nobody" }
+  store: { name: "Stored in the actor", empty: "nothing" }
+  net: { name: "Downloads", empty: "none" }
+  done: { name: "Has the picture", empty: "nobody" }
+tokens:
+  list: "list"
+  header: "header"
+  late: "profile"
+  d1: "download 1"
+  d2: "download 2"
+  pic: "picture"
+  task: "task"
+states:
+  turn: { word: "wants to get in", tone: wait }
+  paused: { word: "paused at await", tone: off }
+  twice: { word: "written twice", tone: bad }
+  runs: { word: "running", tone: on }
+  ended: { word: "finished", tone: good }
+facts:
+  n: "Downloads started"
+frames:
+  - say: "The message list and the header of a chat want the same avatar at the same moment. Both call `get` on the actor `Avatars`. It runs one piece of code at a time. Say the list gets in first."
+    lines: [9]
+    board: { on: [list], wait: ["header:turn"] }
+    facts: { n: 0 }
+  - say: "Nothing is stored yet, so the list starts a download. At `await` its call is paused, in the middle of `get`."
+    lines: [10, 11]
+    board: { on: [], wait: ["list:paused", "header:turn"], net: [d1] }
+    facts: { n: 1 }
+  - say: "The actor is free while the list waits, so the header's call starts `get` too. This is reentrancy."
+    guess:
+      ask: "The list's call is paused in the middle of `get`. Can the header's call start `get` now?"
+      options:
+        - { text: "Yes, a paused call leaves the actor free", right: true, why: "The actor protects code that runs, not a call that waits at `await`." }
+        - { text: "No, one call to `get` has to end first", why: "That would be a lock around the whole method. An actor doesn't work like that." }
+        - { text: "No, it only lets in calls to other methods", why: "The actor doesn't look at which method it is. Any call may run now." }
+    lines: [9]
+    board: { on: [header], wait: ["list:paused"] }
+  - say: "The header sees an empty store and starts a second download of the same file. Then it's paused as well."
+    guess:
+      ask: "The header's call runs line 10. What does it find?"
+      options:
+        - { text: "The picture, because the list asked first", why: "The list has asked, but the picture is stored only after the download." }
+        - { text: "The running download, and it waits for that one", why: "`ready` holds finished pictures only. Nothing in the actor says that a download is running." }
+        - { text: "Nothing, so it starts a download too", right: true, why: "Line 12 hasn't run yet, so the check gives the same answer as before." }
+    lines: [10, 11]
+    board: { on: [], wait: ["list:paused", "header:paused"], net: [d1, d2] }
+    facts: { n: 2 }
+  - say: "The first download is ready. The list's call gets the actor back and stores the picture. That's too late for the header."
+    lines: [12]
+    board: { on: [list], wait: ["header:paused"], store: [pic], net: [d2] }
+  - say: "The second download is ready, and the header writes over the first picture. There was no data race, because the two calls never ran at the same moment. But after the `await`, the check in line 10 was out of date."
+    lines: [12]
+    board: { on: [header], wait: [], store: ["pic:twice"], net: [], done: [list] }
+  - say: "Now the same two calls go to `SharedAvatars`. It stores the task that downloads, not only the finished picture."
+    lines: [17, 18]
+    board: { on: [list], wait: ["header:turn"], store: [], net: [], done: [] }
+    facts: { n: 0 }
+  - say: "The list finds no task, makes one and stores it at once. There's no `await` between the check in line 19 and the store in line 21, so nobody can get in between."
+    lines: [19, 20, 21]
+    board: { store: ["task:runs"], net: [d1] }
+    facts: { n: 1 }
+  - say: "Only now does the list wait. The actor is free again, and the header gets in, just like the first time."
+    lines: [22]
+    board: { on: [header], wait: ["list:paused"] }
+  - say: "The header finds the task and waits for the same download. The actor is still reentrant. What changed is what the second call finds."
+    guess:
+      ask: "The header's call runs line 19 while the list waits. How many downloads will there be?"
+      options:
+        - { text: "Two, because the actor let the second call in again", why: "It did get in. But this time it finds something in the store." }
+        - { text: "One, because both calls wait for the same task", right: true, why: "The task was stored before the first `await`, so the second call can see it." }
+        - { text: "One, because the header stays outside until it's over", why: "It's already inside. The actor was free while the list waited." }
+    lines: [19]
+    board: { on: [], wait: ["list:paused", "header:paused"] }
+  - say: "The download ends, and both calls get the same data from one task. The task stays in the store, now with its result."
+    lines: [19, 22]
+    board: { wait: [], store: ["task:ended"], net: [], done: [list, header] }
+  - say: "It gets the stored result. In real code, remove a failed task, so that the next call can try again. The rule: leave no `await` between a check and its change, and look at the state again after every `await`."
+    guess:
+      ask: "A minute later, the profile screen asks for the same avatar. The task has ended. What happens?"
+      options:
+        - { text: "A new download starts, because the task is over", why: "The task has ended, but it's still in the store and keeps its result." }
+        - { text: "An error, because both callers have taken the value", why: "You can read `task.value` as often as you like. It doesn't get used up." }
+        - { text: "It gets the picture, without a new download", right: true, why: "`task.value` of a finished task returns its result right away." }
+    lines: [19]
+    board: { done: [list, header, late] }

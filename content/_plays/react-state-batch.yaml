@@ -1,0 +1,113 @@
+title: "Three setters, one timer and an old value"
+language: tsx
+code: |
+  import { useEffect, useState } from 'react';
+  import { Text } from 'react-native';
+
+  export function SeatPicker() {
+    const [seats, setSeats] = useState(4);
+
+    useEffect(() => {
+      console.log('effect', seats);
+    }, [seats]);
+
+    function onPress() {
+      setSeats(seats + 1);
+      setSeats(seats + 1);
+      setSeats((s) => s + 1);
+      console.log('pressed', seats);
+      setTimeout(() => setSeats(seats + 1), 1000);
+    }
+
+    return <Text onPress={onPress}>{seats}</Text>;
+  }
+lanes:
+  run: { name: "Running now", empty: "nothing" }
+  queue: { name: "Updates in the queue", empty: "empty" }
+  timers: { name: "Timers", empty: "none" }
+  screen: { name: "On the screen", empty: "nothing" }
+  out: { name: "Printed", empty: "nothing yet" }
+tokens:
+  press: "onPress, seats is 4"
+  render: "SeatPicker, seats is 6"
+  effect: "effect, seats is 6"
+  late: "timer, seats is 4"
+  r1: "replace with 5"
+  r2: "replace with 5"
+  add: "add 1 to the result"
+  r3: "replace with 5"
+  s4: "4"
+  s6: "6"
+  s5: "5"
+  s7: "7"
+  p1: "effect 4"
+  p2: "pressed 4"
+  p3: "effect 6"
+  p4: "effect 5"
+  p5: "effect 7"
+facts:
+  renders: "Renders"
+frames:
+  - say: "This is a release build. The first render is done: `seats` is 4, the screen shows 4, and the effect has run once."
+    lines: [5, 8, 19]
+    board: { screen: [s4], out: [p1] }
+    facts: { renders: 1 }
+  - say: "You press. This `onPress` was made in the first render, so its `seats` is 4 and stays 4. The first setter puts \"replace with 5\" into the queue. Nothing renders yet."
+    lines: [11, 12]
+    board: { run: [press], queue: [r1] }
+  - say: "The same entry again. Two calls, but both ask for the same number."
+    guess:
+      ask: "The next line is `setSeats(seats + 1)` once more. What does it put into the queue?"
+      options:
+        - { text: "\"replace with 6\"", why: "The first setter didn't change `seats`. In this function it's still 4." }
+        - { text: "\"replace with 5\"", right: true, why: "`seats` is a constant of this render: 4 + 1 is 5 each time." }
+        - { text: "Nothing, because 5 is already in the queue", why: "React doesn't look for duplicates. It adds each update." }
+    lines: [13]
+    board: { queue: [r1, r2] }
+  - say: "The third setter gets a function. React doesn't call it yet. It stores the function in the queue: take the result so far and add 1."
+    lines: [14]
+    board: { queue: [r1, r2, add] }
+  - say: "It prints 4. The setters have only filled the queue, and the function that runs now still belongs to the first render."
+    guess:
+      ask: "Three setters have been called. What does `console.log('pressed', seats)` print?"
+      options:
+        - { text: "`pressed 4`", right: true, why: "A setter never changes the constant in the function that is running." }
+        - { text: "`pressed 5`", why: "5 is waiting in the queue. `seats` in this function is still 4." }
+        - { text: "`pressed 6`", why: "6 will be the result later. Nobody has worked through the queue yet." }
+    lines: [15]
+    board: { out: [p1, p2] }
+  - say: "The last line starts a timer. Its function was made here, so it holds the `seats` of this render, which is 4. Then `onPress` ends."
+    lines: [16, 17]
+    board: { run: [], timers: [late] }
+  - say: "React calls `SeatPicker` once for all three updates. That's batching. `useState` goes through the queue: replace with 5, replace with 5, add 1. The screen hasn't changed yet."
+    guess:
+      ask: "Now React renders. The queue holds: replace with 5, replace with 5, add 1 to the result. Which value does `useState` return?"
+      options:
+        - { text: "7, one more for each setter", why: "The second entry replaces 5 with 5, so it adds nothing." }
+        - { text: "5, because all three setters started from 4", why: "The third one doesn't use 4. It gets the result of the entries before it." }
+        - { text: "6, from the last two entries", right: true, why: "The result so far is 5, and the function adds 1 to it." }
+    lines: [4, 5, 19]
+    board: { run: [render], queue: [] }
+    facts: { renders: 2 }
+  - say: "The commit applies the result, and the screen shows 6. You never saw a 5, because it was only a step on the way."
+    lines: [19]
+    board: { run: [], screen: [s6] }
+  - say: "After the commit, the effect runs, because `seats` has changed. It was made in the new render, so it sees 6."
+    lines: [7, 8, 9]
+    board: { run: [effect], out: [p1, p2, p3] }
+  - say: "The timer's function is still the one from the first render, with 4 in it. It puts \"replace with 5\" into the queue, so the screen will go back from 6 to 5."
+    guess:
+      ask: "One second has passed. The timer runs `setSeats(seats + 1)`, and the screen shows 6. What will it show next?"
+      options:
+        - { text: "5", right: true, why: "The timer holds the old `seats`: 4 + 1. It knows nothing of the 6." }
+        - { text: "7", why: "It would, if the function read the newest value. This one holds the value from its own render." }
+        - { text: "6, because the component has rendered since", why: "A new render makes new functions, but it doesn't cancel an old timer." }
+    lines: [16]
+    board: { run: [late], timers: [], queue: [r3] }
+  - say: "React renders, commits and runs the effect again. One old value has removed a seat, and there was no error."
+    lines: [5, 8, 19]
+    board: { run: [], queue: [], screen: [s5], out: [p1, p2, p3, p4] }
+    facts: { renders: 3 }
+  - say: "With `setSeats((s) => s + 1)` in the timer, the same press ends at 7. The rule: does the next value depend on the last one? Then hand over a function, above all in timers and other late callbacks."
+    lines: [16]
+    board: { screen: [s7], out: [p1, p2, p3, p5] }

@@ -104,6 +104,12 @@ A RAG answer is a chain, and it is as good as its weakest link:
 
 Look at the last column: from outside, the different failures look the same. So the first question about a bad answer is always: **was the right passage in the prompt?** If not, no change of prompt or model will help. If yes, search is innocent.
 
+Here is one question whose passage is found and then lost:
+
+```play
+rag-question
+```
+
 ### Do you need it at all?
 
 Models now read very long inputs. If your documents are small, you can send all of them with every question. No splitting, no index, and nothing can be missed by a search.

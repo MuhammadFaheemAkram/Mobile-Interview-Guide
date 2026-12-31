@@ -452,7 +452,7 @@ Block the account, end the sessions, export settings and logs, remove what was a
 
 ### Q93. What can survive a password reset?
 
-Open sessions, connected apps, added login methods and devices, app passwords, mail rules, forwarding and delegates. Check each one.
+Some open sessions, connected apps, added login methods and devices, app passwords, mail rules, forwarding and delegates. Check each one.
 
 ### Q94. 60,000 euros went to a false account this morning. First call?
 
