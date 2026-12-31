@@ -82,6 +82,8 @@ A Swift `weak var` stores a pointer **to the side table**, not to the object. Re
 
 This design, introduced in Swift 4, means the object's own memory can be freed as soon as the strong and unowned counts allow it. Only the small side table entry stays until the last weak reference is overwritten or destroyed. Before Swift 4, weak references pointed straight at the object, so a deinitialised object stayed allocated as a "zombie" until every weak reference had been read or cleared.
 
+All of this is about plain Swift classes. A class that inherits from an Objective-C class, such as a view controller, is counted by the Objective-C runtime, so its `weak` and `unowned` references go through that runtime's own weak table. What your code sees is the same: `nil` from `weak`, and a crash from `unowned`.
+
 Objective-C does it the other way round. `__weak` variables point at the object, and the runtime registers the **address of each weak variable** in a global weak table keyed by the object. When the object deallocates, the runtime walks that table and eagerly writes `nil` into every registered variable. That is why `objc_storeWeak` and `objc_loadWeakRetained` are relatively expensive: they take a lock on a striped side table.
 
 ### The object lifecycle
