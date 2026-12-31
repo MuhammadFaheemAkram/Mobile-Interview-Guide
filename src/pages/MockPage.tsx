@@ -757,7 +757,7 @@ function MockCheck({ platform, mock }: { platform: Platform; mock: Mock }) {
             <h2 id="mock-follow" className={`text-xl ${heading}`}>
               The follow-ups
             </h2>
-            <p className={`mt-1 ${muted}`}>Open the answer, then say how close you were. Left open, it counts as missed.</p>
+            <p className={`mt-1 ${muted}`}>Open the answer, then say how close you were. Without a mark it counts as missed.</p>
             <ol className="mt-5 space-y-8">
               {asked.map((next, place) => (
                 <li key={next.id} className="space-y-3 border-t border-slate-200 pt-5 dark:border-slate-800">
