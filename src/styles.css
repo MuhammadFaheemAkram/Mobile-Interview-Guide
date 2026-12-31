@@ -1094,8 +1094,8 @@ pre {
 /* Long code keeps to a window of its own, so that the board below stays in sight. */
 .play__code {
   @apply relative overflow-y-auto border-t;
-  max-height: clamp(9.5rem, 28vh, 24rem);
-  scroll-margin-top: calc(var(--header-h) + 0.5rem);
+  max-height: clamp(9.5rem, 25vh, 24rem);
+  scroll-margin-top: var(--header-h);
   border-color: var(--line);
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;

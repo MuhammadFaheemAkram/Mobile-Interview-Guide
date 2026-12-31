@@ -125,7 +125,7 @@ function Player({ play }: { play: PlayData }) {
   useEffect(() => {
     const [all, part] = [codeBox.current, stage.current];
     if (answer === undefined || !part) return;
-    const room = window.innerHeight - 88;
+    const room = window.innerHeight - 64;
     const behavior = calm() ? 'auto' : 'smooth';
     if (all && all.offsetHeight + part.offsetHeight < room) all.scrollIntoView?.({ block: 'start', behavior });
     else part.scrollIntoView?.({ block: part.offsetHeight < room ? 'nearest' : 'end', behavior });
