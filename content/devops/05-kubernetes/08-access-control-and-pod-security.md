@@ -3,6 +3,7 @@ title: Access Control and Pod Security
 summary: "Who may do what in a cluster, how a harmless-looking right leads to every Secret, and the settings that keep one hacked pod from becoming a hacked cluster."
 level: senior
 tags: [kubernetes, security, rbac, pod-security, network-policy]
+checked: 2026-12-27
 ---
 
 ## Overview

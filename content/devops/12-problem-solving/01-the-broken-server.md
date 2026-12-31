@@ -3,6 +3,7 @@ title: The Broken Server
 summary: "Twelve troubleshooting rounds on one Linux server, played as in an interview: the symptom, what you type, what comes back, the cause, the fix, and how it stays fixed."
 level: core
 tags: [linux, troubleshooting, incidents, networking, interview-practice]
+checked: 2026-12-27
 ---
 
 ## Overview

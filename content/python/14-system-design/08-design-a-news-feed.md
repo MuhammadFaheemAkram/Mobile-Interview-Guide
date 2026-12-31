@@ -3,6 +3,7 @@ title: Design a News Feed
 summary: "The home timeline of a social app: when to prepare feeds at write time, when to build them at read time, how to page and rank them, and what a celebrity with 5 million followers breaks."
 level: senior
 tags: [system-design, feed, fan-out, redis, sqlalchemy, ranking]
+checked: 2026-12-23
 ---
 
 ## Overview

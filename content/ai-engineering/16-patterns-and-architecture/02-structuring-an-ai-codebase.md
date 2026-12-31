@@ -3,6 +3,7 @@ title: Structuring an AI Codebase
 summary: "Where prompts, model settings, provider code and evals live, how to keep your business rules free of SDKs, and how to get there from one long script in small steps."
 level: senior
 tags: [ai, architecture, project-structure, fastapi, evals]
+checked: 2026-12-23
 ---
 
 ## Overview

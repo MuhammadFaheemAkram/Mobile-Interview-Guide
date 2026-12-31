@@ -3,6 +3,7 @@ title: Frameworks and Standards
 summary: "NIST CSF 2.0, CIS Controls, ISO 27001, SOC 2, NIS2 and DORA in plain words: which is a language, a list, a certificate, a report or a law, who needs which, and what an auditor really looks at."
 level: core
 tags: [cyber-security, nist-csf, iso-27001, soc-2, nis2, compliance]
+checked: 2026-12-30
 ---
 
 ## Overview

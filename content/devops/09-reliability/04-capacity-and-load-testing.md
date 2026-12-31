@@ -3,6 +3,7 @@ title: Capacity and Load Testing
 summary: "How much is enough, how to test it without fooling yourself, how to read the result, and how to break things on purpose before they break alone."
 level: senior
 tags: [capacity, load-testing, k6, performance, autoscaling, chaos-engineering]
+checked: 2026-12-27
 ---
 
 ## Overview

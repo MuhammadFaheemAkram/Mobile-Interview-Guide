@@ -3,6 +3,7 @@ title: Application & Process Model
 summary: How Android creates and kills app processes, what Zygote, the Application object and the main thread are, how the sandbox and Binder IPC work, how process importance decides who dies, what process death really means, and how ApplicationExitInfo tells you why your app died.
 level: core
 tags: [android, kotlin, process, zygote, application, binder, sandbox, low-memory-killer, process-death, applicationexitinfo]
+checked: 2026-12-23
 ---
 
 ## Overview

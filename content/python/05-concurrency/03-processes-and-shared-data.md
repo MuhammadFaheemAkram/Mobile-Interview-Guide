@@ -3,6 +3,7 @@ title: Processes and Shared Data
 summary: "Using several CPU cores from Python: how child processes start, what it costs to send data to them, and how to run them safely in a server."
 level: advanced
 tags: [python, multiprocessing, processes, pickle, shared-memory]
+checked: 2026-12-23
 ---
 
 ## Overview

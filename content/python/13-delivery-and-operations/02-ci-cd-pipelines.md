@@ -3,6 +3,7 @@ title: CI/CD Pipelines
 summary: "How to build a GitHub Actions pipeline for a FastAPI service: checks, tests with a real Postgres, one image, keyless cloud access, safe database steps, and a rollback you trust."
 level: advanced
 tags: [ci-cd, github-actions, deployment, oidc, security]
+checked: 2026-12-23
 ---
 
 ## Overview

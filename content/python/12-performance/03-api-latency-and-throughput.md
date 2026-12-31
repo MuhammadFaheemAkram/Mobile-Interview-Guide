@@ -3,6 +3,7 @@ title: API Latency and Throughput
 summary: "Percentiles, Little's law and the queue behind every slow API, then a practical way to find the time, load test, plan capacity and explain a p99 spike."
 level: senior
 tags: [performance, latency, throughput, load-testing, capacity]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Add-to-App
 summary: Embedding Flutter modules in large native iOS and Android apps, engine lifecycle and cost, engine groups, two-way communication, navigation and rollout.
 level: senior
 tags: [flutter, add-to-app, flutter-engine, engine-group, pigeon, architecture, ios, android]
+checked: 2026-12-23
 ---
 
 ## Overview

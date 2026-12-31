@@ -3,6 +3,7 @@ title: Permissions & Privacy
 summary: Install-time, runtime and special permissions, the request flow with the Activity Result API, rationale and permanent denial, one-time and auto-reset grants, photo and contact pickers, location and notification permissions, Android 17 privacy changes and privacy by design.
 level: core
 tags: [android, kotlin, permissions, privacy, runtime-permissions, photo-picker, location, android-17]
+checked: 2026-12-23
 ---
 
 ## Overview

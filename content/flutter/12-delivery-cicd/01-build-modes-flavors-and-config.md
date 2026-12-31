@@ -3,6 +3,7 @@ title: Build Modes, Flavors & Configuration
 summary: Debug, profile and release modes, flavors on Android and iOS, dart-define configuration, white-label builds, signing, versioning and obfuscation.
 level: advanced
 tags: [flutter, build, flavors, dart-define, signing, versioning, obfuscation, white-label]
+checked: 2026-12-23
 ---
 
 ## Overview

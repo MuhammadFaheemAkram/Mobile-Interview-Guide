@@ -3,6 +3,7 @@ title: Building a RAG Service with FastAPI
 summary: "A complete small service in steps: tables, upload endpoint, background worker, hybrid search and a streamed answer with sources, tested on Postgres without calling a model."
 level: advanced
 tags: [ai, rag, fastapi, postgres, streaming, workers]
+checked: 2026-12-23
 ---
 
 ## Overview

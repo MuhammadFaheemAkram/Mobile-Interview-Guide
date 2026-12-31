@@ -3,6 +3,7 @@ title: Modern Kotlin 2.x & the K2 Compiler
 summary: What K2 changed under the hood, the Kotlin 2.0 to 2.5 language features with their stability as of December 2026, compiler plugins and KSP vs kapt, opt-in APIs, and how to migrate a large Android codebase.
 level: senior
 tags: [android, kotlin, k2, compiler, context-parameters, ksp, compiler-plugins, migration]
+checked: 2026-12-23
 ---
 
 ## Overview

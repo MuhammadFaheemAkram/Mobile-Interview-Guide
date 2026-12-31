@@ -3,6 +3,7 @@ title: ART, DEX & Compilation
 summary: From Dalvik to ART, the DEX format and multidex, D8 and R8, how ART mixes interpretation, JIT and profile-guided AOT, cloud and Baseline Profiles, Zygote and app process creation, class loading and verification, method counts, and what all of it means for startup.
 level: advanced
 tags: [android, art, dex, d8, r8, jit, aot, baseline-profiles, zygote, class-loading, startup]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Exception Handling & Supervision
 summary: How exceptions travel up the Job tree, launch versus async, the rules for CoroutineExceptionHandler, coroutineScope versus supervisorScope, SupervisorJob and the SupervisorJob-passed-to-launch mistake, exceptions in viewModelScope, aggregated and suppressed exceptions, where try/catch belongs, and Result types around coroutines.
 level: advanced
 tags: [android, kotlin, coroutines, exceptions, supervision, SupervisorJob, CoroutineExceptionHandler, error-handling]
+checked: 2026-12-23
 ---
 
 ## Overview

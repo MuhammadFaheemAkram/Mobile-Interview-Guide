@@ -3,6 +3,7 @@ title: Logging, Metrics and Tracing
 summary: "How to see what a running service does: structured logs with structlog, metrics and percentiles, OpenTelemetry traces, SLOs with error budgets, useful alerts and calm incident work."
 level: senior
 tags: [observability, structlog, opentelemetry, prometheus, slo, incidents]
+checked: 2026-12-23
 ---
 
 ## Overview

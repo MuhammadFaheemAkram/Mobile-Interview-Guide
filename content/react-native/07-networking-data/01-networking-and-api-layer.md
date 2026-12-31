@@ -3,6 +3,7 @@ title: Networking & the API Layer
 summary: How fetch really works in React Native (a web API on top of XMLHttpRequest and a native networking module), and how to build a typed, testable API layer with timeouts, cancellation, retries, token refresh and a clear error model.
 level: advanced
 tags: [react-native, networking, fetch, axios, api-client, auth, retries, openapi, typescript]
+checked: 2026-12-23
 ---
 
 ## Overview

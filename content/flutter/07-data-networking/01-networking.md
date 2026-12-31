@@ -3,6 +3,7 @@ title: Networking and API Clients
 summary: http vs dio, building an API client layer with interceptors, token refresh under concurrency, error mapping to Result types, serialization, GraphQL, gRPC, WebSockets, SSE, pagination and caching.
 level: advanced
 tags: [flutter, networking, dio, http, json, websockets, graphql, interceptors]
+checked: 2026-12-23
 ---
 
 ## Overview

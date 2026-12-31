@@ -3,6 +3,7 @@ title: Design a Payments & Wallet App
 summary: A senior Android case study for a wallet with balance, P2P transfers, Google Pay top-ups and a virtual card, covering idempotent exactly-once transfers, a Room outbox reconciled by WorkManager, Keystore and StrongBox device binding with key attestation, BiometricPrompt bound to a CryptoObject, Play Integrity, pinning, overlay and screen-capture defences, fraud step-up, encrypted offline history and compliance.
 level: senior
 tags: [android, kotlin, system-design, payments, wallet, security, keystore, biometricprompt, play-integrity, idempotency, workmanager]
+checked: 2026-12-23
 ---
 
 ## Overview

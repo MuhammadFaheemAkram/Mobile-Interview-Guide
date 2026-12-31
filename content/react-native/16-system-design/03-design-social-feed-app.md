@@ -3,6 +3,7 @@ title: "Design a Social Feed App in React Native"
 summary: A senior walk-through of a ranked, media-heavy home feed in React Native, covering the cursor API with feed sessions, a server cache plus normalised entity layer, FlashList v2 with heterogeneous recycled cells, an image pipeline sized per device, bounded video autoplay, optimistic likes, impression tracking, instant cold starts and an OTA-aware rollout.
 level: senior
 tags: [system-design, feed, flashlist, tanstack-query, expo-image, expo-video, optimistic-updates, performance, ota, react-native]
+checked: 2026-12-23
 ---
 
 ## Overview

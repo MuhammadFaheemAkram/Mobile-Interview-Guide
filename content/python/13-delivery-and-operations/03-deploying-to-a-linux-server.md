@@ -3,6 +3,7 @@ title: Deploying to a Linux Server
 summary: "How to run Python APIs on one Linux machine with systemd and Nginx: units, HTTPS, several apps by path, deploys without lost requests, memory, logs, and finding the cause of a 502 or 504."
 level: advanced
 tags: [linux, systemd, nginx, deployment, tls, operations]
+checked: 2026-12-23
 ---
 
 ## Overview

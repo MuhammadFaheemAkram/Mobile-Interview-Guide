@@ -3,6 +3,7 @@ title: Attacks on Identity
 summary: "Spraying, push fatigue, stolen tokens, device codes, consent screens and calls to the help desk: what each looks like in the login log, which control stops it, and why a password reset isn't the end."
 level: advanced
 tags: [identity, phishing, token-theft, password-spraying, detection]
+checked: 2026-12-30
 ---
 
 ## Overview

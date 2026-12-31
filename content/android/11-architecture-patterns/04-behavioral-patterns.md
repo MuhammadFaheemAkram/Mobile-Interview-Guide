@@ -3,6 +3,7 @@ title: Behavioral Design Patterns
 summary: Observer, strategy, state, command, chain of responsibility, template method, iterator, mediator, visitor and memento in Kotlin, shown on Flow and lifecycle observers, LayoutManagers and Arrangements, sealed state machines, WorkManager requests, OkHttp and touch dispatch, back handling, Lint visitors and saved state.
 level: advanced
 tags: [android, kotlin, design-patterns, behavioral, observer, strategy, state, command, chain-of-responsibility, visitor, memento]
+checked: 2026-12-23
 ---
 
 ## Overview

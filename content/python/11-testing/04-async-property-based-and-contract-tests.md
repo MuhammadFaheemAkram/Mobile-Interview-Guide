@@ -3,6 +3,7 @@ title: Async, Property-Based and Contract Tests
 summary: "How pytest runs async code and its event loops, how Hypothesis finds and shrinks bugs, and how contract tests stop an API from breaking installed mobile apps."
 level: advanced
 tags: [pytest, asyncio, hypothesis, contract-testing, openapi]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: The SwiftUI Layout System
 summary: The propose, choose, place negotiation, flexible and fixed views, frames, alignment, stacks and grids, geometry APIs, the Layout protocol with a full flow layout, and custom containers.
 level: advanced
 tags: [swiftui, layout, layout-protocol, geometry, alignment, stacks, containers]
+checked: 2026-12-23
 ---
 
 ## Overview

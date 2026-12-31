@@ -3,6 +3,7 @@ title: Debugging Kubernetes
 summary: "One method for any broken pod: find the stage where it stopped, ask the component that owns that stage, and know what Pending, CrashLoopBackOff, OOMKilled, no endpoints and NotReady really mean."
 level: core
 tags: [kubernetes, debugging, troubleshooting, kubectl, incidents]
+checked: 2026-12-27
 ---
 
 ## Overview

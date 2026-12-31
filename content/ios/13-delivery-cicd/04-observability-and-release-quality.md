@@ -3,6 +3,7 @@ title: Observability & Release Quality
 summary: How crash reports are produced and symbolicated, common crash and termination types, Xcode Organizer and MetricKit, os.Logger and signposts, analytics vs telemetry, feature flags, staged rollouts, kill switches, crash-free SLOs, bad-release incidents and App Review rejections.
 level: senior
 tags: [ios, observability, crash-reporting, metrickit, organizer, logging, signposts, feature-flags, release-health, incident-response, app-review]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Component Patterns & Error Boundaries
 summary: The composition patterns senior React Native engineers are expected to know (children and slots, compound components, render props, higher-order components, controlled and uncontrolled components, container and presentational split, headless hooks), how error boundaries catch render errors and what they miss, and how portals work in React Native.
 level: advanced
 tags: [react, patterns, composition, compound-components, render-props, hoc, error-boundaries, portals, react-native]
+checked: 2026-12-23
 ---
 
 ## Overview

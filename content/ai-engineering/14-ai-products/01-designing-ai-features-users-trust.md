@@ -3,6 +3,7 @@ title: Designing AI Features Users Trust
 summary: "How an AI feature should look and behave when it is slow, unsure or wrong: the states to design, drafts and undo, honest expectations, useful feedback, accessibility, and how to see if people really use it."
 level: core
 tags: [ai, ux, product, trust, accessibility, metrics]
+checked: 2026-12-23
 ---
 
 ## Overview

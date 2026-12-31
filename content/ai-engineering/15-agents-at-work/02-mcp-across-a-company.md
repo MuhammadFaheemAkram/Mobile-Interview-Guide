@@ -3,6 +3,7 @@ title: "MCP Across a Whole Company"
 summary: "From one MCP server to a hundred: a register that says who may publish and use, one company sign-in, a gateway that refuses as well as hides, reviewed descriptions, and the laptops it never sees."
 level: senior
 tags: [ai, agents, mcp, gateway, security, governance]
+checked: 2026-12-31
 ---
 
 ## Overview

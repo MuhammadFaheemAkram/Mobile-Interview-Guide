@@ -3,6 +3,7 @@ title: Safe Schema Changes
 summary: "Change a big live table without a pause: which statements only touch the catalogue, which scan or rewrite everything, why a 2 ms change can still stop the site, and the order of steps that avoids it."
 level: senior
 tags: [postgres, migrations, locks, ddl, zero-downtime]
+checked: 2026-12-30
 ---
 
 ## Overview

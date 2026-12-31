@@ -15,6 +15,7 @@ from:
   react-native:
     - performance-debugging/startup-time-bundle-size-and-memory: "How do you find a memory leak in the JavaScript heap?"
     - performance-debugging/debugging-and-profiling-tools: "How do you find a native memory leak in a React Native app?"
+checked: 2026-12-24
 ---
 
 First I prove that it is a leak. I open and close one screen ten times and count how many copies of it are still alive. Memory that rises and then settles is usually a cache. One more copy per visit is a leak. Then I follow the references that keep a copy alive, and the last link is almost always something long-lived that was never told to stop.

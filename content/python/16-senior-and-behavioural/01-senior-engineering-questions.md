@@ -3,6 +3,7 @@ title: Senior Engineering Questions
 summary: "How to answer judgement questions on frameworks, async, refactoring, estimates, incidents and mentoring, and how to talk honestly about a move from mobile to backend."
 level: senior
 tags: [python, leadership, architecture, mentoring, career]
+checked: 2026-12-23
 ---
 
 ## Overview

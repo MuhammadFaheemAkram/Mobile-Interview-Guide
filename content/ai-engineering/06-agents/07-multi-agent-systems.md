@@ -3,6 +3,7 @@ title: Multi-Agent Systems
 summary: "When several agents beat one, how supervisors, handoffs and agents as tools work, what the extra tokens cost, and why reading in parallel is easy but writing in parallel is not."
 level: senior
 tags: [ai, agents, multi-agent, orchestration, a2a]
+checked: 2026-12-23
 ---
 
 ## Overview

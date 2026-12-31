@@ -3,6 +3,7 @@ title: Flow Fundamentals & Operators
 summary: Cold flows from the interface up, builders, context preservation and flowOn, the operator families (transform, flatten, combine, time-based), backpressure with buffer, conflate and collectLatest, and exception transparency with catch, retry and onCompletion.
 level: advanced
 tags: [android, kotlin, coroutines, flow, operators, backpressure, flowon]
+checked: 2026-12-23
 ---
 
 ## Overview

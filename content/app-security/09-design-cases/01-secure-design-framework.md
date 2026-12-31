@@ -3,6 +3,7 @@ title: The Secure Design Framework
 summary: "Six steps with a clock for the security design round: what is worth stealing, where each attacker starts, a drawing with boundaries, one line per threat, two deep decisions, and how you'd notice."
 level: senior
 tags: [security, system-design, threat-modelling, interview, framework]
+checked: 2026-12-27
 ---
 
 ## Overview

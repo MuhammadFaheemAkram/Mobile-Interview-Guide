@@ -3,6 +3,7 @@ title: Autorelease Pools & Object Lifetimes
 summary: Deferred release in Objective-C and why it still matters in Swift, autorelease pools in loops, Unmanaged and Core Foundation ownership, memory warnings, NSCache and weak collections.
 level: advanced
 tags: [swift, objective-c, autorelease, unmanaged, core-foundation, nscache, memory]
+checked: 2026-12-23
 ---
 
 ## Overview

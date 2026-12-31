@@ -3,6 +3,7 @@ title: Reverse Engineering and Tampering
 summary: "What a stranger can read in your app file, what obfuscation and root checks really buy, how App Attest and Play Integrity work, and the decisions that only your server can make."
 level: senior
 tags: [mobile-security, reverse-engineering, obfuscation, app-attest, play-integrity, root-detection, ios, android]
+checked: 2026-12-27
 ---
 
 ## Overview

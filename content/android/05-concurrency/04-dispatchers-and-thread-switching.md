@@ -3,6 +3,7 @@ title: Dispatchers & Thread Switching
 summary: What a dispatcher really is, how Default and IO share one scheduler, Main versus Main.immediate on Android, Unconfined, limitedParallelism, executor-backed dispatchers, withContext and main-safety, flowOn, blocking calls and injecting dispatchers for tests.
 level: advanced
 tags: [android, kotlin, coroutines, dispatchers, withContext, limitedParallelism, main-safety, flowOn]
+checked: 2026-12-23
 ---
 
 ## Overview

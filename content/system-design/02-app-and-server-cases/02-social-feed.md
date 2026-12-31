@@ -10,6 +10,7 @@ joins:
   flutter: system-design/design-news-feed
   react-native: system-design/design-social-feed-app
   python: system-design/design-a-news-feed
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Cloud Logging and Detection
 summary: "What the cloud writes down by itself and what it doesn't, how to keep the log away from an intruder, what to alert on first, and one stolen key followed through the log query by query."
 level: core
 tags: [cloud, cloudtrail, detection, guardduty, logging]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Operation & OperationQueue
 summary: Operations as objects on top of GCD, dependencies, concurrency limits, priority and QoS, cooperative cancellation, writing a correct asynchronous Operation subclass, and how it all maps to Swift Concurrency.
 level: advanced
 tags: [ios, operation, operationqueue, concurrency, kvo, cancellation, dependencies]
+checked: 2026-12-23
 ---
 
 ## Overview

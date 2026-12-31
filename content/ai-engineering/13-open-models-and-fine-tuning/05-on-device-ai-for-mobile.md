@@ -3,6 +3,7 @@ title: On-Device AI for Mobile Apps
 summary: "Running models on the phone: Apple's Foundation Models, Gemini Nano through ML Kit, your own model with LiteRT-LM or Core AI, Flutter bridges, and how to split work between device and cloud."
 level: senior
 tags: [ai, on-device, ios, android, flutter, hybrid, privacy]
+checked: 2026-12-23
 ---
 
 ## Overview

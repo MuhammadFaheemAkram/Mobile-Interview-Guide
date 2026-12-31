@@ -3,6 +3,7 @@ title: Environments, Dependencies and uv
 summary: "How virtual environments, pyproject.toml, version specifiers and lock files fit together, and how to run a Python project with uv from laptop to production."
 level: core
 tags: [python, uv, dependencies, packaging, lock-files]
+checked: 2026-12-23
 ---
 
 ## Overview

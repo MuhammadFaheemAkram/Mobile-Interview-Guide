@@ -3,6 +3,7 @@ title: Dependency Injection & Modularisation
 summary: Dependency injection in TypeScript and React (parameters, factories, context, composition roots, scopes and lifetimes, containers and why most React Native teams skip them), then modularisation with feature packages, monorepo workspaces, public APIs, Metro configuration and boundary enforcement in CI.
 level: senior
 tags: [architecture, dependency-injection, composition-root, context, scopes, modularisation, monorepo, workspaces, eslint, boundaries, feature-modules]
+checked: 2026-12-23
 ---
 
 ## Overview

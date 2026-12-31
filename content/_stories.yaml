@@ -1,0 +1,238 @@
+# The reader's own stories: six kinds, what helps to remember one, and which kinds answer which question.
+# See docs/content-guide.md. Checked by: npm run check:content
+
+kinds:
+  - id: proud
+    title: "Work you're proud of"
+    about: "Something hard that worked, and you were a reason why."
+    remember:
+      - "What would have gone wrong last year if you hadn't been there?"
+      - "What do people still use that you built?"
+      - "Which problem took you longest to understand?"
+    next:
+      - "What was the hardest part, and why?"
+      - "How do you know that it worked?"
+      - "What would you do differently now?"
+  - id: mistake
+    title: "A mistake that was yours"
+    about: "Something went wrong, it cost something, and your part in it was real."
+    remember:
+      - "Which release would you like to take back?"
+      - "When did you have to say sorry at work?"
+      - "What do you check today that you didn't check two years ago?"
+    next:
+      - "When did you notice, and whom did you tell?"
+      - "Could it happen again today?"
+      - "How did the others take it?"
+  - id: conflict
+    title: "A disagreement"
+    about: "You and somebody else wanted different things, and you found a way on."
+    remember:
+      - "Who wanted your work done another way?"
+      - "When did you say no to a wish from product, design or a customer?"
+      - "Which decision did you follow although you'd have decided otherwise?"
+    next:
+      - "What was right about the other view?"
+      - "How do you work with this person today?"
+      - "What would have made you give in?"
+  - id: unclear
+    title: "Nobody knew the answer"
+    about: "The goal, the facts or the technology were unclear, and you had to start anyway."
+    remember:
+      - "Which project began with one sentence from somebody?"
+      - "When did you decide although numbers were missing?"
+      - "What did you have to learn in a few weeks?"
+    next:
+      - "How did you find out what people really needed?"
+      - "What did you leave out, and why?"
+      - "What made you change your mind on the way?"
+  - id: pressure
+    title: "Too little time"
+    about: "A deadline, an outage or too many wishes at once, and you chose what came first."
+    remember:
+      - "When did you cut something so that the rest was ready?"
+      - "Which evening did you spend on a repair?"
+      - "Which date did you miss, and when did you say so?"
+    next:
+      - "Who decided what to leave out?"
+      - "What did the hurry cost later?"
+      - "When did you warn people?"
+  - id: people
+    title: "You changed how others work"
+    about: "You helped somebody grow, or got people to do something new without being their boss."
+    remember:
+      - "Who got better at something because of you?"
+      - "Which habit in your team started with you?"
+      - "When did you tell somebody something that was hard to hear?"
+    next:
+      - "How did the person take it?"
+      - "Who didn't join in, and what did you do?"
+      - "What is left of it today?"
+
+# Invented, and the page says so. It shows how long each part is.
+example:
+  headline: "The login that locked out 4,000 people"
+  situation: "I worked on an app for a chain of gyms, with about 60,000 members. We released every two weeks."
+  task: "I had rebuilt the login, and I was the one who said that it was ready."
+  action: "On Monday morning the help desk called: some people couldn't sign in. I stopped the release first, and told my lead and the help desk what I knew. Then I looked for what these accounts had in common. All of them were from before 2019 and still had an old password format. I had only tested with new accounts. I added the missing case, tried it with twenty old accounts, and we released it the same evening."
+  result: "About 4,000 people were locked out for seven hours. Nobody lost data, and by Tuesday the calls had stopped."
+  lesson: "Since then I ask for a sample of the oldest real accounts before I touch a login. And a release starts with 5% of the people."
+
+# The questions about the past on each track's page, word for word, with the kinds of story that answer them. The best kind comes first.
+questions:
+  ios/senior-behavioral/behavioral-star:
+    - "Ownership: Tell me about a time you took responsibility for something outside your role.": [proud, unclear]
+    - "Ownership: What is the achievement you are most proud of?": [proud]
+    - "Conflict: Tell me about a disagreement with a teammate on a technical decision.": [conflict]
+    - "Conflict: Tell me about working with someone you found difficult.": [conflict]
+    - "Failure: Tell me about a time you failed.": [mistake]
+    - "Failure: Tell me about a decision that turned out to be wrong.": [mistake]
+    - "Influence: Tell me about a time you convinced another team to change how they work.": [people]
+    - "Influence: Tell me about a time you changed your manager's mind.": [people, conflict]
+    - "Ambiguity: Tell me about a project where the requirements were unclear.": [unclear]
+    - "Ambiguity: Tell me about a decision you made without enough data.": [unclear]
+    - "Mentoring: Tell me about someone you helped grow.": [people]
+    - "Mentoring: Tell me about a time you gave difficult feedback.": [people]
+    - "Delivery under pressure: Tell me about a very tight deadline.": [pressure]
+    - "Delivery under pressure: Tell me about a time you missed a deadline.": [pressure, mistake]
+    - "Disagreeing with product: Tell me about a time you pushed back on a product request.": [conflict]
+    - "Disagreeing with product: Tell me about a time you shipped something you disagreed with.": [conflict]
+    - "Feedback: Tell me about the most useful critical feedback you have received.": [mistake]
+  android/senior-behavioral/behavioral-star:
+    - "Ownership: Tell me about a time you took responsibility for something outside your role.": [proud, unclear]
+    - "Ownership: What is the achievement you are most proud of?": [proud]
+    - "Ownership: Tell me about a time you noticed a risk others missed.": [proud, unclear]
+    - "Conflict: Tell me about a disagreement with a teammate on a technical decision.": [conflict]
+    - "Conflict: Tell me about working with someone you found difficult.": [conflict]
+    - "Conflict: Tell me about a time you disagreed with your manager.": [conflict]
+    - "Failure: Tell me about a time you failed.": [mistake]
+    - "Failure: Tell me about a production incident you were involved in.": [mistake, pressure]
+    - "Failure: Tell me about a decision that turned out to be wrong.": [mistake]
+    - "Influence: Tell me about a time you convinced another team to change how they work.": [people]
+    - "Ambiguity: Tell me about a project where the requirements were unclear.": [unclear]
+    - "Ambiguity: Tell me about a decision you made without enough data.": [unclear]
+    - "Ambiguity: Tell me about a time priorities changed in the middle of a project.": [unclear, pressure]
+    - "Mentoring: Tell me about someone you helped grow.": [people]
+    - "Mentoring: Tell me about a time you gave difficult feedback.": [people]
+    - "Mentoring: Tell me about an underperforming teammate.": [people]
+    - "Delivery under pressure: Tell me about a very tight deadline.": [pressure]
+    - "Delivery under pressure: Tell me about a time you missed a deadline.": [pressure, mistake]
+    - "Disagreeing with product: Tell me about a time you pushed back on a product request.": [conflict]
+    - "Disagreeing with product: Tell me about a time you shipped something you disagreed with.": [conflict]
+    - "Feedback: Tell me about the most useful critical feedback you have received.": [mistake]
+  flutter/senior-behavioral/behavioral-star:
+    - "Tell me about a time you disagreed with a teammate on a technical decision.": [conflict]
+    - "Tell me about a conflict with a product manager or designer.": [conflict]
+    - "Tell me about a time you had to work with someone difficult.": [conflict]
+    - "Tell me about a time you failed.": [mistake]
+    - "Tell me about a production incident you were involved in.": [mistake, pressure]
+    - "Tell me about a decision you made that turned out to be wrong.": [mistake]
+    - "Tell me about a time you went beyond your role.": [proud, unclear]
+    - "Tell me about something you are most proud of.": [proud]
+    - "Tell me about a time you noticed a risk others missed.": [proud, unclear]
+    - "Tell me about a time you convinced a team to adopt your idea without being their manager.": [people]
+    - "Tell me about a time you changed your manager's mind.": [people, conflict]
+    - "How have you improved engineering practices across teams?": [people]
+    - "Tell me about a project where the requirements were unclear.": [unclear]
+    - "Tell me about a time you had to make a decision without enough data.": [unclear]
+    - "Tell me about a time you had to deliver under a very tight deadline.": [pressure]
+    - "Tell me about a time you missed a deadline.": [pressure, mistake]
+    - "Tell me about the most useful critical feedback you have received.": [mistake]
+    - "Tell me about a time you gave difficult feedback.": [people]
+    - "Tell me about someone you helped grow.": [people]
+    - "Tell me about a time you led a team through a significant change.": [people]
+    - "Tell me about a time you had to deal with an underperforming team member.": [people]
+  react-native/senior-behavioral/behavioral-star:
+    - "Ownership: Tell me about a time you took responsibility for something outside your role.": [proud, unclear]
+    - "Ownership: What is the achievement you are most proud of?": [proud]
+    - "Cross-platform: Tell me about a time you chose, or rejected, a cross-platform approach.": [unclear, conflict]
+    - "Conflict: Tell me about a disagreement with a teammate on a technical decision.": [conflict]
+    - "Conflict: Tell me about working with someone you found difficult.": [conflict]
+    - "Failure: Tell me about a time you failed.": [mistake]
+    - "Failure: Tell me about a decision that turned out to be wrong.": [mistake]
+    - "Influence: Tell me about a time you convinced another team to change how they work.": [people]
+    - "Influence: Tell me about a time you changed your manager's mind.": [people, conflict]
+    - "Ambiguity: Tell me about a project where the requirements were unclear.": [unclear]
+    - "Ambiguity: Tell me about a decision you made without enough data.": [unclear]
+    - "Learning: Tell me about a time you had to learn a new technology quickly.": [unclear]
+    - "Learning: Tell me about leading people who knew more than you about a technology.": [people, unclear]
+    - "Mentoring: Tell me about someone you helped grow.": [people]
+    - "Mentoring: Tell me about a time you gave difficult feedback.": [people]
+    - "Delivery under pressure: Tell me about a very tight deadline.": [pressure]
+    - "Disagreeing with product: Tell me about a time you pushed back on a product request.": [conflict]
+    - "Feedback: Tell me about the most useful critical feedback you have received.": [mistake]
+  python/senior-and-behavioural/behavioural-questions-with-star:
+    - "Tell me about the hardest technical problem you solved.": [proud]
+    - "Tell me about a mistake that reached production.": [mistake]
+    - "Tell me about a disagreement with another engineer.": [conflict]
+    - "Tell me about a time you said no to a stakeholder.": [conflict]
+    - "Tell me about a project with unclear requirements.": [unclear]
+    - "Tell me about a deadline that was in danger.": [pressure]
+    - "Tell me about someone you helped to grow.": [people]
+    - "Tell me about a time you influenced a team that didn't report to you.": [people]
+    - "Tell me about hard feedback you received.": [mistake]
+    - "Tell me about something you had to learn quickly.": [unclear]
+    - "Describe a decision you would make differently today.": [mistake]
+  ai-engineering/senior-and-career/behavioural-questions-with-star:
+    - "Tell me about an AI project you are proud of.": [proud]
+    - "Tell me about a time when an automated system gave users a wrong answer.": [mistake]
+    - "Tell me about a time you decided against using AI.": [conflict, unclear]
+    - "A colleague wanted to release after a good demo. You didn't. What happened?": [conflict]
+    - "How did you explain uncertainty to someone who wanted a guarantee?": [unclear, people]
+    - "Tell me about a project where nobody could say what \"good\" means.": [unclear]
+    - "Tell me about a cost or performance problem you had to solve quickly.": [pressure, proud]
+    - "Describe a moment when you raised a privacy or safety concern.": [conflict, people]
+    - "Tell me about a time you changed your mind because of evidence.": [unclear, mistake]
+    - "How did you bring a sceptical team along?": [people]
+    - "Your work automated a part of someone's job. How did you deal with it?": [people, conflict]
+    - "Tell me about a problem that came from code written with an AI assistant.": [mistake]
+  devops/senior-and-behavioural/behavioural-questions-with-star:
+    - "Tell me about an outage that you handled.": [pressure, mistake]
+    - "Tell me about a time when you rolled something back although you wanted to fix it.": [pressure]
+    - "Tell me about something boring that you automated.": [proud]
+    - "Tell me about a problem where each team said that it's the other team's fault.": [conflict, unclear]
+    - "Tell me about an alert, report or dashboard that nobody looked at.": [proud, people]
+    - "Tell me about a time when you had to act without knowing enough.": [unclear, pressure]
+    - "Tell me about a tool or process that you introduced and nobody used.": [mistake, people]
+    - "Tell me about a time when you stopped or changed something because it wasn't secure.": [conflict, proud]
+    - "Tell me about something that only you knew how to do.": [people, mistake]
+    - "Tell me about a migration or upgrade that took much longer than planned.": [mistake, pressure]
+    - "Tell me about a time when you followed a decision that you didn't agree with.": [conflict]
+  app-security/senior-and-behavioural/behavioural-questions-with-star:
+    - "Tell me about a vulnerability that you found.": [proud]
+    - "Tell me about a security mistake that you made yourself.": [mistake]
+    - "Tell me about a time when you convinced people to do security work although they had no time.": [people]
+    - "Tell me about a time when you accepted less security than you wanted.": [conflict]
+    - "Tell me about a time when you raised an alarm and were wrong.": [mistake]
+    - "Tell me about a security finding against your own code.": [mistake]
+    - "Tell me about a time when something secret leaked.": [mistake, pressure]
+    - "Tell me about a disagreement with a security team or an auditor.": [conflict]
+    - "Tell me about a time when you taught others to work more securely.": [people]
+    - "Tell me about a time when you noticed that somebody had access that they shouldn't have had.": [proud, unclear]
+    - "Tell me about something that you removed to make a product safer.": [proud, conflict]
+  cyber-security/senior-and-behavioural/behavioural-questions-with-star:
+    - "Tell me about a time when you had to act before you knew what was going on.": [unclear, pressure]
+    - "Tell me about something that you missed or closed too early.": [mistake]
+    - "Tell me about a time when a protective measure of yours caused damage.": [mistake]
+    - "Tell me about a time when you had to give bad news to management.": [conflict, pressure]
+    - "Tell me about a time when somebody came to you with a mistake that they had made.": [people]
+    - "Tell me about a disagreement with an operations or IT team about a security change.": [conflict]
+    - "Tell me about a time when you got many people to change a habit.": [people, proud]
+    - "Tell me about a long night or a long incident. How did you keep going?": [pressure]
+    - "Tell me about a supplier or partner who didn't tell you the whole truth.": [conflict, unclear]
+    - "Tell me about something that you had to understand very quickly.": [unclear]
+    - "Tell me about a security tool or project that you stopped.": [conflict, unclear]
+  sql-and-data/senior-and-behavioural/behavioural-questions-with-star:
+    - "Tell me about a number you delivered that turned out to be wrong.": [mistake]
+    - "Tell me about a time when two people meant different things by the same word.": [unclear, conflict]
+    - "Tell me about a time when data was lost or doubled, and you had to repair it.": [mistake, pressure]
+    - "Tell me about a time when you talked somebody out of a report or dashboard.": [conflict, people]
+    - "Tell me about a slow query or report that you made fast.": [proud]
+    - "Tell me about an error in the data that nobody else had noticed.": [proud, unclear]
+    - "Tell me about a change of yours that broke somebody else's work.": [mistake]
+    - "Tell me about a time when you chose the simpler solution.": [conflict, proud]
+    - "Tell me about a time when the data contradicted an opinion of somebody important.": [conflict]
+    - "Tell me about a time when you were asked to make a number look better.": [conflict]
+    - "Tell me about explaining something technical to people who don't work in tech.": [people]
+    - "Tell me about something in SQL or data that you had to learn quickly.": [unclear]
+    - "Tell me about a time when you delivered something although you knew it wasn't complete.": [pressure]

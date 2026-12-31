@@ -3,6 +3,7 @@ title: "Design a Ride-Hailing App with Live Tracking in React Native"
 summary: The rider and driver apps in React Native end to end, with a clear line between what stays in JavaScript and what must be native, smooth driver markers without frame-rate work on the JS thread, background location as a native pipeline, a latest-wins socket stream, a versioned trip state machine, idempotent booking on poor networks, Live Activities and Android Live Updates, and OTA rules for an app people are riding in.
 level: senior
 tags: [system-design, ride-hailing, maps, location, websocket, background, turbomodules, fabric, state-machine, ota, react-native]
+checked: 2026-12-23
 ---
 
 ## Overview

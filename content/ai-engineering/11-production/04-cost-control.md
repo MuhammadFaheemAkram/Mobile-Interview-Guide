@@ -3,6 +3,7 @@ title: Cost Control
 summary: "Find out where the model money goes, cut it in the right order without hurting quality, and build the budgets and switches that stop a bad day from becoming a big bill."
 level: senior
 tags: [ai, cost, budgets, optimisation, production]
+checked: 2026-12-23
 ---
 
 ## Overview

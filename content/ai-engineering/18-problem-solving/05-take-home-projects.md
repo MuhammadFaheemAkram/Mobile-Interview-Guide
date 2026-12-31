@@ -3,6 +3,7 @@ title: Take-Home Projects
 summary: "Six realistic briefs for AI roles, how to cut them to a few hours, what the README, evals and cost section must say, a reviewer's checklist and one project worked in outline."
 level: senior
 tags: [ai, take-home, portfolio, evals, readme, interview-practice]
+checked: 2026-12-23
 ---
 
 ## Overview

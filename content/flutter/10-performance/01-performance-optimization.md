@@ -3,6 +3,7 @@ title: Performance Optimization
 summary: Frame budgets, telling UI-thread jank from raster-thread jank in DevTools, shrinking rebuild and repaint scope, avoiding saveLayer, lazy lists, images, startup time and measuring performance in CI.
 level: senior
 tags: [flutter, performance, devtools, rendering, jank, impeller]
+checked: 2026-12-23
 ---
 
 ## Overview

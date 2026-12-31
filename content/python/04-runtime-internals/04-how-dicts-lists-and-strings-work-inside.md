@@ -3,6 +3,7 @@ title: How Dicts, Lists and Strings Work Inside
 summary: "The data structures behind dict, set, list and str, so that you can explain each entry of the complexity table and spot the accidental quadratic loop."
 level: advanced
 tags: [python, data-structures, complexity, hashing, internals]
+checked: 2026-12-23
 ---
 
 ## Overview

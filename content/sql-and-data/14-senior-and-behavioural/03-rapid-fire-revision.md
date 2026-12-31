@@ -3,6 +3,7 @@ title: Rapid-Fire Revision
 summary: "120 short questions with answers you can say in ten seconds, in the order of the track, plus the defaults, sums and one-line queries to have ready before a data interview."
 level: core
 tags: [sql, data-engineering, revision, flashcards, postgres]
+checked: 2026-12-30
 ---
 
 ## Overview

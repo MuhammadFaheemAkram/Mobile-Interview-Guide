@@ -3,6 +3,7 @@ title: Security for Software Engineers
 summary: "One attack on a company with 60 people, from the first mail to the ransom note, told by what the defenders could have seen, with the part of the track that owns each step and the first ten things any company should do."
 level: core
 tags: [cyber-security, ransomware, defence-in-depth, detection, concept-map]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: State, Snapshots & State Hoisting
 summary: How Compose state really works, from MutableState and the MVCC snapshot system to remember, rememberSaveable and retain, derivedStateOf and snapshotFlow, and how to decide where each piece of state should live.
 level: advanced
 tags: [android, kotlin, compose, state, snapshots, state-hoisting, remember, viewmodel]
+checked: 2026-12-23
 ---
 
 ## Overview

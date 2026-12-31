@@ -3,6 +3,7 @@ title: Functions, Closures & Collections
 summary: First-class functions, parameters, tear-offs, closure capture, generators, lazy Iterables, collection literals, and the cost of each collection type.
 level: core
 tags: [dart, functions, closures, generators, iterable, collections, complexity]
+checked: 2026-12-23
 ---
 
 ## Overview

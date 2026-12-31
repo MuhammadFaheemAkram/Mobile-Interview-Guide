@@ -3,6 +3,7 @@ title: Value and Reference Types
 summary: Structs, enums, classes and actors, what value semantics really means, where values live in memory, and how copy-on-write keeps copies cheap.
 level: core
 tags: [swift, structs, classes, actors, enums, value-semantics, copy-on-write, memory]
+checked: 2026-12-23
 ---
 
 ## Overview

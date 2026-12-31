@@ -3,6 +3,7 @@ title: Offline-First & Sync
 summary: The database as single source of truth, read and write paths, write strategies, the outbox pattern drained by WorkManager, pull, push and delta sync, conflict resolution from last write wins to versions and CRDTs, the Now in Android approach, and how to test sync.
 level: senior
 tags: [android, kotlin, offline-first, sync, room, workmanager, outbox, conflict-resolution, crdt, architecture]
+checked: 2026-12-23
 ---
 
 ## Overview

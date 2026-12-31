@@ -9,6 +9,7 @@ joins:
   android: system-design/design-modular-super-app-platform
   flutter: system-design/design-white-label-super-app
   react-native: system-design/design-super-app-and-brownfield-platform
+checked: 2026-12-23
 ---
 
 ## Overview

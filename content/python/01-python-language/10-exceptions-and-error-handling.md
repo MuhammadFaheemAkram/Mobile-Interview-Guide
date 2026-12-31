@@ -3,6 +3,7 @@ title: Exceptions and Error Handling
 summary: "How exceptions travel through Python code, when to catch, translate or let them go, and how to design errors for a service that must be debugged at 3 a.m."
 level: core
 tags: [python, exceptions, error-handling, logging]
+checked: 2026-12-23
 ---
 
 ## Overview

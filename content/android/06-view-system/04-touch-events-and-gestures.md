@@ -3,6 +3,7 @@ title: Touch Events & Gestures
 summary: How a touch travels from the input driver to your View, the dispatch, intercept and consume rules, ACTION_CANCEL, disallow-intercept, nested scrolling, gesture detectors, velocity, touch slop and multi-touch pointers.
 level: advanced
 tags: [android, kotlin, views, touch, motionevent, gestures, nested-scrolling, velocitytracker, multitouch]
+checked: 2026-12-23
 ---
 
 ## Overview

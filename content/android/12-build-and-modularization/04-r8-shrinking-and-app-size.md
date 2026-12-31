@@ -3,6 +3,7 @@ title: R8, Shrinking & App Size
 summary: What R8 does to your code (tree shaking, optimisation, obfuscation), full mode and AGP 9's stricter keep rules, writing and debugging keep rules, reflection and serialization traps, resource shrinking, mapping files and retrace, and how to measure and reduce app size.
 level: advanced
 tags: [android, r8, proguard, keep-rules, shrinking, obfuscation, app-size, app-bundle, retrace]
+checked: 2026-12-23
 ---
 
 ## Overview

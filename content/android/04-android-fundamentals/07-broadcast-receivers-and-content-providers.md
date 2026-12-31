@@ -3,6 +3,7 @@ title: Broadcast Receivers & Content Providers
 summary: How broadcasts are delivered, manifest versus context-registered receivers, implicit broadcast limits, export flags, ordered broadcasts and goAsync, content providers, URIs and ContentResolver, FileProvider and URI grants, providers used for library initialisation and App Startup, and how to secure exported components.
 level: advanced
 tags: [android, kotlin, broadcast-receiver, content-provider, fileprovider, app-startup, security, ipc]
+checked: 2026-12-23
 ---
 
 ## Overview

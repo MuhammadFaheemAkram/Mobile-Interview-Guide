@@ -3,6 +3,7 @@ title: TLS and Certificates
 summary: "What TLS really promises an app, what happens in the handshake, who decides which certificates count, how client code quietly switches the protection off, and how to test that your client says no."
 level: core
 tags: [security, tls, certificates, mtls, post-quantum]
+checked: 2026-12-27
 ---
 
 ## Overview

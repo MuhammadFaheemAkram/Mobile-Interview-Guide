@@ -3,6 +3,7 @@ title: AI Words in Plain English
 summary: "80 AI terms explained in one plain sentence each and grouped by theme, the word pairs that people mix up, and how to explain twelve of them to someone who isn't technical."
 level: core
 tags: [ai, glossary, vocabulary, communication]
+checked: 2026-12-23
 ---
 
 ## Overview

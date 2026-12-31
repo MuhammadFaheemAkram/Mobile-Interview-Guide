@@ -3,6 +3,7 @@ title: Streaming, WebSockets, Files and Background Work
 summary: "What to do when one request and one JSON answer are not enough: SSE and JSON Lines with yield, WebSockets across several workers, direct uploads, and the limits of BackgroundTasks."
 level: advanced
 tags: [fastapi, websockets, sse, uploads, redis]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Observability & Release Quality
 summary: How JavaScript and native failures surface in a React Native app, error boundaries and global handlers, Sentry and Firebase Crashlytics compared, source maps with Hermes and debug IDs, native symbols, OTA-aware releases, performance monitoring with app start, TTID, TTFD and frozen frames, logging, analytics, feature flags, staged rollouts, release health SLOs and incident response.
 level: senior
 tags: [react-native, observability, crash-reporting, sentry, crashlytics, source-maps, hermes, error-boundaries, performance-monitoring, analytics, feature-flags, release-health, staged-rollout, incident-response]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Tokens and Context Windows
 summary: "Prices and limits are counted in tokens: how text is split, why some languages and code cost more, what happens at the limit, and how to plan a budget."
 level: core
 tags: [ai, tokens, bpe, context-window, cost]
+checked: 2026-12-23
 ---
 
 ## Overview

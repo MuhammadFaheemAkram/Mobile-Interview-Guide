@@ -3,6 +3,7 @@ title: The iOS System Design Framework
 summary: A time-boxed framework for the 45 to 60 minute iOS design round, a reference client architecture, the standard building blocks, the numbers that matter on a phone, and how to argue trade-offs at senior level.
 level: senior
 tags: [system-design, architecture, ios, concurrency, networking, persistence, background-tasks, interviews]
+checked: 2026-12-23
 ---
 
 ## Overview

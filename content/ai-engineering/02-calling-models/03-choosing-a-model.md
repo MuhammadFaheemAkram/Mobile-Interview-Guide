@@ -3,6 +3,7 @@ title: Choosing a Model
 summary: "How to pick a model with evidence: hard limits first, then a small test on your own cases, with a dated price table for OpenAI, Claude and Gemini."
 level: core
 tags: [ai, models, pricing, evaluation]
+checked: 2026-12-23
 ---
 
 ## Overview

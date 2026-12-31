@@ -3,6 +3,7 @@ title: Storage
 summary: "Where each kind of data lives on the phone and on the server, and which copy is the real one. How to choose a split key, move big files, and delete something everywhere."
 level: senior
 tags: [system-design, storage, postgres, sqlite, files]
+checked: 2026-12-23
 ---
 
 ## Overview

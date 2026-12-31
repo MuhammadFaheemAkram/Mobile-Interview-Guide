@@ -3,6 +3,7 @@ title: CPython, Bytecode and the Interpreter
 summary: "What happens between saving a .py file and seeing its result: the compiler, the code object, the evaluation loop, and why Python is slow at some things and fine at most."
 level: advanced
 tags: [python, cpython, bytecode, internals, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

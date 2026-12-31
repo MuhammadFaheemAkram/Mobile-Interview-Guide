@@ -3,6 +3,7 @@ title: Theming, Material 3 & Design Systems
 summary: How MaterialTheme and CompositionLocals carry colour, type, shape and motion through the tree, how dynamic colour and dark theme work, and how to build, scale and govern a custom design system with tokens and multipreview.
 level: advanced
 tags: [android, kotlin, compose, material3, theming, design-system, compositionlocal, dynamic-color, previews]
+checked: 2026-12-23
 ---
 
 ## Overview

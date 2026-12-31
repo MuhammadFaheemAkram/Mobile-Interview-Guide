@@ -3,6 +3,7 @@ title: "AI in Android Interviews"
 summary: "What a senior Android interview asks about AI today: working with coding agents and proving their Kotlin is right, Gemini Nano through ML Kit, and a ViewModel that streams an answer."
 level: senior
 tags: [android, ai, coding-agents, gemini-nano, viewmodel, streaming, senior]
+checked: 2026-12-27
 ---
 
 ## Overview

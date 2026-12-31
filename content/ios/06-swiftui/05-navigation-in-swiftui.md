@@ -3,6 +3,7 @@ title: Navigation in SwiftUI
 summary: Data-driven navigation with NavigationStack and NavigationPath, split views, every kind of modal presentation, tabs, a router for deep links, and mixing with UIKit navigation.
 level: advanced
 tags: [swiftui, navigation, navigationstack, deep-linking, router, sheets, tabs, state-restoration]
+checked: 2026-12-23
 ---
 
 ## Overview

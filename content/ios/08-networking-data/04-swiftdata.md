@@ -3,6 +3,7 @@ title: SwiftData
 summary: How SwiftData's macros, containers and contexts map onto the Core Data engine, plus queries, predicates, indexes, inheritance, background work with ModelActor, migrations, CloudKit and the limits that matter.
 level: advanced
 tags: [ios, swiftdata, persistence, swiftui, modelactor, migration, cloudkit, macros]
+checked: 2026-12-23
 ---
 
 ## Overview

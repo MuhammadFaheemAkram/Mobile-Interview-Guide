@@ -3,6 +3,7 @@ title: Deep Links, Extensions and Widgets
 summary: URL schemes versus universal links, a deep link routing architecture, the app extension model with App Groups and shared Keychain, share extensions, WidgetKit timelines and interactive widgets, App Intents, Spotlight and Handoff.
 level: advanced
 tags: [deep-links, universal-links, app-extensions, app-groups, widgetkit, app-intents, spotlight, handoff]
+checked: 2026-12-23
 ---
 
 ## Overview

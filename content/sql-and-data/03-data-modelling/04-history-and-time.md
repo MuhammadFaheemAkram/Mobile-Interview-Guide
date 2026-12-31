@@ -3,6 +3,7 @@ title: History and Time
 summary: "What was the price on Tuesday, who changed it, and what did we believe then? Status history, valid time and system time, temporal keys in Postgres 18, audit tables, and soft delete with its real cost."
 level: senior
 tags: [sql, postgres, data-modelling, history, temporal, audit, soft-delete]
+checked: 2026-12-30
 ---
 
 ## Overview

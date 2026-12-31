@@ -3,6 +3,7 @@ title: Kafka for Data Engineers
 summary: "A log cut into partitions: what keys, offsets, groups, lag, rebalances, retention and compaction really do, shown on a running broker, with the settings that lose data quietly."
 level: core
 tags: [kafka, streaming, partitions, consumer-groups, schema-registry]
+checked: 2026-12-30
 ---
 
 ## Overview

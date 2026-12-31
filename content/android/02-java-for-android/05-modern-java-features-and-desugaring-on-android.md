@@ -3,6 +3,7 @@ title: Modern Java Features & Desugaring
 summary: Java 8 to 21 features from an Android point of view, how D8 and R8 desugar language features, how core library desugaring backports java.time and streams, the difference between language level, JDK toolchain and API level, why there are no virtual threads, and Streams versus Kotlin collections and sequences.
 level: advanced
 tags: [android, java, desugaring, d8, r8, java-time, streams, records, toolchain, kotlin]
+checked: 2026-12-23
 ---
 
 ## Overview

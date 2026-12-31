@@ -3,6 +3,7 @@ title: CI/CD Pipelines
 summary: "How to design an Android pipeline from pull request to Play: stages and budgets, Gradle caching and configuration cache on CI, static analysis, unit, screenshot and instrumented tests on emulators, signing and upload with Gradle Play Publisher or fastlane, secrets, reproducible builds, branching and versioning automation."
 level: senior
 tags: [android, kotlin, ci-cd, github-actions, gradle, fastlane, gradle-play-publisher, detekt, ktlint, testing, release]
+checked: 2026-12-23
 ---
 
 ## Overview

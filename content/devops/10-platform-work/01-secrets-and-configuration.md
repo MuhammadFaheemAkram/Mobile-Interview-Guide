@@ -3,6 +3,7 @@ title: Secrets and Configuration
 summary: "Where secrets live, how they reach a process without a first password, how to rotate them with nobody noticing, and what to do in the hours after a key leaks."
 level: senior
 tags: [secrets, vault, secrets-manager, rotation, configuration]
+checked: 2026-12-27
 ---
 
 ## Overview

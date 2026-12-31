@@ -2,6 +2,7 @@ title: "The files are locked, on a Friday night"
 summary: "A bakery wholesaler, a text file that asks for money, and trucks that load at two. A ransomware case."
 level: hard
 minutes: 12
+checked: 2026-12-31
 order: 10
 tracks: [cyber-security, devops]
 topics:

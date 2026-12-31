@@ -3,6 +3,7 @@ title: Build Configuration, Environments & Signing
 summary: How a React Native app is configured for development, staging and production, where environment values really live, app variants in Expo and bare projects, release builds, iOS and Android signing, and versioning that survives CI and OTA.
 level: senior
 tags: [react-native, expo, eas, environments, app-variants, flavors, schemes, signing, keystore, versioning, build]
+checked: 2026-12-23
 ---
 
 ## Overview

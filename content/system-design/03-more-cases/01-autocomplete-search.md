@@ -4,6 +4,7 @@ summary: "Suggestions while you type, in about 100 ms, and never an answer to a 
 level: senior
 tags: [system-design, search, caching, latency, privacy]
 question: "Design the search box of a shopping app: suggestions should appear while people type."
+checked: 2026-12-23
 ---
 
 ## Overview

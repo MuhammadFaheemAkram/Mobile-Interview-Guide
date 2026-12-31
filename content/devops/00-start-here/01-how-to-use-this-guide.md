@@ -3,6 +3,7 @@ title: How to Use This Guide
 summary: "What DevOps, SRE, platform and cloud engineers do, how their interviews run, which sections fit which job, plans for 1, 2, 6 and 12 weeks with projects that cost cents, and one formula for any answer."
 level: core
 tags: [devops, sre, interview, study-plan, career]
+checked: 2026-12-27
 ---
 
 ## Overview

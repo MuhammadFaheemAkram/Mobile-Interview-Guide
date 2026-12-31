@@ -3,6 +3,7 @@ title: Design a Ticket Booking System
 summary: "A complete case study: a million people want 50,000 seats at 10:00. Seat holds that expire, no double booking, a fair waiting room in Redis, and payments that finish too late."
 level: senior
 tags: [system-design, booking, concurrency, postgres, redis, waiting-room]
+checked: 2026-12-23
 ---
 
 ## Overview

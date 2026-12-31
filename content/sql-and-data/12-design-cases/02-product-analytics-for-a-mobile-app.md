@@ -3,6 +3,7 @@ title: Product Analytics for a Mobile App
 summary: "From an event on a phone to a chart that people trust: events that arrive a week late, a nightly rebuild of eight days, one small table that saves most of the bill, and a renamed event that emptied a chart."
 level: senior
 tags: [data-engineering, analytics, events, mobile, system-design]
+checked: 2026-12-30
 ---
 
 ## Overview

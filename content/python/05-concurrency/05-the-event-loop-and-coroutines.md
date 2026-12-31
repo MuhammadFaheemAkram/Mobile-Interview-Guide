@@ -3,6 +3,7 @@ title: The Event Loop and Coroutines
 summary: "What a coroutine object really is, what await does, how one turn of the asyncio loop works, and why one blocking call freezes every user."
 level: core
 tags: [python, asyncio, event-loop, coroutines, uvloop]
+checked: 2026-12-23
 ---
 
 ## Overview

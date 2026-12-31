@@ -3,6 +3,7 @@ title: Behavioural Questions with STAR
 summary: "How a developer finds true security stories in code reviews, fixes and pentest reports, how to tell them without giving away a hole, and 14 behavioural questions with invented sample answers to adapt."
 level: senior
 tags: [application-security, behavioural, star, communication, career]
+checked: 2026-12-27
 ---
 
 ## Overview

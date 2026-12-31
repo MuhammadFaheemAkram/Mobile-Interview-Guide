@@ -3,6 +3,7 @@ title: Big Queries You Can Trust
 summary: "Why a total doubles without an error, what the grain of a query is, how to prove a number with small check queries, and how to review 120 lines of SQL that somebody else wrote."
 level: senior
 tags: [sql, grain, fan-out, data-quality, code-review, testing]
+checked: 2026-12-30
 ---
 
 ## Overview

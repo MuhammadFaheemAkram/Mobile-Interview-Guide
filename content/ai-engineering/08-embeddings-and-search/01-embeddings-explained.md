@@ -3,6 +3,7 @@ title: Embeddings Explained
 summary: "How text becomes a list of numbers that captures meaning, how to compare those lists, and how to choose, pay for, cache and replace an embedding model."
 level: core
 tags: [ai, embeddings, similarity, search]
+checked: 2026-12-23
 ---
 
 ## Overview

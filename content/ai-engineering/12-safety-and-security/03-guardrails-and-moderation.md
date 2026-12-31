@@ -3,6 +3,7 @@ title: Guardrails and Moderation
 summary: "Checks before and after the model: rules, moderation services and grounding checks, what they cost in time and false alarms, and how to say no kindly."
 level: advanced
 tags: [ai, safety, guardrails, moderation]
+checked: 2026-12-23
 ---
 
 ## Overview

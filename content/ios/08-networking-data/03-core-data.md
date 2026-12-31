@@ -3,6 +3,7 @@ title: Core Data
 summary: The Core Data stack from the model to the SQLite file, faulting, contexts and their queues, merging, batch operations, migrations including staged migration, persistent history, CloudKit and performance.
 level: advanced
 tags: [ios, core-data, persistence, sqlite, concurrency, migration, cloudkit, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

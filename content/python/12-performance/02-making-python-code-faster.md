@@ -3,6 +3,7 @@ title: Making Python Code Faster
 summary: "The order in which to attack slow Python: do less work, choose a better structure, use built-ins, then move the hot loop to native code, with measured before and after examples."
 level: advanced
 tags: [python, performance, optimisation, caching, native-extensions]
+checked: 2026-12-23
 ---
 
 ## Overview

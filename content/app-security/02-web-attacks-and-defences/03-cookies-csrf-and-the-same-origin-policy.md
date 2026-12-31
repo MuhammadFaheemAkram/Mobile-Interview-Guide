@@ -3,6 +3,7 @@ title: Cookies, CSRF and the Same-Origin Policy
 summary: "What one website may do to another in the same browser: origin and site, what CORS really allows, how forged requests work, and the cookie flags and server checks that stop them."
 level: core
 tags: [csrf, cors, cookies, same-origin-policy, samesite]
+checked: 2026-12-27
 ---
 
 ## Overview

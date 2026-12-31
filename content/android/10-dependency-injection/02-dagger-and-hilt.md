@@ -3,6 +3,7 @@ title: Dagger & Hilt
 summary: The Dagger graph (components, modules, @Provides and @Binds, scopes, subcomponents, qualifiers, multibindings, assisted injection) and what it generates, then Hilt's components and hierarchy, entry points, ViewModels and workers, custom components, testing, KSP, build cost and the errors you will meet.
 level: advanced
 tags: [android, kotlin, dependency-injection, dagger, hilt, ksp, scopes, multibindings, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

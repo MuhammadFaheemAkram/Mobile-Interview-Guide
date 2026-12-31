@@ -3,6 +3,7 @@ title: Java & Kotlin Interop
 summary: "How Java and Kotlin see each other in one codebase: platform types and nullability annotations, the JVM annotations that shape Kotlin APIs for Java callers, statics, properties, wildcards, SAM conversions, lambdas, suspend functions and a migration strategy for mixed codebases."
 level: advanced
 tags: [android, kotlin, java, interop, jvm-annotations, nullability, platform-types, migration]
+checked: 2026-12-23
 ---
 
 ## Overview

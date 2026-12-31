@@ -3,6 +3,7 @@ title: The Security Architecture Framework
 summary: "Six steps with a clock for the round where you secure a whole company: questions, what matters and who attacks, a drawing with four paths, decisions with a price, 90 days of work, and how you'd notice a failure."
 level: senior
 tags: [security, architecture, interview, framework, risk]
+checked: 2026-12-30
 ---
 
 ## Overview

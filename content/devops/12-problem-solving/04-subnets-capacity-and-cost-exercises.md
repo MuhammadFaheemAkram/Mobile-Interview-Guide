@@ -3,6 +3,7 @@ title: Subnets, Capacity and Cost Exercises
 summary: "Fourteen calculations that come up in DevOps interviews and in real work: addresses, pods, connections, queues, disks, transfer times and bills, each with the full steps."
 level: advanced
 tags: [estimation, subnets, capacity, cost, interview-practice]
+checked: 2026-12-27
 ---
 
 ## Overview

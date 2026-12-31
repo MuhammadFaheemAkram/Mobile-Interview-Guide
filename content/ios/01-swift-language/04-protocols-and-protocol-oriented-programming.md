@@ -3,6 +3,7 @@ title: Protocols and Protocol-Oriented Programming
 summary: Protocol requirements and extensions, the static-dispatch trap of extension-only methods, inheritance and composition, class-only and conditional conformances, POP versus OOP, and protocol-based seams for networking, repositories and tests.
 level: core
 tags: [swift, protocols, protocol-extensions, pop, conditional-conformance, dependency-injection, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

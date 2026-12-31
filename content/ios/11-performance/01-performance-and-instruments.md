@@ -3,6 +3,7 @@ title: Performance & Instruments
 summary: The frame budget, commit and render hitches, hangs, launch time, the Instruments you actually use, MetricKit, and how to run a performance investigation end to end.
 level: senior
 tags: [ios, performance, instruments, hitches, launch-time, metrickit, signposts]
+checked: 2026-12-23
 ---
 
 ## Overview

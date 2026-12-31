@@ -3,6 +3,7 @@ title: Evaluating Agents
 summary: "How to test an assistant that acts: check the final state of a sandbox, repeat every task, measure how often it succeeds every time, simulate users, and count the cost per solved task."
 level: advanced
 tags: [ai, evals, agents, reliability, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

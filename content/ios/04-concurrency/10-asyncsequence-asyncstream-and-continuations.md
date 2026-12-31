@@ -3,6 +3,7 @@ title: AsyncSequence, AsyncStream & Continuations
 summary: How async sequences pull values, how AsyncStream buffers and terminates, how continuations bridge callbacks safely, and how to handle debounce, multicast and back pressure without Combine.
 level: advanced
 tags: [swift, concurrency, asyncsequence, asyncstream, continuations, async-algorithms, observation, combine]
+checked: 2026-12-23
 ---
 
 ## Overview

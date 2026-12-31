@@ -5,6 +5,7 @@ import { useSyncExternalStore, type ComponentPropsWithRef, type MouseEvent } fro
  * only add weight:
  *   /                              home
  *   /plan, /progress               the reader's plan, and their progress in every track
+ *   /saved, /stories               pages kept for later with notes, and the reader's own work stories
  *   /today                         five minutes of questions from the tracks they follow
  *   /paths, /paths/:path           career paths and the questions that find one
  *   /compare, /compare/:page       one question answered for four platforms

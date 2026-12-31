@@ -3,6 +3,7 @@ title: Error Handling and Typed Throws
 summary: How Swift errors work at the ABI level, try variants, rethrows, Result, typed throws in Swift 6, errors in async code, Objective-C bridging and how to design an app's error model.
 level: advanced
 tags: [swift, errors, typed-throws, result, async, nserror, architecture]
+checked: 2026-12-23
 ---
 
 ## Overview

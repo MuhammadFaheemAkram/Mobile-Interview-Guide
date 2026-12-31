@@ -3,6 +3,7 @@ title: Async SQLAlchemy and Connection Pools
 summary: "How the async engine works on top of sync SQLAlchemy, how to use sessions safely with tasks, and how to size connection pools so they don't run out."
 level: senior
 tags: [sqlalchemy, asyncio, postgres, connection-pool, pgbouncer]
+checked: 2026-12-23
 ---
 
 ## Overview

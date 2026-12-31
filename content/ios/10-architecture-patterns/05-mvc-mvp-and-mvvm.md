@@ -3,6 +3,7 @@ title: MVC, MVP & MVVM
 summary: Apple's MVC and the massive view controller, MVP with passive views, MVVM with closures, Combine and @Observable, input/output view models, testing, and the mistakes that turn a view model into a god object.
 level: advanced
 tags: [architecture, mvc, mvp, mvvm, observation, combine, uikit, swiftui, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

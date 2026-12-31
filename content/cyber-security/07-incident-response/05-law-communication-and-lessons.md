@@ -3,6 +3,7 @@ title: Law, Communication and Lessons
 summary: "Which clocks start in a breach and when, what an engineer hands to the lawyers, how to write to customers and staff without guessing, and a report that changes something without blaming anyone."
 level: senior
 tags: [gdpr, nis2, dora, breach-notification, communication, lessons-learned]
+checked: 2026-12-30
 ---
 
 ## Overview

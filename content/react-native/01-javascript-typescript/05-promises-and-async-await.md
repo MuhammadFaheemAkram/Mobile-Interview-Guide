@@ -3,6 +3,7 @@ title: Promises & async/await
 summary: Promise states and resolution, chaining, the four combinators, error handling, what async/await desugars to, unhandled rejections, cancellation with AbortController, retries and concurrency limits, mapped to Swift tasks and Dart Futures.
 level: core
 tags: [javascript, typescript, promises, async-await, abortcontroller, concurrency, error-handling]
+checked: 2026-12-23
 ---
 
 ## Overview

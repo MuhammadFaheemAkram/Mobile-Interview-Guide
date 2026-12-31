@@ -3,6 +3,7 @@ title: Behavioral Questions with STAR
 summary: The STAR(R) method in depth, eight core stories a senior Android engineer should prepare as fill-in templates, a question bank by theme, strong and weak versions of the same answer, questions to ask each interviewer, offer basics and 24 model answers written as templates.
 level: senior
 tags: [android, behavioral, star, leadership, communication, negotiation, senior]
+checked: 2026-12-23
 ---
 
 ## Overview

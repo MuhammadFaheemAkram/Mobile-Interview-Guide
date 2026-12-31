@@ -3,6 +3,7 @@ title: Building an MCP Server
 summary: "A small MCP server for a repair shop on Postgres, built in steps: tools, errors, tests, user confirmation, sign-in for remote use, and deployment."
 level: advanced
 tags: [ai, mcp, python, postgres, oauth]
+checked: 2026-12-23
 ---
 
 ## Overview

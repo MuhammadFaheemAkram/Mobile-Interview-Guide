@@ -3,6 +3,7 @@ title: Joins
 summary: "Inner, left, full, cross, self, semi and anti joins from one small shop, with the skill that matters most: saying how many rows come out before you run it."
 level: core
 tags: [sql, joins, left-join, anti-join, cardinality, postgres]
+checked: 2026-12-30
 ---
 
 ## Overview

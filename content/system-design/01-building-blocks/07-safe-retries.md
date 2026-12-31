@@ -3,6 +3,7 @@ title: Safe Retries
 summary: "A timeout doesn't mean failed, it means unknown. One key, made at the tap and kept to the end, makes it safe to ask again."
 level: senior
 tags: [system-design, idempotency, retries, reliability, payments]
+checked: 2026-12-23
 ---
 
 ## Overview

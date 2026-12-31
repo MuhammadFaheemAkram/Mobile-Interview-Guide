@@ -52,10 +52,24 @@ title: The Event Loop & Microtasks
 summary: How Dart schedules work on one thread, and why the order of prints surprises people.
 level: core          # core | advanced | senior
 tags: [dart, async, event-loop]
+checked: 2026-12-23  # the day of the last full check
 ---
 ```
 
 Put a title or summary that contains a colon in double quotes, like `title: "Lists: when to use each"`. Without them the site can't read the frontmatter, and `npm run check:content` fails.
+
+### When a page was last checked
+
+`checked` is the day somebody last read the **whole** page against its sources: facts, versions, prices and code. The page shows it, so it has to be true.
+
+- Move it only after such a read. A corrected typo, a new link or one repaired fact doesn't move it.
+- Comparisons and cases carry it too, and each exercise in `_exercises.yaml`: there it is the day its answer was last run.
+- A track, a section and a career path show between which days their pages were checked. That comes from the pages.
+- `npm run check:content` names a page without it, and a day that is still to come.
+
+Under every page stands "Report a mistake". It opens a new issue in the repository on GitHub, with the page's address filled in. `REPORT_URL` in `src/site.ts` says where.
+
+### The order of a page
 
 Then the body follows the same order in every topic, so a reader always knows where they are. Skip a part only when it truly does not apply.
 
@@ -323,6 +337,7 @@ cases:                  # the two design cases asked most often, the likelier on
   part: "Filters and nulls"                  # groups the list
   level: easy                                # easy, middle or hard
   minutes: 5
+  checked: 2026-12-31                        # the day its answer was last run and checked
   ask: |                                     # the task in Markdown, with every rule that a check tests
   start: |                                   # what stands in the editor at first
   solution: |
@@ -372,6 +387,7 @@ title: "The checkout is failing"
 summary: "One line for the lists."
 level: medium                      # easy, medium or hard
 minutes: 10                        # for the reader
+checked: 2026-12-31                # the day of the last full check
 order: 1                           # place in the list
 tracks: [devops, python]           # the first is its home, the others show it too
 topics:                            # two to five pages to read next; each links back to the case
@@ -411,11 +427,21 @@ ending:
 - Stop the damage before you look for the cause: `harm: 0` belongs to the step that does.
 - `npm run check:content` names ways that don't end, unknown pages, long texts, and a good option that is always the longest.
 
+## The reader's own stories
+
+`/stories` helps a reader write six true stories from work and shows which question each one answers. `content/_stories.yaml` holds what the page needs:
+
+- `kinds`: the six kinds of story, each with three questions that help to remember one and three that an interviewer asks next. The `id` is the key of the saved story: never change it.
+- `example`: one invented story. The page says that it's invented.
+- `questions`: by the id of a track's page of behavioural questions, each question about the past, word for word, with the kinds that answer it. The best kind comes first: `"Tell me about a time you failed.": [mistake]`. Leave out questions that need no story, such as "Tell me about yourself".
+
+A reworded or new question on such a page needs its line here. `npm run check:content` names a question that isn't on its page. The hints under a story ("we" more often than "I", no number in the result, too long) only count words. They are in `src/content/stories.ts`.
+
 ## One question, four platforms
 
 Each file in `content/_compare/` is one page under `/compare`. It answers one interview question for iOS, Android, Flutter and React Native.
 
-- Frontmatter: `title` (short, for menus), `question` (as an interviewer says it), `summary`, and `from`, which names the questions each answer is built from, written like the critical questions above. They become the links under each answer.
+- Frontmatter: `title` (short, for menus), `question` (as an interviewer says it), `summary`, `checked`, and `from`, which names the questions each answer is built from, written like the critical questions above. They become the links under each answer.
 - Before the first heading: what to say first, whatever the platform.
 - `## Side by side`: a table with one row per aspect and one column per platform. Keep each cell to about 14 words, and don't use a `|` inside one. On a phone each row becomes a card.
 - `## iOS`, `## Android`, `## Flutter`, `## React Native`: the answer as you would say it, with one code block. All four do the same small task.
@@ -489,7 +515,8 @@ The short version of a topic is cut from the page itself: Overview, Pitfalls and
 2. Create `content/<track-id>/NN-section/_section.md` and topic files.
 3. Add `_must-know.yaml` for the plan, the must-know page and the drill, and `_follow-ups.yaml` for what comes after each critical question.
 4. Add a 1200 by 630 preview picture as `public/previews/<track-id>.png`.
-5. Run `npm run dev` and open the track.
+5. Add the questions of its behavioural page to `content/_stories.yaml`, see [The reader's own stories](#the-readers-own-stories).
+6. Run `npm run dev` and open the track.
 
 ## System design and AI in mobile plans
 

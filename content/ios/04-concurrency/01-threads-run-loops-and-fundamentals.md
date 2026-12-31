@@ -3,6 +3,7 @@ title: Threads, Run Loops & Concurrency Fundamentals
 summary: Processes, threads, the main thread rule, how the run loop drives events, layout and drawing, and which concurrency tool fits which job.
 level: core
 tags: [ios, concurrency, threads, run-loop, main-thread, core-animation, gcd]
+checked: 2026-12-23
 ---
 
 ## Overview

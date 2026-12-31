@@ -3,6 +3,7 @@ title: Choosing a Vector Database
 summary: "When Postgres with pgvector is enough, what dedicated vector stores do better, what a second database really costs, and how to move without losing data or trust."
 level: senior
 tags: [ai, embeddings, pgvector, vector-database, architecture]
+checked: 2026-12-23
 ---
 
 ## Overview

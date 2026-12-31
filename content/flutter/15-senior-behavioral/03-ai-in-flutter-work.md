@@ -3,6 +3,7 @@ title: "AI in Flutter Interviews"
 summary: "What a senior Flutter interview asks about AI today: working with coding agents and proving their Dart is right, on-device models through a channel or plugin, and a controller for a streamed answer."
 level: senior
 tags: [ai, coding-agents, on-device, platform-channels, streams, senior]
+checked: 2026-12-27
 ---
 
 ## Overview

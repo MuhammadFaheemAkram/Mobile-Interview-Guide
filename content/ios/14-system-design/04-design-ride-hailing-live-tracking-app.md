@@ -3,6 +3,7 @@ title: "Design a Ride-Hailing App with Live Tracking on iOS"
 summary: The rider app end to end on iOS, with live driver location on a map, Core Location accuracy against battery, a throttled WebSocket stream with interpolation, the trip state machine, background behaviour, Live Activities and the Dynamic Island, payment handoff, idempotent booking on poor networks, and how the driver app differs.
 level: senior
 tags: [system-design, ride-hailing, core-location, mapkit, websocket, activitykit, live-activities, apple-pay, ios]
+checked: 2026-12-23
 ---
 
 ## Overview

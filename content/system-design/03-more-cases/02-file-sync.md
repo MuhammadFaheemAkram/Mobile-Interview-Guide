@@ -4,6 +4,7 @@ summary: "Dropbox or Google Drive on phones and laptops. The list of files and t
 level: senior
 tags: [system-design, sync, files, uploads, storage]
 question: "Design a file sync product like Dropbox: the same folders on my phone, my laptop and my colleague's laptop, also when one of them was offline."
+checked: 2026-12-23
 ---
 
 ## Overview

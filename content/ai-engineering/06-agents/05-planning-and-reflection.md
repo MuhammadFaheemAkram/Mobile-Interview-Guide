@@ -3,6 +3,7 @@ title: Planning, Reflection and Agent Patterns
 summary: "ReAct, plan-and-execute, reflection with real feedback, task lists and code-writing agents: what each pattern buys, what it costs, and which ones modern models already do."
 level: advanced
 tags: [ai, agents, planning, reflection, react, sandbox]
+checked: 2026-12-23
 ---
 
 ## Overview

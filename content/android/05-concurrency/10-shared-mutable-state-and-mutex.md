@@ -3,6 +3,7 @@ title: Shared Mutable State & Mutex
 summary: "Why coroutines still race, the two kinds of race (data races and races across suspension points), and the toolkit to fix them: confinement, Mutex, Semaphore, atomics, StateFlow update, single-writer state holders and why synchronized and ReentrantLock do not mix with suspension."
 level: advanced
 tags: [android, kotlin, coroutines, mutex, semaphore, atomics, thread-safety, race-conditions]
+checked: 2026-12-23
 ---
 
 ## Overview

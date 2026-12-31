@@ -3,6 +3,7 @@ title: async/await & Tasks
 summary: What async functions compile to, what really happens at an await, executors and the cooperative pool, Task versus Task.detached and Task.immediate, priorities, cancellation and the ordering puzzles interviewers love.
 level: advanced
 tags: [swift, concurrency, async-await, tasks, cancellation, executors]
+checked: 2026-12-23
 ---
 
 ## Overview

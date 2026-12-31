@@ -3,6 +3,7 @@ title: IAM
 summary: "Who is asking, what a policy says, how AWS decides when several policies disagree, why roles replace keys, and how to read an access denied error instead of adding a star."
 level: core
 tags: [aws, iam, security, roles, least-privilege]
+checked: 2026-12-27
 ---
 
 ## Overview

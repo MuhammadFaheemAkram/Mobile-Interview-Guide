@@ -2,6 +2,7 @@ title: "The checkout is failing"
 summary: "Four of ten orders end with an error, and every server looks bored. A backend and database case."
 level: medium
 minutes: 10
+checked: 2026-12-31
 order: 1
 tracks: [devops, python, sql-and-data, system-design]
 topics:

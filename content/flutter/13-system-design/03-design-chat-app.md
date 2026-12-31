@@ -3,6 +3,7 @@ title: "Design a Chat App: 1:1 and Group Messaging"
 summary: Message IDs and ordering, the outbox send pipeline with optimistic UI, delivery and read receipts, WebSocket resume and gap filling, a drift schema with history pagination, media uploads, push and notification extensions, presence cost, end-to-end encryption, search and multi-device sync.
 level: senior
 tags: [system-design, chat, realtime, websocket, drift, offline, push-notifications, encryption]
+checked: 2026-12-23
 ---
 
 ## Overview

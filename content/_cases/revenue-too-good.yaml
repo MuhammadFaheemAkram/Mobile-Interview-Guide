@@ -2,6 +2,7 @@ title: "The revenue is too good"
 summary: "Last week's sales are up 35%, and in 80 minutes somebody wants to announce it. A data and SQL case."
 level: medium
 minutes: 10
+checked: 2026-12-31
 order: 4
 tracks: [sql-and-data]
 topics:

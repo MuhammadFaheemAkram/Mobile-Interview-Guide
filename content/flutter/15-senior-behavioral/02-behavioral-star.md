@@ -3,6 +3,7 @@ title: Behavioral Interviews and the STAR Method
 summary: The STAR(R) method, 24 behavioral questions by theme with what each one assesses, a strong outline and a red-flag answer, a plan for eight core stories, and questions to ask the interviewer.
 level: senior
 tags: [behavioral, star, leadership, communication, senior]
+checked: 2026-12-23
 ---
 
 ## Overview

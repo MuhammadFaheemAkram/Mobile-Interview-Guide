@@ -3,6 +3,7 @@ title: Design Login for a Banking App
 summary: "Two million customers, one phone each, and a caller who says he's from the bank: why registering a new phone is the real login, what each payment has to prove, and the way back in after a lost phone."
 level: senior
 tags: [security, authentication, passkeys, mobile, banking]
+checked: 2026-12-27
 ---
 
 ## Overview

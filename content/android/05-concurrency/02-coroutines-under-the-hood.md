@@ -3,6 +3,7 @@ title: Coroutines Under the Hood
 summary: What the compiler does with suspend, continuation-passing style, the generated state machine, Continuation and resumeWith, suspendCoroutine versus suspendCancellableCoroutine, intrinsics, the cost of coroutines versus threads, coroutine context and debugging.
 level: advanced
 tags: [android, kotlin, coroutines, continuation, state-machine, suspend, coroutine-context, debugging]
+checked: 2026-12-23
 ---
 
 ## Overview

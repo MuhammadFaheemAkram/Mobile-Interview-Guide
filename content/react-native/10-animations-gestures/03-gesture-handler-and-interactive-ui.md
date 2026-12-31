@@ -3,6 +3,7 @@ title: Gesture Handler & Interactive UI
 summary: How React Native Gesture Handler recognises touches natively, the hook-based API of Gesture Handler 3, composing and coordinating gestures, driving Reanimated from gestures, building bottom sheets, swipe actions and zoomable views, and when to draw with Skia.
 level: senior
 tags: [react-native, gesture-handler, gestures, reanimated, bottom-sheet, skia, interactive-ui]
+checked: 2026-12-23
 ---
 
 ## Overview

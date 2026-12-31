@@ -2,6 +2,7 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import { comparisons, findTopic, loadTopicBody } from '../content';
 import { COMPARED, splitComparison, type ComparedId, type ComparisonMeta } from '../content/compare';
 import { CompareTable } from '../components/CompareTable';
+import { SaveBar } from '../components/Save';
 import { ChevronLeft, ChevronRight } from '../components/Icons';
 import { InlineCode, Segmented } from '../components/ui';
 import { usePageMeta } from '../lib/meta';
@@ -45,6 +46,7 @@ export function ComparePage({ page }: { page: ComparisonMeta }) {
         </Link>
       </nav>
       <h1 className="max-w-reading text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.625rem]">{page.question}</h1>
+      <SaveBar address={path} title={page.question} className="mt-3" />
 
       {failed && (
         <p className="mt-6 lede">This page could not load. If you are offline, open it again once you are connected.</p>

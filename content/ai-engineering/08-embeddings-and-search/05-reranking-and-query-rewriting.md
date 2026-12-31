@@ -3,6 +3,7 @@ title: Reranking and Query Rewriting
 summary: "Improve search before and after the database: rewrite the question, search with several versions, then let a stronger model sort the candidates, within a latency budget."
 level: advanced
 tags: [ai, search, reranking, query-rewriting, retrieval, latency]
+checked: 2026-12-23
 ---
 
 ## Overview

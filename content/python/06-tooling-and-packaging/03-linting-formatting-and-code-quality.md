@@ -3,6 +3,7 @@ title: Linting, Formatting and Code Quality
 summary: "What Ruff, type checkers and pre-commit each catch, how to introduce them in a real team, what to look for in Python code review, and how to decide about technical debt."
 level: core
 tags: [python, ruff, code-quality, code-review, pre-commit]
+checked: 2026-12-23
 ---
 
 ## Overview

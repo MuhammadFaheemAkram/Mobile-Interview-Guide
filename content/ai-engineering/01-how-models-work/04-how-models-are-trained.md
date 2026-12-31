@@ -3,6 +3,7 @@ title: How Models Are Trained
 summary: "From raw text to a helpful assistant: pre-training, instruction tuning, learning from preferences and rewards, distillation, and how each stage explains a behaviour you will meet."
 level: core
 tags: [ai, training, rlhf, dpo, distillation, knowledge-cutoff]
+checked: 2026-12-23
 ---
 
 ## Overview

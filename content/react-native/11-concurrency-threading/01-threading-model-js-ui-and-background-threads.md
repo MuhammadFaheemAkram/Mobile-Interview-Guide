@@ -3,6 +3,7 @@ title: "Threading Model: JS, UI and Background Threads"
 summary: Which thread runs what in a New Architecture React Native app, what blocks what, how dropped frames happen, and how the model maps to Dart isolates, Swift actors and GCD queues.
 level: advanced
 tags: [react-native, threading, js-thread, ui-thread, fabric, turbomodules, hermes, jsi, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

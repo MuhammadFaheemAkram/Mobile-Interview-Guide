@@ -3,6 +3,7 @@ title: How React Native Works
 summary: The big picture of a React Native app in the New Architecture, from JSX to real UIView and android.view.View objects, which thread does what, and how render, commit and mount turn a state change into pixels.
 level: core
 tags: [react-native, architecture, threads, fabric, rendering, jsi, hermes]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Choosing a Concurrency Model
 summary: "How to pick between threads, asyncio, processes and subinterpreters by asking one question first: is the program waiting or computing?"
 level: core
 tags: [python, concurrency, asyncio, threads, processes]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Release Management & Staged Rollouts
 summary: "How Android releases reach users safely: Play testing tracks and review, staged and country rollouts, halting releases, monitoring vitals during a rollout, feature flags and remote config, in-app updates and in-app review, release trains, hotfixes and Play policy compliance."
 level: senior
 tags: [android, kotlin, release-management, staged-rollout, google-play, feature-flags, remote-config, in-app-updates, in-app-review, release-train, vitals]
+checked: 2026-12-23
 ---
 
 ## Overview

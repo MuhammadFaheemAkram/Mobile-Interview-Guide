@@ -4,6 +4,7 @@ summary: "A library that lives in other companies' apps. It must never crash, sl
 level: senior
 tags: [system-design, sdk, analytics, api-design, privacy]
 question: "Design an analytics SDK that other companies put into their mobile apps, and the server that receives the events."
+checked: 2026-12-23
 ---
 
 ## Overview

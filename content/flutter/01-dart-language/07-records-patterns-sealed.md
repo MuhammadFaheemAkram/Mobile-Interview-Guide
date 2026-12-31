@@ -3,6 +3,7 @@ title: Records, Patterns, Sealed Classes & Enums
 summary: Records and structural equality, every pattern kind, switch expressions, exhaustiveness with sealed classes and enums, enhanced enums, dot shorthands, wildcards, and modelling UI state.
 level: advanced
 tags: [dart, records, patterns, sealed, enums, switch, dot-shorthands, ui-state]
+checked: 2026-12-23
 ---
 
 ## Overview

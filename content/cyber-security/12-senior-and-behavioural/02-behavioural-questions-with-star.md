@@ -3,6 +3,7 @@ title: Behavioural Questions with STAR
 summary: "How engineers without a security title find true stories about alerts, outages and hard conversations, how to tell them without overclaiming, and 14 behavioural questions for security roles with invented samples to adapt."
 level: senior
 tags: [cyber-security, behavioural, star, communication, career]
+checked: 2026-12-30
 ---
 
 ## Overview

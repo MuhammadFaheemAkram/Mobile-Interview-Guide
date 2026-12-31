@@ -3,6 +3,7 @@ title: The AI-Assisted Coding Round
 summary: "The interview where you code with an assistant: what is scored, how to use the hour, what to say aloud, and a broken offline outbox in Swift and Kotlin to practise on."
 level: senior
 tags: [ai, interviews, coding-agents, live-coding, offline-first]
+checked: 2026-12-27
 ---
 
 ## Overview

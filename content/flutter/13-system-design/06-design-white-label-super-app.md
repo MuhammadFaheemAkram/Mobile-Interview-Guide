@@ -3,6 +3,7 @@ title: "Design a Modular White-Label Super App"
 summary: One Flutter codebase shipping many branded apps and hosting many feature teams, covering package layout, build-time versus runtime tenant configuration, design tokens per brand, feature flags per tenant, module contracts and deep link routing, mini-app options, the multi-tenant build pipeline, module versioning, performance and governance.
 level: senior
 tags: [system-design, white-label, modularization, design-system, feature-flags, ci-cd, super-app, go-router]
+checked: 2026-12-23
 ---
 
 ## Overview

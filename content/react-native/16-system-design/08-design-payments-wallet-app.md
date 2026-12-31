@@ -3,6 +3,7 @@ title: "Design a Payments and Wallet App in React Native"
 summary: How to design a money-moving React Native app that stays correct and secure, covering exactly-once transfers with idempotency keys and an outbox, money types in JavaScript, which security work must be native (device-bound keys, biometrics, attestation, pinning), Apple Pay and Google Pay through a payments SDK, step-up authentication, offline history, OTA risks and code signing, compliance, testing and rollout.
 level: senior
 tags: [system-design, payments, wallet, security, idempotency, biometrics, attestation, ota, react-native]
+checked: 2026-12-23
 ---
 
 ## Overview

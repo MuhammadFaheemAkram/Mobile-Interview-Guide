@@ -3,6 +3,7 @@ title: Spark in Production
 summary: "What goes wrong after the query is right: overwrites that delete a month, thousands of tiny files, reruns, executor sizes, tests, the bill, and what Spark 4 changed."
 level: advanced
 tags: [spark, production, partitioning, testing, cost]
+checked: 2026-12-30
 ---
 
 ## Overview

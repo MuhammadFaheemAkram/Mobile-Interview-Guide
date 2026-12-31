@@ -3,6 +3,7 @@ title: Roles, Attributes and Relationships
 summary: "How RBAC, ABAC and ReBAC answer different questions, where the check must stand, what OPA, Cedar and Zanzibar-style engines give you, and how to test it all with one table."
 level: senior
 tags: [authorisation, rbac, abac, rebac, opa, cedar]
+checked: 2026-12-27
 ---
 
 ## Overview

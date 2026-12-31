@@ -3,6 +3,7 @@ title: Requests, Limits and Scheduling
 summary: "Two numbers per container decide where it runs, how fast it is and who dies first. How the scheduler counts, why a half-idle pod is slow, and how to pick numbers from data."
 level: core
 tags: [kubernetes, scheduling, resources, cpu, memory, cost]
+checked: 2026-12-27
 ---
 
 ## Overview

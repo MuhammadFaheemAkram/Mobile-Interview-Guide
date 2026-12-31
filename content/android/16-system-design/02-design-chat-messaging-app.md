@@ -3,6 +3,7 @@ title: Design a Chat Messaging App
 summary: A WhatsApp-style Android client with Room as the source of truth, an outbox drained by WorkManager, server sequence numbers and gap detection, OkHttp WebSocket in the foreground and FCM data messages in the background, MessagingStyle notifications with direct reply, media through user-initiated jobs, end-to-end encryption with Keystore, and multi-device sync.
 level: senior
 tags: [android, kotlin, system-design, chat, websocket, fcm, room, workmanager, paging, notifications, encryption]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Locks and Deadlocks
 summary: "Who waits for whom and why: row and table locks, the queue behind a migration, a real deadlock read from the log, job queues with SKIP LOCKED, and advisory locks."
 level: senior
 tags: [postgres, mysql, locks, deadlocks, queues]
+checked: 2026-12-30
 ---
 
 ## Overview

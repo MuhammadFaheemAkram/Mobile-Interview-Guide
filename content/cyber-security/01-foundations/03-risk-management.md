@@ -3,6 +3,7 @@ title: Risk Management
 summary: "How a company decides which dangers to spend money on: honest estimates with ranges, a register people use, the four answers to a risk, and a sentence that a finance director can act on."
 level: core
 tags: [cyber-security, risk, risk-register, governance, budget]
+checked: 2026-12-30
 ---
 
 ## Overview

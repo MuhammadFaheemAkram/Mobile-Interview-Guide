@@ -3,6 +3,7 @@ title: Testing FastAPI and the Database
 summary: "Fast tests against a real Postgres: TestClient or AsyncClient, dependency overrides, testcontainers, one rolled-back transaction per test, factories, login helpers and migration tests."
 level: senior
 tags: [testing, fastapi, sqlalchemy, postgres, alembic]
+checked: 2026-12-23
 ---
 
 ## Overview

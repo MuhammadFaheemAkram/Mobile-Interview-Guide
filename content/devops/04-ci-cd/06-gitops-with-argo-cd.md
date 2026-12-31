@@ -3,6 +3,7 @@ title: GitOps with Argo CD
 summary: "Git holds the wanted state and an agent in the cluster keeps making it true. Sync, drift, many clusters, promotion, rollback, and the cases where it gets in the way."
 level: advanced
 tags: [gitops, argo-cd, kubernetes, ci-cd, deployment]
+checked: 2026-12-27
 ---
 
 ## Overview

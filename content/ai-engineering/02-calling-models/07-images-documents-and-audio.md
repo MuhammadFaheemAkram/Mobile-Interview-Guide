@@ -3,6 +3,7 @@ title: Images, Documents and Audio
 summary: "How to send photos, PDFs and recordings to a model, what they cost in tokens, where models misread them, and why resizing and privacy come first."
 level: core
 tags: [ai, vision, pdf, audio, multimodal]
+checked: 2026-12-23
 ---
 
 ## Overview

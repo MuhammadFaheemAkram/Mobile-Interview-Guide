@@ -3,6 +3,7 @@ title: A Warehouse for an Online Shop
 summary: "From the shop's Postgres to numbers that finance signs: which month a refund belongs to, why a full copy each night beats a clever one, a comparison with the payment provider, and how to correct a month that is closed."
 level: senior
 tags: [data-engineering, warehouse, finance, modelling, system-design]
+checked: 2026-12-30
 ---
 
 ## Overview

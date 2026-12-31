@@ -3,6 +3,7 @@ title: Sync
 summary: "One numbered list of changes on the server, and one number on the phone. Deletes, versions, conflicts, gaps, the first sync, and how to start fresh without losing work."
 level: senior
 tags: [system-design, sync, offline, conflicts, postgres]
+checked: 2026-12-23
 ---
 
 ## Overview

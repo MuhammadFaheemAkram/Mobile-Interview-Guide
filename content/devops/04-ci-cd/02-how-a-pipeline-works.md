@@ -3,6 +3,7 @@ title: How a Pipeline Works
 summary: "Stages, runners, artifacts and caches, why jobs wait for forty minutes before a nine-minute run, what parallel jobs cost, and how to keep a pipeline that people trust."
 level: core
 tags: [ci-cd, runners, caching, artifacts, queueing]
+checked: 2026-12-27
 ---
 
 ## Overview

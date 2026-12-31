@@ -3,6 +3,7 @@ title: Testing Coroutines & Flow
 summary: How kotlinx-coroutines-test works (the scheduler, virtual time, runTest, StandardTestDispatcher versus UnconfinedTestDispatcher, TestScope and backgroundScope), replacing Dispatchers.Main, injecting dispatchers, testing StateFlow and SharedFlow, Turbine, and testing timeouts, debounce and retries deterministically.
 level: advanced
 tags: [android, kotlin, coroutines, flow, testing, runtest, turbine, stateflow, virtual-time]
+checked: 2026-12-23
 ---
 
 ## Overview

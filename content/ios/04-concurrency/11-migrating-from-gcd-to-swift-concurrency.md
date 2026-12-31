@@ -3,6 +3,7 @@ title: Migrating from GCD to Swift Concurrency
 summary: A module-by-module strategy for moving a large GCD, OperationQueue and Combine codebase to async/await, actors and Swift 6 mode, with a mapping table, the classic migration bugs and a worked image pipeline.
 level: senior
 tags: [swift, concurrency, migration, gcd, actors, swift6, combine, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

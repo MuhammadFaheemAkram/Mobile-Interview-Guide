@@ -3,6 +3,7 @@ title: RAG Fundamentals
 summary: "What retrieval-augmented generation is, the smallest working version in Python, how it compares with putting everything in the prompt, and how to find the step that failed."
 level: core
 tags: [ai, rag, retrieval, embeddings, prompts]
+checked: 2026-12-23
 ---
 
 ## Overview

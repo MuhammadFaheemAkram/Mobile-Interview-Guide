@@ -3,6 +3,7 @@ title: Cost and Tracing for Many Agents
 summary: "When agents call agents: one task followed through queues and tools, tokens counted once, the bill split by who asked, cost per finished task with people included, and traces that keep the bad runs."
 level: senior
 tags: [ai, agents, cost, tracing, opentelemetry, observability]
+checked: 2026-12-31
 ---
 
 ## Overview

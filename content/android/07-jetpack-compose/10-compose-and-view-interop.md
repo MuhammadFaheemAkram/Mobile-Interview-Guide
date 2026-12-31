@@ -3,6 +3,7 @@ title: Compose & View Interop
 summary: How ComposeView and AndroidView bridge the two toolkits (owners, recomposers, measurement, input, saved state), composition strategies, RecyclerView and Fragment interop, nested scroll and insets across the boundary, theming bridges and a screen-by-screen migration plan.
 level: senior
 tags: [android, kotlin, compose, interop, views, migration, recyclerview, fragments, composeview, androidview]
+checked: 2026-12-23
 ---
 
 ## Overview

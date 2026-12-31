@@ -3,6 +3,7 @@ title: Design an Image Loading Library
 summary: The classic Android design round, solved from first principles, covering the public API, the request pipeline, memory and disk cache design, cache keys, decoding and downsampling, request coalescing, threading and backpressure, cancellation bound to Views, lifecycles and Compose, transformations, extensibility, failure modes, testing and how a library evolves without breaking its users.
 level: senior
 tags: [android, kotlin, system-design, image-loading, caching, bitmap, coroutines, compose, api-design, coil, glide]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Design a Payments API
 summary: "An API that shops call to take card payments: keys that can only do one thing, refunds that can't exceed the payment, thieves who test cards through a flower shop, and the three doors through which money leaves."
 level: senior
 tags: [security, payments, api-keys, fraud, pci-dss]
+checked: 2026-12-27
 ---
 
 ## Overview

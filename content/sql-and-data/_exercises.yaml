@@ -7,6 +7,7 @@
   part: "Filters and nulls"
   level: easy
   minutes: 5
+  checked: 2026-12-31
   ask: |
     A library. Today is 10 December 2026. Which books are late and still not back, and by how many days?
 
@@ -60,6 +61,7 @@
   part: "Filters and nulls"
   level: easy
   minutes: 5
+  checked: 2026-12-31
   ask: |
     A street festival has volunteers. Some have no team yet, so their `team` is null. The entrance has moved, and everybody who has confirmed should get a message, except the kitchen team. People who have confirmed and have no team yet get the message too.
 
@@ -108,6 +110,7 @@
   part: "Filters and nulls"
   level: easy
   minutes: 5
+  checked: 2026-12-31
   ask: |
     A village fair gives prizes to the three heaviest pumpkins. `weight_kg` is null until a pumpkin has been on the scales, and a pumpkin without a weight can't win. If two have the same weight, the one with the lower `id` comes first, because it was entered earlier.
 
@@ -161,6 +164,7 @@
   part: "Filters and nulls"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     A language app counts for each word how often you tried it and how often you were right. A word comes back into the practice list in two cases: less than 60 percent of the tries were right, or you've never tried it.
 
@@ -213,6 +217,7 @@
   part: "Joins"
   level: easy
   minutes: 5
+  checked: 2026-12-31
   ask: |
     A small hotel writes down who cleaned which room on which day. A room is cleaned at most once a day. The manager wants to see all rooms on floor 2 with the person who cleaned them on 3 August 2026.
 
@@ -271,6 +276,7 @@
   part: "Joins"
   level: easy
   minutes: 5
+  checked: 2026-12-31
   ask: |
     A school has to test each smoke detector once a year. Some lines in `tests` have no `detector_id`, because nobody could read the label. Such a line counts for no detector.
 
@@ -333,6 +339,7 @@
   part: "Joins"
   level: easy
   minutes: 6
+  checked: 2026-12-31
   ask: |
     A gym. How many people are coming to each of today's classes?
 
@@ -398,6 +405,7 @@
   part: "Joins"
   level: easy
   minutes: 7
+  checked: 2026-12-31
   ask: |
     A library looks back at 2026. Which of its books did nobody borrow in that calendar year?
 
@@ -468,6 +476,7 @@
   part: "Joins"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     Which bus lines take me from `Station` to `Hospital` without changing?
 
@@ -537,6 +546,7 @@
   part: "Joins"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     A vet. Which bills are still open, and how much is missing on each?
 
@@ -612,6 +622,7 @@
   part: "Joins"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     A campsite. Find the double bookings: two stays on the same pitch that share at least one night.
 
@@ -677,6 +688,7 @@
   part: "Joins"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     A band has been on tour. For each concert there can be several ticket payments in `sales` and several bills in `costs`, or none.
 
@@ -748,6 +760,7 @@
   part: "Joins"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     A running club wants to suggest partners. Two runners fit if they live in the same district and their pace differs by at most 10 seconds per kilometre. A runner whose `district` is null fits nobody.
 
@@ -801,6 +814,7 @@
   part: "Joins"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     A cooking app knows what's in your kitchen. You can cook a recipe if the kitchen has **every** ingredient, and at least as many grams as the recipe needs. Look at each recipe on its own.
 
@@ -884,6 +898,7 @@
   part: "Joins"
   level: hard
   minutes: 15
+  checked: 2026-12-31
   ask: |
     A rowing club. Members owe fees, and the bank sends a list of transfers. Match them, and show what's left on both sides.
 
@@ -978,6 +993,7 @@
   part: "Joins"
   level: hard
   minutes: 15
+  checked: 2026-12-31
   ask: |
     A hiking app stores a friendship as one row with two names. It works in both directions, and either name can stand first. Now and then a pair is stored twice, once in each direction. Suggest new friends for Ana: friends of her friends.
 
@@ -1058,6 +1074,7 @@
   part: "Joins"
   level: hard
   minutes: 20
+  checked: 2026-12-31
   ask: |
     A theatre sells tickets. How many visitors who open a show go on to pick a seat, and how many of those pay?
 
@@ -1149,6 +1166,7 @@
   part: "Groups and totals"
   level: easy
   minutes: 7
+  checked: 2026-12-31
   ask: |
     Some members of a club registered more than once. Find them by their e-mail address. Capitals and spaces around the address don't matter. Members without an address (null) can't be compared, so leave them out.
 
@@ -1208,6 +1226,7 @@
   part: "Groups and totals"
   level: easy
   minutes: 7
+  checked: 2026-12-31
   ask: |
     An app gets reviews with 1 to 5 stars. Some people only write a text, and then `stars` is null.
 
@@ -1265,6 +1284,7 @@
   part: "Groups and totals"
   level: easy
   minutes: 7
+  checked: 2026-12-31
   ask: |
     A town replaces a parking meter if it had faults on three or more different days in May 2026. When a meter is broken, several people often report it on the same day. That counts as one day.
 
@@ -1328,6 +1348,7 @@
   part: "Groups and totals"
   level: easy
   minutes: 8
+  checked: 2026-12-31
   ask: |
     A bus company wants to know how full its buses are, in percent. `riders` is null when the counter was broken. Leave these trips out completely. An empty bus has 0 riders, and it counts.
 
@@ -1389,6 +1410,7 @@
   part: "Groups and totals"
   level: medium
   minutes: 8
+  checked: 2026-12-31
   ask: |
     A clinic. What is the no-show rate of each doctor?
 
@@ -1454,6 +1476,7 @@
   part: "Groups and totals"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     A clinic with two houses. What's a typical waiting time, and where do the worst ten percent begin? `minutes` is null when the patient left before being seen.
 
@@ -1527,6 +1550,7 @@
   part: "Groups and totals"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     A coffee roaster buys beans. Each delivery has a weight in `kg` and a price per kilo. `eur_per_kg` is null until the invoice arrives.
 
@@ -1587,6 +1611,7 @@
   part: "Groups and totals"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     A table football league. Build its table: 3 points for a win, 1 for a draw, 0 for a defeat.
 
@@ -1661,6 +1686,7 @@
   part: "Dates, text and JSON"
   level: medium
   minutes: 8
+  checked: 2026-12-31
   ask: |
     A gym in Athens closes at one in the morning. How many visits did it have on each day?
 
@@ -1718,6 +1744,7 @@
   part: "Dates, text and JSON"
   level: medium
   minutes: 8
+  checked: 2026-12-31
   ask: |
     The fridges of a bakery send messages as JSON. Some messages have no `temp`, or a `temp` that is null. They don't count here.
 
@@ -1777,6 +1804,7 @@
   part: "Changing data"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     A café gives stamps for each drink. `cards` holds the number of stamps on each card, `visits` holds today's visits with the stamps each one earned. A guest can come several times a day.
 
@@ -1842,6 +1870,7 @@
   part: "Changing data"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     An arcade keeps the best score of each player in `best`. The games of 8 May 2026 are in `tonight`, and a player can be there several times.
 
@@ -1913,6 +1942,7 @@
   part: "Changing data"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     An animal shelter has a card for each animal. Some animals were entered more than once. Two cards with the same chip number are the same animal.
 
@@ -1985,6 +2015,7 @@
   part: "Window functions"
   level: easy
   minutes: 7
+  checked: 2026-12-31
   ask: |
     A small ferry has a weight limit. The table has one row for each vehicle: its sailing, the minute it drove on board and its weight in kilograms.
 
@@ -2047,6 +2078,7 @@
   part: "Window functions"
   level: easy
   minutes: 7
+  checked: 2026-12-31
   ask: |
     A beekeeper puts her hives on a scale every week or so. A hive that loses weight quickly may need food.
 
@@ -2106,6 +2138,7 @@
   part: "Window functions"
   level: medium
   minutes: 8
+  checked: 2026-12-31
   ask: |
     A clinic measures blood pressure. Give the latest reading of each patient.
 
@@ -2173,6 +2206,7 @@
   part: "Window functions"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     An arcade game. Who are the top two players of each level? The table has one row per attempt, and only a player's best attempt on a level counts.
 
@@ -2251,6 +2285,7 @@
   part: "Window functions"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     Prepaid cards for a canteen. A positive amount is money put on the card, a negative one is a meal. Every card starts at 0. Which cards were ever below zero, and when for the first time?
 
@@ -2318,6 +2353,7 @@
   part: "Window functions"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     A town inspects its playgrounds. The latest finished inspection decides if a playground is safe.
 
@@ -2388,6 +2424,7 @@
   part: "Window functions"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     An app team counts sessions and crashes for each day. Show the crash rate of each version, and the change against the version before.
 
@@ -2466,6 +2503,7 @@
   part: "Window functions"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     A small museum writes down its visitors. A day when it's closed has no row.
 
@@ -2535,6 +2573,7 @@
   part: "Gaps, days and sessions"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     One bus stop, one day. For each line, what was the longest wait between one bus and the next bus of that line? The time before the first bus doesn't count.
 
@@ -2606,6 +2645,7 @@
   part: "Gaps, days and sessions"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     How many members did a gym have in each month from September to December 2026?
 
@@ -2683,6 +2723,7 @@
   part: "Gaps, days and sessions"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     A school sells raffle tickets with numbers. Each seller scans the tickets they sold. The office wants short lines such as "Ana, 1 to 3" in place of every number.
 
@@ -2761,6 +2802,7 @@
   part: "Gaps, days and sessions"
   level: hard
   minutes: 15
+  checked: 2026-12-31
   ask: |
     A museum has an audio guide. Each tap is one row, and all times are in whole minutes. Split the taps of each user into visits.
 
@@ -2852,6 +2894,7 @@
   part: "Gaps, days and sessions"
   level: hard
   minutes: 15
+  checked: 2026-12-31
   ask: |
     A swimming club writes down each swim. What's the longest streak of each member? A streak is a number of days in a row with at least one swim on each. A single day is a streak of 1.
 
@@ -2929,6 +2972,7 @@
   part: "Gaps, days and sessions"
   level: hard
   minutes: 18
+  checked: 2026-12-31
   ask: |
     A town has several swimming pools. The table holds the lifeguards' shifts of one Saturday. Shifts at one pool can overlap, and a short one can lie completely inside a long one.
 
@@ -3000,6 +3044,7 @@
   part: "Gaps, days and sessions"
   level: hard
   minutes: 20
+  checked: 2026-12-31
   ask: |
     An app for learning the guitar. Today is 28 December 2026. How many people come back in the week after they sign up?
 
@@ -3092,6 +3137,7 @@
   part: "Trees and pivots"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     An animal clinic wants one line for each vet, with the number of visits by kind of animal side by side.
 
@@ -3160,6 +3206,7 @@
   part: "Trees and pivots"
   level: hard
   minutes: 18
+  checked: 2026-12-31
   ask: |
     Lorries leave from Harbour. Every other place has at most one road that leads to it, from the place in `from_id`. `max_tonnes` is the weight limit of that road. Null means that the road has no limit.
 

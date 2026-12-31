@@ -3,6 +3,7 @@ title: TCA & Unidirectional Architectures
 summary: Unidirectional data flow, a Redux-style store from scratch, The Composable Architecture in depth (macros, effects, dependencies, scoping, navigation, TestStore), and how to compare, choose and migrate between iOS architectures.
 level: senior
 tags: [architecture, tca, unidirectional, redux, reducer, testing, swiftui, migration]
+checked: 2026-12-23
 ---
 
 ## Overview

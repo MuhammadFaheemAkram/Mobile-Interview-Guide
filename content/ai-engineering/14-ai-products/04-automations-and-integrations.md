@@ -3,6 +3,7 @@ title: Automations and Integrations
 summary: "Put one AI step inside a normal business process: triggers, email and webhooks, what the model may decide, no double work after a crash, a review queue, alarms for silence, n8n or Zapier or code, and handing the result to a client."
 level: advanced
 tags: [ai, automation, webhooks, email, n8n, zapier, freelance]
+checked: 2026-12-23
 ---
 
 ## Overview

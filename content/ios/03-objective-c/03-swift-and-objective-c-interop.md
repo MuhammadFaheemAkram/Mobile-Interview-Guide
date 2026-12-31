@@ -3,6 +3,7 @@ title: Swift & Objective-C Interop
 summary: How Swift and Objective-C see each other, what can and cannot cross the boundary, how errors and async calls bridge, the newer @implementation and @c tools, and how to migrate a large codebase.
 level: advanced
 tags: [swift, objective-c, interop, bridging-header, objc, nullability, migration, modules]
+checked: 2026-12-23
 ---
 
 ## Overview

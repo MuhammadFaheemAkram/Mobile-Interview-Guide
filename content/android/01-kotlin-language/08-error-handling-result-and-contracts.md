@@ -3,6 +3,7 @@ title: Error Handling, Result & Contracts
 summary: Kotlin's unchecked exception model, try as an expression, Result and the runCatching cancellation trap, sealed error types vs Arrow Either, require/check/error, contracts, @Throws, and an error strategy for layered Android apps.
 level: advanced
 tags: [android, kotlin, exceptions, result, sealed-classes, arrow, contracts, error-handling]
+checked: 2026-12-23
 ---
 
 ## Overview

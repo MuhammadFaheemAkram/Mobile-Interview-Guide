@@ -3,6 +3,7 @@ import { dayOf, today } from './day';
 import { buildPlan, respread, type Plan, type PlanInput } from './plan';
 import { backgroundOf, type Background } from '../content/paths';
 import type { RoundCount } from '../content/rounds';
+import { LONGEST_PART, PARTS, type Story, type StoryText } from '../content/stories';
 import { firstTry, missedDays } from './weak';
 
 /**
@@ -390,6 +391,78 @@ export function restartCase(id: string) {
   });
 }
 
+// ---- Saved for later ------------------------------------------------------------------------
+
+/** A page or a question that the reader keeps, by its address: `/ios/concurrency/actors`, with `#q3-…` for a question. */
+export interface Saved {
+  /** Its name when it was saved. A question has no other home for its words. */
+  title: string;
+  at: number;
+  note?: string;
+}
+
+export const LONGEST_NOTE = 1000;
+const saved = createStore<Record<string, Saved>>('mig.saved', {});
+
+export function useSaved() {
+  return saved.use();
+}
+
+export function savePage(address: string, title: string) {
+  saved.set((previous) => ({ ...previous, [address]: previous[address] ?? { title, at: Date.now() } }));
+}
+
+export function forgetPage(address: string) {
+  saved.set(({ [address]: _gone, ...rest }) => rest);
+}
+
+/** Puts back what was just removed, with its note. */
+export function putBack(address: string, entry: Saved) {
+  saved.set((previous) => ({ ...previous, [address]: entry }));
+}
+
+/** An empty note is no note. The page stays saved. */
+export function setNote(address: string, note: string) {
+  saved.set((previous) => {
+    const entry = previous[address];
+    if (!entry) return previous;
+    const { note: _old, ...rest } = entry;
+    return { ...previous, [address]: { ...rest, at: Date.now(), ...(note.trim() ? { note: note.slice(0, LONGEST_NOTE) } : {}) } };
+  });
+}
+
+// ---- The reader's own stories ---------------------------------------------------------------
+
+/** By kind, see `content/_stories.yaml`. */
+const stories = createStore<Record<string, Story>>('mig.stories', {});
+
+export function useStories() {
+  return stories.use();
+}
+
+export function writeStory(kind: string, change: StoryText) {
+  stories.set((previous) => ({ ...previous, [kind]: { ...previous[kind], ...change, at: Date.now() } }));
+}
+
+export function deleteStory(kind: string) {
+  stories.set(({ [kind]: _gone, ...rest }) => rest);
+}
+
+export function putStoryBack(kind: string, story: Story) {
+  stories.set((previous) => ({ ...previous, [kind]: story }));
+}
+
+/** Which story the reader wants to tell for a question, by the question's id. Without a choice the first one that fits is shown. */
+const storyChoices = createStore<Record<string, string>>('mig.storyChoices', {});
+
+export function useStoryChoices() {
+  return storyChoices.use();
+}
+
+export function chooseStory(question: string, kind: string) {
+  storyChoices.set((previous) => ({ ...previous, [question]: kind }));
+}
+
 // ---- Plan -----------------------------------------------------------------------------------
 
 const plan = createStore<Plan | null>('mig.plan', null);
@@ -690,6 +763,10 @@ export interface Backup {
   code?: Record<string, Attempt>;
   /** Missing in files saved before the cases existed. */
   cases?: Record<string, CaseWay>;
+  /** Missing in files saved before pages, notes and stories could be kept. */
+  saved?: Record<string, Saved>;
+  stories?: Record<string, Story>;
+  storyChoices?: Record<string, string>;
   settings: { fontSize?: string; theme?: string; view?: string; practice?: boolean; stepsFirst?: boolean };
 }
 
@@ -710,6 +787,9 @@ export function createBackup(): Backup {
     steps: stepProgress.get(),
     code: attempts.get(),
     cases: cases.get(),
+    saved: saved.get(),
+    stories: stories.get(),
+    storyChoices: storyChoices.get(),
     settings: { fontSize: fontSize.get(), theme: theme.get() ?? undefined, view: view.get(), practice: practice.get(), stepsFirst: stepsFirst.get() },
   };
 }
@@ -763,6 +843,13 @@ const isCaseWay = (value: unknown): value is CaseWay =>
   isNumber(value.at) &&
   (value.ended === undefined || typeof value.ended === 'boolean') &&
   (value.solved === undefined || isNumber(value.solved));
+
+/** An address of this site and nothing else, because the page of saved things links to it. */
+const isAddress = (value: string) => /^\/[a-z0-9][^\s:\\]*$/i.test(value);
+const isSaved = (value: unknown): value is Saved => isRecord(value) && typeof value.title === 'string' && isNumber(value.at) && (value.note === undefined || typeof value.note === 'string');
+
+const isStory = (value: unknown): value is Story =>
+  isRecord(value) && isNumber(value.at) && ['headline', ...PARTS.map(({ id }) => id)].every((key) => value[key] === undefined || (typeof value[key] === 'string' && value[key].length <= LONGEST_PART));
 
 const isMyPath = (value: unknown): value is MyPath =>
   isRecord(value) &&
@@ -837,6 +924,9 @@ export function readBackup(text: string): Backup | null {
     steps: pick(data.steps, isStepProgress),
     code: pick(data.code, isAttempt),
     cases: pick(data.cases, isCaseWay),
+    saved: Object.fromEntries(Object.entries(pick(data.saved, isSaved)).filter(([address]) => isAddress(address))),
+    stories: pick(data.stories, isStory),
+    storyChoices: pick(data.storyChoices, (value): value is string => typeof value === 'string'),
     settings: {
       fontSize: ['sm', 'md', 'lg', 'xl'].includes(String(settings.fontSize)) ? String(settings.fontSize) : undefined,
       theme: ['light', 'dark'].includes(String(settings.theme)) ? String(settings.theme) : undefined,
@@ -906,6 +996,15 @@ export function restoreBackup(backup: Backup) {
     }
     return next;
   });
+  /** Of two entries the newer one stays. */
+  const newer = <T extends { at: number }>(list: Record<string, T> | undefined) => (here: Record<string, T>) => {
+    const next = { ...here };
+    for (const [id, entry] of Object.entries(list ?? {})) if (!next[id] || entry.at > next[id].at) next[id] = entry;
+    return next;
+  };
+  saved.set(newer(backup.saved));
+  stories.set(newer(backup.stories));
+  storyChoices.set((here) => ({ ...backup.storyChoices, ...here }));
   const walked = myPath.get();
   if (backup.path && (!walked || backup.path.started > walked.started)) myPath.set(backup.path);
   // Settings only fill gaps: the reader may have set this screen up already.

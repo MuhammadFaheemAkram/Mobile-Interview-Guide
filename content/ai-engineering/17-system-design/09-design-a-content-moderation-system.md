@@ -3,6 +3,7 @@ title: Design a Content Moderation System
 summary: "Check eight million posts, comments and photos a day with rules, classifiers, a language model and people, and treat every decision as something you must explain."
 level: senior
 tags: [ai, system-design, moderation, classification, human-review, safety]
+checked: 2026-12-23
 ---
 
 ## Overview

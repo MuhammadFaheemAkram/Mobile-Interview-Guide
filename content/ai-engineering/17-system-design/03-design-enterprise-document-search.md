@@ -3,6 +3,7 @@ title: Design Question Answering over Company Documents
 summary: "Design an internal assistant over five million documents: permissions that follow the source, changes that arrive in minutes, search that survives old copies, and evals that catch a leak."
 level: senior
 tags: [ai, system-design, rag, permissions, search, postgres]
+checked: 2026-12-23
 ---
 
 ## Overview

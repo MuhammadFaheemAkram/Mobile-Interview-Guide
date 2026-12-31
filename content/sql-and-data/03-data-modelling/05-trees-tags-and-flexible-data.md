@@ -3,6 +3,7 @@ title: Trees, Tags and Flexible Data
 summary: "Shapes that don't fit a simple table: category trees that can form a loop, comments on anything, tags, attributes that differ per product, and one database for many customers."
 level: advanced
 tags: [sql, postgres, data-modelling, hierarchy, jsonb, polymorphic, multi-tenancy]
+checked: 2026-12-30
 ---
 
 ## Overview

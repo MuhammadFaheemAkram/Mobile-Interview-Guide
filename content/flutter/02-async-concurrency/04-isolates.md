@@ -3,6 +3,7 @@ title: Isolates
 summary: "Real parallelism in Dart: isolate memory model, message copying and zero-copy transfer, Isolate.run, compute, long-lived workers, pools, platform channels from background isolates, and when not to bother."
 level: advanced
 tags: [dart, isolates, concurrency, performance, ffi]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Docker for Python Services
 summary: "How image layers and the build cache work, how to write a small, safe multi-stage image with uv, and why signals, users and health checks decide how it behaves in production."
 level: core
 tags: [docker, containers, uv, deployment, compose]
+checked: 2026-12-23
 ---
 
 ## Overview

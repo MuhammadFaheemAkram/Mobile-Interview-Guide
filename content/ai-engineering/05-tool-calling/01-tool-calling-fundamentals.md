@@ -3,6 +3,7 @@ title: Tool Calling Fundamentals
 summary: "How a model asks your code to do something: the round trip, the loop, ids, parallel calls, tool choice and errors, with OpenAI, Claude and Gemini."
 level: core
 tags: [ai, tools, function-calling, agents]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Project Setup, Monorepos & Tooling
 summary: Starting a project with create-expo-app or the Community CLI, choosing a package manager, structuring a Yarn, pnpm or Bun workspace monorepo that Metro and autolinking understand, ESLint, Prettier and TypeScript configuration, path aliases, upgrades with the Upgrade Helper and dependency hygiene for a team.
 level: advanced
 tags: [react-native, expo, monorepo, workspaces, pnpm, yarn, eslint, prettier, typescript, upgrades, dependencies, tooling]
+checked: 2026-12-23
 ---
 
 ## Overview

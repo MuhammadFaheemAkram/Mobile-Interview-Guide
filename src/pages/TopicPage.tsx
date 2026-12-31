@@ -19,6 +19,9 @@ import { plural } from '../lib/day';
 import { CheckIcon, ChevronDown, ChevronRight, CloseIcon } from '../components/Icons';
 import { TestYourself } from '../components/TestYourself';
 import { TopicCases } from '../components/CaseLinks';
+import { SaveBar, SaveContext } from '../components/Save';
+import { StoriesLink } from '../components/StoriesLink';
+import { dayText } from '../content/checked';
 import { exercisePath, TopicExercises } from '../components/ExerciseLinks';
 import { Markdown } from '../markdown/lazy';
 import { ProblemLinks } from '../markdown/problems';
@@ -150,8 +153,9 @@ function StepList({ steps, position, progress, onGo }: { steps: TopicStep[]; pos
 /** Finds the element of a link such as `#how-it-works`, or `#q12` for a question card. */
 function findHashTarget(hash: string): HTMLElement | null {
   const exact = document.getElementById(hash);
-  if (exact || !/^q\d+$/.test(hash)) return exact;
-  return document.querySelector<HTMLElement>(`.qa[id^="${hash}-"]`);
+  // A saved question keeps its number when its words changed since.
+  const number = exact ? undefined : hash.match(/^q\d+(?=-|$)/)?.[0];
+  return number ? document.querySelector<HTMLElement>(`.qa[id^="${number}-"]`) : exact;
 }
 
 /** Returns false when the page doesn't show what the link points to. */
@@ -356,7 +360,9 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
               <span className={`chip chip-${topic.level}`}>{levelLabel[topic.level] ?? topic.level}</span>
               {topic.short === undefined && <span>{topic.minutes} min</span>}
               {topic.questions > 0 && <span>{plural(topic.questions, 'question')}</span>}
+              {topic.checked && <span>Checked {dayText(topic.checked, true)}</span>}
             </div>
+            <SaveBar address={`/${topic.id}`} title={topic.title} className="mt-3" />
 
             <TryRound refInfo={refInfo} />
 
@@ -412,7 +418,9 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
             <div className="mt-10 sm:mt-12">
               <Suspense fallback={waiting}>
                 <FollowUpContext value={followUps}>
-                  <StepsView refInfo={refInfo} steps={steps} position={position} progress={progress} body={body} onGo={goTo} onFull={() => chooseView('full')} />
+                  <SaveContext value={`/${topic.id}`}>
+                    <StepsView refInfo={refInfo} steps={steps} position={position} progress={progress} body={body} onGo={goTo} onFull={() => chooseView('full')} />
+                  </SaveContext>
                 </FollowUpContext>
               </Suspense>
             </div>
@@ -430,7 +438,9 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
               <Suspense fallback={waiting}>
                 <FollowUpContext value={followUps}>
                   <ProblemLinks value={problems}>
-                    <Markdown key={view} source={body} short={view === 'short'} critical={topic.critical} />
+                    <SaveContext value={`/${topic.id}`}>
+                      <Markdown key={view} source={body} short={view === 'short'} critical={topic.critical} />
+                    </SaveContext>
                   </ProblemLinks>
                 </FollowUpContext>
               </Suspense>
@@ -466,6 +476,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
               <TestYourself refInfo={refInfo} />
               <TopicExercises refInfo={refInfo} />
               <TopicCases refInfo={refInfo} />
+              {platform.pages.stories === topic.id && <StoriesLink />}
               <NextUp topicId={topic.id} />
 
               <JoinedLinks refInfo={refInfo} />

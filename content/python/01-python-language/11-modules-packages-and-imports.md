@@ -3,6 +3,7 @@ title: Modules, Packages and Imports
 summary: "What really happens when Python runs an import line, why the same module loads only once, and how to fix circular imports, wrong paths and slow start-up."
 level: core
 tags: [python, modules, packages, imports, circular-imports]
+checked: 2026-12-23
 ---
 
 ## Overview

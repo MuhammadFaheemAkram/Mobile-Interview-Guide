@@ -3,6 +3,7 @@ title: "Fragments: Lifecycle & Transactions"
 summary: The fragment and view lifecycles, FragmentManager and transactions, back stacks, results, factories, the classic crashes, and where fragments fit now that Android UI is Compose-first.
 level: core
 tags: [android, kotlin, fragments, fragmentmanager, lifecycle, back-stack, compose-interop]
+checked: 2026-12-23
 ---
 
 ## Overview

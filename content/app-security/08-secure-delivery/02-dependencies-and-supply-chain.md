@@ -3,6 +3,7 @@ title: Dependencies and Supply Chain
 summary: "Three lines in package.json bring 151 packages. What a lock file promises, how to turn a long finding list into two decisions, and why an SDK in your app deserves more suspicion than a library on your server."
 level: senior
 tags: [dependencies, supply-chain, sbom, lock-file, sdk]
+checked: 2026-12-27
 ---
 
 ## Overview

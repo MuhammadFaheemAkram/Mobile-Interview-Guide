@@ -3,6 +3,7 @@ title: StateFlow, SharedFlow & Hot Flows
 summary: Hot versus cold, how SharedFlow buffers and replays, StateFlow conflation and equality, stateIn and shareIn with SharingStarted, atomic updates, the one-off events debate, and how StateFlow relates to Compose state.
 level: advanced
 tags: [android, kotlin, coroutines, stateflow, sharedflow, statein, sharein, events]
+checked: 2026-12-23
 ---
 
 ## Overview

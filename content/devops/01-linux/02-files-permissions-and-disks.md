@@ -3,6 +3,7 @@ title: "Files, Permissions and Disks"
 summary: "Why a half-empty disk can be full, why a readable file can be refused, and what inodes, links, mounts and file descriptors have to do with it."
 level: core
 tags: [linux, filesystem, permissions, inodes, storage]
+checked: 2026-12-27
 ---
 
 ## Overview

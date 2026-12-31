@@ -3,6 +3,7 @@ title: When to Stop an Agent Project
 summary: "Written stop rules with a number and a date, a pilot that can fail, value counted without wishful thinking, and how to shrink or switch off an agent and tell the sponsor."
 level: senior
 tags: [ai, agents, strategy, pilot, value, leadership]
+checked: 2026-12-31
 ---
 
 ## Overview

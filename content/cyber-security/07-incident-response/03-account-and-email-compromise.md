@@ -3,6 +3,7 @@ title: Account and Email Compromise
 summary: "A mail that passes every check and is still fraud: how to tell an imitation from a stolen mailbox, revoke access in the right order, find what was read, and save the money in the first hours."
 level: core
 tags: [email, account-takeover, bec, revocation, payment-fraud]
+checked: 2026-12-30
 ---
 
 ## Overview

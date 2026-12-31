@@ -3,6 +3,7 @@ title: "Design an Offline-First Notes App for iPhone, iPad and Mac"
 summary: A notes and tasks app that works fully offline and syncs across devices, with a SwiftData or Core Data store, a change-tracking sync engine, conflict resolution, CloudKit versus your own backend, attachments, search, sharing, and widgets and App Intents over an App Group.
 level: senior
 tags: [system-design, offline-first, sync, swiftdata, core-data, cloudkit, cksyncengine, app-intents, widgets]
+checked: 2026-12-23
 ---
 
 ## Overview

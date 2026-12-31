@@ -3,6 +3,7 @@ title: Keys and Envelope Encryption
 summary: "Where encryption keys live, why data keys and master keys are separate, what rotation does and doesn't fix, how to search encrypted fields, and how to change an algorithm or lose a key without losing the data."
 level: senior
 tags: [security, kms, envelope-encryption, key-rotation, end-to-end-encryption]
+checked: 2026-12-27
 ---
 
 ## Overview

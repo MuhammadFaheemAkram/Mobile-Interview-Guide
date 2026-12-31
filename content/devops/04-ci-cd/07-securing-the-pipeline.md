@@ -3,6 +3,7 @@ title: Securing the Pipeline
 summary: "The build system runs strangers' code next to your keys. How recent attacks got in, and how to limit, pin, verify and clean up."
 level: senior
 tags: [security, ci-cd, supply-chain, github-actions, slsa]
+checked: 2026-12-27
 ---
 
 ## Overview

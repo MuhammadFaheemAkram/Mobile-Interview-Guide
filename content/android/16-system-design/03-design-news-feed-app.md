@@ -3,6 +3,7 @@ title: Design a News Feed App
 summary: An infinite, server-ranked feed on Android with feed sessions and cursors, Paging 3 with a RemoteMediator over Room, optimistic likes that survive refresh, a "new posts" pill instead of a jumping list, image and video prefetch with Coil 3 and Media3, impressions, offline cache, background refresh under Doze, and the performance work that keeps scrolling smooth.
 level: senior
 tags: [android, kotlin, system-design, feed, paging, room, compose, coil, media3, workmanager, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

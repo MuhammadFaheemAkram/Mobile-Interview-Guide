@@ -3,6 +3,7 @@ title: Type Hints Fundamentals
 summary: "What annotations really do at run time, unions and None, Any against object, narrowing, callables, and how FastAPI and Pydantic turn hints into behaviour."
 level: core
 tags: [python, typing, type-hints, mypy, pydantic]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Python for Swift, Kotlin and Dart Engineers
 summary: "A concept map from Swift, Kotlin and Dart to Python, the change from one user's app to a server with many users, and the habits that cause bugs on the way."
 level: core
 tags: [python, swift, kotlin, dart, concept-map]
+checked: 2026-12-23
 ---
 
 ## Overview

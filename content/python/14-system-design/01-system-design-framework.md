@@ -3,6 +3,7 @@ title: The System Design Framework
 summary: "A repeatable way to run a 45-minute backend design round: steps with timing, requirements, a worked estimate, API, data model, diagram, deep dives, trade-off words and mock scoring."
 level: senior
 tags: [system-design, interview, estimation, architecture, trade-offs]
+checked: 2026-12-23
 ---
 
 ## Overview

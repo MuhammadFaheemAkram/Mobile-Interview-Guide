@@ -3,6 +3,7 @@ title: Metrics and Statistics for Evals
 summary: "Enough statistics to know whether version B is really better than version A: intervals, paired comparison, sample size, repeated runs, many variants, and errors weighted by what they cost."
 level: advanced
 tags: [ai, evals, statistics, metrics, experiments]
+checked: 2026-12-23
 ---
 
 ## Overview

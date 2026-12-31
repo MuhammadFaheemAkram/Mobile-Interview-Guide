@@ -3,6 +3,7 @@ title: Combine Fundamentals
 summary: The Publisher, Subscriber and Subscription contract, demand, subjects, @Published, the operators that matter, error handling, schedulers and the memory rules of subscriptions.
 level: advanced
 tags: [combine, reactive, publishers, operators, schedulers, backpressure, memory]
+checked: 2026-12-23
 ---
 
 ## Overview

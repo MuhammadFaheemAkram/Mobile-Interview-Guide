@@ -3,6 +3,7 @@ title: Senior AI Engineering Questions
 summary: "Judgement questions about AI work: what to build or buy, proving value, betting on models, handling a bad week, saying no, growing a team, and honest answers for someone new to the field."
 level: senior
 tags: [ai, leadership, strategy, risk, career]
+checked: 2026-12-23
 ---
 
 ## Overview

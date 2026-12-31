@@ -3,6 +3,7 @@ title: Code-Based Graders
 summary: "Scoring model output with plain Python: tolerant comparison, set and field F1, format rules, executing SQL, tool-call checks, and a small async runner with cost and latency."
 level: advanced
 tags: [ai, evals, python, metrics, pydantic-evals]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Changing Data
 summary: "Insert, update, delete, upsert and merge on real rows: what each statement returns, where two users race, why a retry can do damage, and how to work safely on production."
 level: core
 tags: [sql, insert, update, upsert, merge, returning, idempotency, postgres]
+checked: 2026-12-30
 ---
 
 ## Overview

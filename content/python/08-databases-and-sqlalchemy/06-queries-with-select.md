@@ -3,6 +3,7 @@ title: Queries with select()
 summary: "How to build filters, joins, aggregates, window functions, upserts and streaming reads with select(), and how to keep dynamic queries safe."
 level: advanced
 tags: [sqlalchemy, postgres, select, upsert, orm]
+checked: 2026-12-23
 ---
 
 ## Overview

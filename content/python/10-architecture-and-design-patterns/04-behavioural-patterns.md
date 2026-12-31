@@ -3,6 +3,7 @@ title: Behavioural Patterns
 summary: "How objects share work and talk to each other: strategy, observer, command, state, chain of responsibility, template method, iterator, visitor and mediator, mostly with plain functions, dicts and enums."
 level: advanced
 tags: [python, design-patterns, strategy, observer, state-machine, command, event-bus]
+checked: 2026-12-23
 ---
 
 ## Overview

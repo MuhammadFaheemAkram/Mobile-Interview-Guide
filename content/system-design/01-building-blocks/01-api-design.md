@@ -3,6 +3,7 @@ title: API Design
 summary: "The contract is the only part of the system that you can't deploy again. How to write one that suits a screen, a bad network and an app from last year."
 level: senior
 tags: [system-design, api, pagination, versioning, errors]
+checked: 2026-12-23
 ---
 
 ## Overview

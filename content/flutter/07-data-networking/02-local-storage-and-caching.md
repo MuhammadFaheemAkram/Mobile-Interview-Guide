@@ -3,6 +3,7 @@ title: Local Storage and Caching
 summary: shared_preferences, secure storage, SQLite with sqflite and drift, NoSQL options and their maintenance status, files, migrations, caching strategies, image caching, encryption at rest and the repository pattern.
 level: advanced
 tags: [flutter, storage, drift, sqlite, caching, secure-storage, repository]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Creational Patterns
 summary: Singleton and its testability cost, service locator vs DI, Factory Method, Abstract Factory, Builder with Dart cascades, Prototype via copyWith and Object Pool, all in idiomatic Dart.
 level: core
 tags: [architecture, design-patterns, creational, singleton, factory, builder, dart]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -15,6 +15,7 @@ from:
   react-native:
     - architecture-patterns/dependency-injection-and-modularisation: "What is a composition root, and where is it in a React Native app?"
     - architecture-patterns/dependency-injection-and-modularisation: "What does modularisation buy you in React Native compared with native apps?"
+checked: 2026-12-24
 ---
 
 I split by feature, and each feature has one owning team. A feature never imports another feature's implementation, only a small module of interfaces. One place, the composition root in the app itself, knows every concrete class and connects them. I do this when several teams get in each other's way, because each boundary costs work too.

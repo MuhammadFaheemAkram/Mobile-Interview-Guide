@@ -3,6 +3,7 @@ title: "SLOs and Error Budgets"
 summary: "Choose what to measure and how good is good enough, do the budget arithmetic in your head, alert on burn rate, and decide what happens when it's spent."
 level: senior
 tags: [slo, sli, error-budget, burn-rate, alerting]
+checked: 2026-12-27
 ---
 
 ## Overview

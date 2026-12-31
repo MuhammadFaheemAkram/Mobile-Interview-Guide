@@ -3,6 +3,7 @@ title: VPC
 summary: "Your private network in AWS: what makes a subnet public, who may talk to whom, the ways out that cost money and the one that doesn't, and how to find why two things can't connect."
 level: core
 tags: [aws, vpc, networking, security-groups, nat]
+checked: 2026-12-27
 ---
 
 ## Overview

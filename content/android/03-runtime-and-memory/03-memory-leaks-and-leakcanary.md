@@ -3,6 +3,7 @@ title: Memory Leaks & LeakCanary
 summary: What a leak really is on Android, the classic leaks from static Context to coroutine scopes, how LeakCanary detects and analyses them with Shark, how to read a leak trace, and how to find and prevent leaks with Android Studio and good design.
 level: advanced
 tags: [android, kotlin, memory-leak, leakcanary, shark, heap-dump, profiler, lifecycle, coroutines]
+checked: 2026-12-23
 ---
 
 ## Overview

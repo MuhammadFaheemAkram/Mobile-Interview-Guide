@@ -3,6 +3,7 @@ title: Inside a Transformer
 summary: "What happens between your prompt and the next token: embeddings, attention built from scratch in numpy, stacked layers, mixture of experts and the KV cache behind response times."
 level: advanced
 tags: [ai, transformer, attention, kv-cache, mixture-of-experts]
+checked: 2026-12-23
 ---
 
 ## Overview

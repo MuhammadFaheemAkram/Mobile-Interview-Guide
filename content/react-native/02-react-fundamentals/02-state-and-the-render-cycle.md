@@ -3,6 +3,7 @@ title: State & the Render Cycle
 summary: How useState stores values on a fiber, what trigger, render and commit mean in React Native, why state is a snapshot, how batching and updater functions work, and exactly when React re-renders and when it does not.
 level: core
 tags: [react, react-native, state, usestate, rendering, batching, immutability, strict-mode]
+checked: 2026-12-23
 ---
 
 ## Overview

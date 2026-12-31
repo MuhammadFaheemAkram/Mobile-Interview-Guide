@@ -9,6 +9,8 @@
  * Checks every page in `_compare`: its parts, its table and the questions it is built from.
  * Checks every play in `_plays`, see scripts/check-plays.mjs.
  * Checks every case in `_cases`, see scripts/check-cases.mjs.
+ * Checks the kinds and questions of `_stories.yaml`, see scripts/check-stories.mjs.
+ * Checks that every topic, comparison and case says when it was last checked.
  * Checks every career path in `_paths`: its texts, and that each topic, section, stage and path it names exists.
  */
 import fs from 'node:fs';
@@ -17,6 +19,8 @@ import { parse as parseYaml } from 'yaml';
 import { checkCases } from './check-cases.mjs';
 import { checkCode, checkQuiz } from './check-quiz.mjs';
 import { checkPlays } from './check-plays.mjs';
+import { checkStories } from './check-stories.mjs';
+import { checkDay } from './check-day.mjs';
 import { checkSteps, stepSources } from './check-steps.mjs';
 
 const root = path.resolve('content');
@@ -56,6 +60,7 @@ function checkFrontmatter(file) {
   for (const field of ['title', 'summary']) {
     if (typeof data[field] !== 'string' || !data[field].trim()) report(`frontmatter has no ${field} text`);
   }
+  if (!file.endsWith('_section.md')) checkDay(data.checked, report);
 }
 
 function check(file) {
@@ -332,10 +337,11 @@ const topicIds = new Set(
   ),
 );
 const solved = checkCases(root, topicIds, tracks, (file, message) => problems.push(`${path.relative(root, file)}: ${message}`));
+const told = checkStories(root, questionsOf, (file, message) => problems.push(`${path.relative(root, file)}: ${message}`));
 const played = checkPlays(root, playPages, (file, message) => problems.push(`${path.relative(root, file)}: ${message}`));
 if (problems.length) {
   console.error(problems.join('\n'));
   console.error(`\n${problems.length} problem(s) in ${topics} topics.`);
   process.exit(1);
 }
-console.log(`OK: ${topics} topics, ${questions} questions, ${quizzes} quizzes, ${snippets} code questions, ${stepped} topics in short steps, ${played.plays} plays with ${played.guesses} guesses, ${solved.cases} cases with ${solved.choices} choices.`);
+console.log(`OK: ${topics} topics, ${questions} questions, ${quizzes} quizzes, ${snippets} code questions, ${stepped} topics in short steps, ${played.plays} plays with ${played.guesses} guesses, ${solved.cases} cases with ${solved.choices} choices, ${told} questions for the reader's own stories.`);

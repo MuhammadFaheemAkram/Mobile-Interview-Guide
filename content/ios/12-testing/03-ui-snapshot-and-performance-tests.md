@@ -3,6 +3,7 @@ title: UI, Snapshot & Performance Tests
 summary: How XCUITest drives your app, writing stable UI tests with identifiers, page objects and stubbed launches, snapshot testing across devices and traits, performance tests with baselines, and a test strategy and CI setup for a whole team.
 level: senior
 tags: [ios, testing, xcuitest, snapshot-testing, performance-tests, ci, test-strategy]
+checked: 2026-12-23
 ---
 
 ## Overview

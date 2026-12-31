@@ -3,6 +3,7 @@ title: Running a SOC
 summary: "How many alerts four people can really read, why the queue breaks before they're fully busy, which numbers help and which do harm, and what AI does there according to the evidence."
 level: senior
 tags: [soc, alert-fatigue, metrics, playbooks, automation, ai]
+checked: 2026-12-30
 ---
 
 ## Overview

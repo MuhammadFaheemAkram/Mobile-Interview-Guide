@@ -3,6 +3,7 @@ title: Design a File Sharing Service
 summary: "Files from strangers, links that anyone can forward, and folders with inherited rights: who may read what right now, how fast a 'stop sharing' really works, and why user files need a domain of their own."
 level: senior
 tags: [security, files, access-control, share-links, sandboxing]
+checked: 2026-12-27
 ---
 
 ## Overview

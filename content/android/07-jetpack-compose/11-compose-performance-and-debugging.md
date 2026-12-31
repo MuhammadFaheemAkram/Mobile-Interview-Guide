@@ -3,6 +3,7 @@ title: Compose Performance & Debugging
 summary: The three-phase cost model, how to stop unnecessary recomposition, deferring state reads, derivedStateOf done right, baseline profiles, release-only measurement, and the tools (Layout Inspector, composition tracing, compiler reports) that find the real cause of jank.
 level: senior
 tags: [android, kotlin, compose, performance, recomposition, baseline-profiles, perfetto, debugging]
+checked: 2026-12-23
 ---
 
 ## Overview

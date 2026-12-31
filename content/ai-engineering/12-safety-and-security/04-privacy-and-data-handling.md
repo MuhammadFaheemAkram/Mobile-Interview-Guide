@@ -3,6 +3,7 @@ title: Privacy and Data Handling
 summary: "What leaves your system with each model call, what providers keep, how to send less, how to delete everywhere, and what the app stores expect."
 level: senior
 tags: [ai, privacy, gdpr, app-store]
+checked: 2026-12-23
 ---
 
 ## Overview

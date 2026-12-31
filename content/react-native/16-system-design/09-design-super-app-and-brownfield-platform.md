@@ -3,6 +3,7 @@ title: "Design a Super App and Brownfield React Native Platform"
 summary: How to bring React Native into large existing native iOS and Android apps and turn them into a multi-team super app, covering brownfield embedding with one shared runtime, surfaces and navigation ownership, a versioned host SDK, mini app delivery with Module Federation through Re.Pack, shared singletons and the native code boundary, store policy for downloaded JavaScript, isolation and code signing, release trains, observability, migration and governance.
 level: senior
 tags: [system-design, super-app, brownfield, module-federation, repack, mini-apps, architecture, react-native, ota]
+checked: 2026-12-23
 ---
 
 ## Overview

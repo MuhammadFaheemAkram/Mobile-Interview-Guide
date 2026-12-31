@@ -3,6 +3,7 @@ title: Threads, Looper, Handler & the Main Thread
 summary: How the Android main thread runs on a Looper and MessageQueue, how Handlers post work, how Choreographer fits in, why blocking causes jank and ANRs, and how Dispatchers.Main sits on top of it all.
 level: core
 tags: [android, kotlin, concurrency, looper, handler, main-thread, messagequeue, choreographer, strictmode]
+checked: 2026-12-23
 ---
 
 ## Overview

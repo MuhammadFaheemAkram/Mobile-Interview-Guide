@@ -3,6 +3,7 @@ title: Autoscaling
 summary: "More pods, bigger pods or more machines: what each autoscaler looks at, why help always comes late, which metric to trust, and where more pods make things worse."
 level: advanced
 tags: [kubernetes, autoscaling, hpa, keda, karpenter, capacity]
+checked: 2026-12-27
 ---
 
 ## Overview

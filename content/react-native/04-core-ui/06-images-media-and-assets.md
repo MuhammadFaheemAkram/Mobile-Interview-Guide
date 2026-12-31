@@ -3,6 +3,7 @@ title: Images, Media and Assets
 summary: How static and remote images load, density variants and the asset pipeline, decoding memory, caching in the core Image versus expo-image, placeholders and prefetching, image sizing for lists and CDNs, SVG, fonts as assets, video with expo-video and react-native-video, camera with VisionCamera and expo-camera, and picking and uploading photos.
 level: advanced
 tags: [react-native, images, expo-image, caching, assets, svg, fonts, video, camera, memory]
+checked: 2026-12-23
 ---
 
 ## Overview

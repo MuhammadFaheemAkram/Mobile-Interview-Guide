@@ -3,6 +3,7 @@ title: Styling and Flexbox Layout
 summary: How styles are objects not CSS, StyleSheet and style arrays, Yoga's Flexbox and the defaults that differ from the web, sizing, absolute positioning, gap and aspectRatio, shadows with boxShadow and elevation, gradients and filters, theming and dark mode, and how to choose between NativeWind, Unistyles and Tamagui.
 level: core
 tags: [react-native, styling, flexbox, yoga, stylesheet, shadows, theming, dark-mode, nativewind, unistyles]
+checked: 2026-12-23
 ---
 
 ## Overview

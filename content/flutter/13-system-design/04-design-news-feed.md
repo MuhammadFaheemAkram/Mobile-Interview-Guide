@@ -3,6 +3,7 @@ title: "Design an Infinite News Feed"
 summary: Feed API and cursor pagination, normalised caching and cold start, prefetching, the image and video pipeline with memory budgets, sliver performance in Flutter, optimistic likes, new-posts handling, offline reading, impression tracking and layout experiments.
 level: senior
 tags: [system-design, feed, pagination, images, video, performance, slivers, analytics, experiments]
+checked: 2026-12-23
 ---
 
 ## Overview

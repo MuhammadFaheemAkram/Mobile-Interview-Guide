@@ -3,6 +3,7 @@ title: Design a Multi-Tenant SaaS
 summary: "One product, 2,000 companies, one database: how the customer's id travels through every part, what still separates them when code is wrong, and how your own staff look inside only when a customer opens the door."
 level: senior
 tags: [security, multi-tenancy, saas, access-control, audit]
+checked: 2026-12-27
 ---
 
 ## Overview

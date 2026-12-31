@@ -3,6 +3,7 @@ title: Entities, Keys and Relationships
 summary: "How to turn a talk with a product owner into tables: which questions to ask, what one row means, which key to pick, and what a wrong guess costs two years later."
 level: core
 tags: [sql, postgres, data-modelling, primary-key, uuid, relationships]
+checked: 2026-12-30
 ---
 
 ## Overview

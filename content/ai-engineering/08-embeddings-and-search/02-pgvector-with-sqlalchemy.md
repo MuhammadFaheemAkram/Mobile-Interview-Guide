@@ -3,6 +3,7 @@ title: pgvector with SQLAlchemy
 summary: "How to store embeddings in Postgres with pgvector: the model, inserts, nearest-neighbour queries with filters, async sessions, migrations and the mistakes that give wrong results without an error."
 level: core
 tags: [ai, pgvector, postgres, sqlalchemy, embeddings]
+checked: 2026-12-23
 ---
 
 ## Overview

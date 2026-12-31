@@ -3,6 +3,7 @@ title: Design a Ride-Hailing App with Live Tracking
 summary: The rider and driver apps on Android end to end, with a location foreground service for drivers, fused location cadence against battery, an OkHttp WebSocket with latest-wins positions and marker interpolation in Compose, a versioned trip state machine, idempotent booking on poor networks, FCM and Live Updates while the rider app is in the background, and Doze, OEM and Play policy constraints.
 level: senior
 tags: [android, kotlin, system-design, ride-hailing, location, foreground-service, websocket, fcm, maps, compose]
+checked: 2026-12-23
 ---
 
 ## Overview

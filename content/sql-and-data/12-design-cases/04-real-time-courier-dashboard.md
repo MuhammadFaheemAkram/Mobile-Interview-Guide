@@ -3,6 +3,7 @@ title: A Real-Time Courier Dashboard
 summary: "9,000 couriers, a live map and a list of orders that will be late: why the whole thing fits in a few small machines, how one phone with a wrong clock emptied the screen, and what a counter does when a message comes twice."
 level: senior
 tags: [data-engineering, streaming, kafka, real-time, system-design]
+checked: 2026-12-30
 ---
 
 ## Overview

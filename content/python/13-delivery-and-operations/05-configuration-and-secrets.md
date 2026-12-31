@@ -3,6 +3,7 @@ title: Configuration and Secrets
 summary: "How one build runs safely in every environment: typed settings checked at start-up, secrets that can be rotated, feature flags, and what to do after a leak."
 level: advanced
 tags: [configuration, secrets, pydantic-settings, security, feature-flags]
+checked: 2026-12-23
 ---
 
 ## Overview

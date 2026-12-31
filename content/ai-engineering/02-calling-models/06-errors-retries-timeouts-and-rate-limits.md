@@ -3,6 +3,7 @@ title: Errors, Retries, Timeouts and Rate Limits
 summary: "Which model errors to retry and which never, the two kinds of 429, backoff with jitter, SDK defaults, deadlines, token limits, fallbacks and side effects that must happen once."
 level: advanced
 tags: [ai, reliability, retries, rate-limits, asyncio]
+checked: 2026-12-23
 ---
 
 ## Overview

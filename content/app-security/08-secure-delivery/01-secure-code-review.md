@@ -3,6 +3,7 @@ title: Secure Code Review
 summary: "How to read a change for security in fifteen minutes: identity, data, deleted lines and what is missing, with a full review of a small diff that a scanner rates almost clean."
 level: senior
 tags: [code-review, security, authorisation, testing, pull-request]
+checked: 2026-12-27
 ---
 
 ## Overview

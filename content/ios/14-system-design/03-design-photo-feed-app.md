@@ -3,6 +3,7 @@ title: "Design a Photo Feed App: Infinite Feed, Media and Uploads on iOS"
 summary: A ranked infinite feed with images and video, cursor pagination, prefetching, an image pipeline that downsamples and de-duplicates, video autoplay in cells, optimistic likes, background resumable uploads, freshness rules and memory limits.
 level: senior
 tags: [system-design, feed, images, video, avfoundation, prefetching, background-urlsession, optimistic-ui, ios]
+checked: 2026-12-23
 ---
 
 ## Overview

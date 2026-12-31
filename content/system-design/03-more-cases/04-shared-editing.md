@@ -4,6 +4,7 @@ summary: "Several people type in one document, also offline. Every edit was made
 level: senior
 tags: [system-design, collaboration, crdt, operational-transform, realtime]
 question: "Design a document that several people can type in at the same time, like Google Docs. It has to keep working when one of them is on a train."
+checked: 2026-12-23
 ---
 
 ## Overview

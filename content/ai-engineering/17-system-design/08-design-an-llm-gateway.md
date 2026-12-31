@@ -3,6 +3,7 @@ title: Design an LLM Gateway for a Company
 summary: "One service between 120 internal apps and several model providers: keys, budgets, limits, streaming, fallback and logs, without becoming the outage itself."
 level: senior
 tags: [ai, system-design, gateway, budgets, reliability, security]
+checked: 2026-12-23
 ---
 
 ## Overview

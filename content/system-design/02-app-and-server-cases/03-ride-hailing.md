@@ -10,6 +10,7 @@ joins:
   flutter: system-design/design-ride-hailing-app
   react-native: system-design/design-ride-hailing-live-tracking-app
   python: system-design/design-a-ride-hailing-backend
+checked: 2026-12-23
 ---
 
 ## Overview

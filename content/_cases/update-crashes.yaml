@@ -2,6 +2,7 @@ title: "The update that some people can't open"
 summary: "An app update crashes for 2% of users, and works on every phone of the team. A release and database case."
 level: medium
 minutes: 10
+checked: 2026-12-31
 order: 2
 tracks: [android, flutter]
 topics:

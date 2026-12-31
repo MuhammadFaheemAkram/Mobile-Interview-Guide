@@ -3,6 +3,7 @@ title: Reading EXPLAIN
 summary: "How to read a Postgres plan line by line: loops, estimated against actual rows, buffers, filters. Then five real plans with what is wrong in each, and what fixed it."
 level: senior
 tags: [postgres, explain, query-plan, statistics, performance]
+checked: 2026-12-30
 ---
 
 ## Overview

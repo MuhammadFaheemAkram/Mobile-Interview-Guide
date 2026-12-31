@@ -3,6 +3,7 @@ title: Arrays, Strings and Hash Maps
 summary: "How to run a coding round in Python, the five patterns behind most array and string questions, and eleven backend-flavoured problems with tested solutions."
 level: core
 tags: [python, coding, algorithms, hash-map, sliding-window]
+checked: 2026-12-23
 ---
 
 ## Overview

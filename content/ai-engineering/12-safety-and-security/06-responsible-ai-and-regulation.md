@@ -3,6 +3,7 @@ title: Responsible AI and Regulation
 summary: "Fairness, transparency, accountability and human oversight as engineering tasks, plus the EU AI Act, NIST, documentation and copyright at the level an engineer needs in December 2026."
 level: senior
 tags: [ai, ethics, fairness, regulation, eu-ai-act, governance]
+checked: 2026-12-23
 ---
 
 ## Overview

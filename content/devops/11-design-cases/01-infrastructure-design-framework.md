@@ -3,6 +3,7 @@ title: The Infrastructure Design Framework
 summary: "Six steps with a clock for the infrastructure round: requirements, numbers, a drawing with three paths, breaking it on purpose, two deep dives, and who runs it at what cost."
 level: senior
 tags: [system-design, interview, reliability, cost, framework]
+checked: 2026-12-27
 ---
 
 ## Overview

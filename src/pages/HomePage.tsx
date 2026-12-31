@@ -100,7 +100,12 @@ export function HomePage() {
               </Link>{' '}
               where something is broken and you choose what to look at next.
             </>
-          )}
+          )}{' '}
+          For the behavioural round,{' '}
+          <Link to="/stories" className="text-link">
+            write six stories of your own
+          </Link>
+          .
         </p>
         <dl className="mt-8 grid gap-8 md:grid-cols-3 md:gap-12">
           {HOME_FEATURES.map(({ title, text }) => (

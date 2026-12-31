@@ -3,6 +3,7 @@ title: State Fundamentals
 summary: Ephemeral vs app state, setState, Listenables, InheritedWidget as the foundation of every solution, immutability, and how to evaluate any state management approach.
 level: core
 tags: [flutter, state-management, inheritedwidget, changenotifier, valuenotifier, immutability]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -15,6 +15,7 @@ from:
   react-native:
     - delivery-security/security: "Where would you store an OAuth refresh token in React Native, and why?"
     - networking-data/storage-asyncstorage-mmkv-and-secure-storage: "What happens to the user's data when they uninstall and reinstall the app?"
+checked: 2026-12-24
 ---
 
 The access token stays in memory, because it lives for minutes and I can get a new one. The refresh token is the real secret, so it goes on disk encrypted, with a key that the system protects and my code never sees. Then I answer three questions: can it be read while the phone is locked, what happens on reinstall, and does it move to a new phone?

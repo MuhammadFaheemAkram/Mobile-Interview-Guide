@@ -3,6 +3,7 @@ title: How to Use This Guide
 summary: What a senior iOS interview loop looks like, how the iOS track is organised, a 4-week and a 1-week study plan, and a repeatable way to answer any question.
 level: core
 tags: [interview, study-plan, roadmap, ios, swift, senior]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: "Design an Offline-First Field Service App"
 summary: A local-first app that works for days without a network, covering sync scopes, a push and pull sync protocol, conflict resolution with hybrid logical clocks, attachments, background sync limits on iOS and Android, schema migrations across app versions, encryption, multi-device, testing sync and sync health observability.
 level: senior
 tags: [system-design, offline-first, sync, conflict-resolution, drift, background-work, encryption, migrations]
+checked: 2026-12-23
 ---
 
 ## Overview

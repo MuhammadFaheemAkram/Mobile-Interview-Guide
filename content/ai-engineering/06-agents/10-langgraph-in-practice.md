@@ -3,6 +3,7 @@ title: LangGraph in Practice
 summary: "Build a claims process as a graph: state and reducers, routing, saved state, approval pauses, parallel work, limits, create_agent with middleware, and tests."
 level: advanced
 tags: [ai, agents, langgraph, langchain, state-machine]
+checked: 2026-12-23
 ---
 
 ## Overview

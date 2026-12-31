@@ -3,6 +3,7 @@ title: Observability, Crash Reporting & Vitals
 summary: How crashes, native crashes, ANRs and silent process deaths are captured and symbolicated, Play Console Android vitals and their bad behaviour thresholds, ApplicationExitInfo, logging and analytics design, tracing in production, health dashboards, alerting and on-call for a mobile app.
 level: senior
 tags: [android, kotlin, observability, crashlytics, anr, ndk, android-vitals, applicationexitinfo, logging, analytics, tracing, profilingmanager, on-call]
+checked: 2026-12-23
 ---
 
 ## Overview

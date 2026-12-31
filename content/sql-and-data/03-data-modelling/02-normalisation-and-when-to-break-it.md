@@ -3,6 +3,7 @@ title: Normalisation and When to Break It
 summary: "Why one fact belongs in one place, how to split a wide table without losing rows, and how to store something twice on purpose and keep the copies equal."
 level: core
 tags: [sql, postgres, data-modelling, normalisation, denormalisation, triggers]
+checked: 2026-12-30
 ---
 
 ## Overview

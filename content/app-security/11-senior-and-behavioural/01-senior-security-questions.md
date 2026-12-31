@@ -3,6 +3,7 @@ title: Senior Security Questions
 summary: "Judgement questions for security roles: a release with an open hole, risk that somebody signs for, 2,400 old findings, one security person for sixty developers, exceptions for the boss, and a no that makes things worse."
 level: senior
 tags: [application-security, leadership, risk, trade-offs, career]
+checked: 2026-12-27
 ---
 
 ## Overview

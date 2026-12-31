@@ -3,6 +3,7 @@ title: Behavioral Interviews and the STAR Method
 summary: STAR(R) in depth, nine core stories a senior iOS engineer should prepare as fill-in templates, a question bank by theme, strong vs weak answers, questions to ask each interviewer, offer basics, and 19 model answers.
 level: senior
 tags: [behavioral, star, leadership, communication, negotiation, senior]
+checked: 2026-12-23
 ---
 
 ## Overview

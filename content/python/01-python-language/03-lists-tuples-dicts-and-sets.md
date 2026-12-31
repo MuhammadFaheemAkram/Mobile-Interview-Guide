@@ -3,6 +3,7 @@ title: Lists, Tuples, Dicts and Sets
 summary: "Which built-in collection to choose, what each operation costs, how sorting works, and the extra tools in collections, heapq and bisect."
 level: core
 tags: [python, collections, dict, sorting, complexity]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Ransomware
 summary: "What to do in the first hour, how to find a backup that is really clean, what to bring back first and how long it takes, and what the numbers and the law say about paying."
 level: senior
 tags: [ransomware, backups, recovery, extortion, incident-response]
+checked: 2026-12-30
 ---
 
 ## Overview

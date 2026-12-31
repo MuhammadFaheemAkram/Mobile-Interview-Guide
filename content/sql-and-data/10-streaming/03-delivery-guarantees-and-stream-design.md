@@ -3,6 +3,7 @@ title: Delivery Guarantees and Stream Design
 summary: "What at least once and exactly once really promise, a consumer killed between work and commit, three ways to make the target safe, and how to choose between batch and stream."
 level: senior
 tags: [streaming, exactly-once, idempotency, kafka, design]
+checked: 2026-12-30
 ---
 
 ## Overview

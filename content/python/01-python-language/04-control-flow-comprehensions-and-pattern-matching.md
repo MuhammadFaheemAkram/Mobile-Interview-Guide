@@ -3,6 +3,7 @@ title: Control Flow, Comprehensions and Pattern Matching
 summary: "How Python loops really iterate, when a comprehension or a generator expression is the better loop, and how match takes structured data apart."
 level: core
 tags: [python, loops, comprehensions, generators, pattern-matching]
+checked: 2026-12-23
 ---
 
 ## Overview

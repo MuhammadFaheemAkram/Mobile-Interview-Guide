@@ -3,6 +3,7 @@ title: Design a Ride-Hailing Backend
 summary: "Design the server side of a taxi app: 25,000 driver positions a second, a geo index in Redis, offers that can't double-book, a trip state machine in Postgres and live updates."
 level: senior
 tags: [system-design, geospatial, redis, sqlalchemy, state-machine, realtime]
+checked: 2026-12-23
 ---
 
 ## Overview

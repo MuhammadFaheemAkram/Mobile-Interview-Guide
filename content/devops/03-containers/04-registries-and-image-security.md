@@ -3,6 +3,7 @@ title: Registries and Image Security
 summary: "Tags that move, digests that don't, what to do with 4,418 scanner findings, and how to run, sign and clean up images so that a bad day stays small."
 level: senior
 tags: [registry, image-security, scanning, sbom, signing]
+checked: 2026-12-27
 ---
 
 ## Overview

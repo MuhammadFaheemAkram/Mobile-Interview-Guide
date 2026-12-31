@@ -3,6 +3,7 @@ title: Functional Tools and itertools
 summary: "How functools, itertools and operator help you build pipelines and caches, and the traps in lru_cache, groupby and shared iterators."
 level: core
 tags: [python, functools, itertools, operator, caching]
+checked: 2026-12-23
 ---
 
 ## Overview

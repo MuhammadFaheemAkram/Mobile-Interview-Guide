@@ -3,6 +3,7 @@ title: "OpenTelemetry and Tracing"
 summary: "Reading a trace for what is missing, how context crosses services and queues, what the Collector is for, and why tail sampling breaks with two copies."
 level: advanced
 tags: [opentelemetry, tracing, collector, sampling, spans]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: "AI in iOS Interviews"
 summary: "What a senior iOS interview asks about AI today: working with coding agents and proving their Swift is right, Apple's on-device model, and a SwiftUI screen model for a streamed answer."
 level: senior
 tags: [ai, coding-agents, foundation-models, swiftui, streaming, senior]
+checked: 2026-12-27
 ---
 
 ## Overview

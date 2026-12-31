@@ -3,6 +3,7 @@ title: Your First Model Calls
 summary: "What happens when your code calls a language model: keys, the same request with OpenAI, Claude and Gemini, reading the answer, stop reasons, usage and spending caps."
 level: core
 tags: [ai, api, openai, claude, gemini, api-keys]
+checked: 2026-12-23
 ---
 
 ## Overview

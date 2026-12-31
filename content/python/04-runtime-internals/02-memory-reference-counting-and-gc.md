@@ -3,6 +3,7 @@ title: Memory, Reference Counting and Garbage Collection
 summary: "How CPython frees objects with reference counts, why it still needs a cycle collector, and how to find the leak when a service keeps growing."
 level: advanced
 tags: [python, memory, garbage-collection, leaks, internals]
+checked: 2026-12-23
 ---
 
 ## Overview

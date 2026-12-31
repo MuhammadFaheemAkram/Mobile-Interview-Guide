@@ -3,6 +3,7 @@ title: Privacy and Data Protection
 summary: "Know what personal data you have, keep less of it, delete it on time and prove it: classification, a discovery check with its false alarms, a retention job with a dry run, and the GDPR basics an engineer needs."
 level: advanced
 tags: [privacy, gdpr, retention, data-discovery, dlp, classification]
+checked: 2026-12-30
 ---
 
 ## Overview

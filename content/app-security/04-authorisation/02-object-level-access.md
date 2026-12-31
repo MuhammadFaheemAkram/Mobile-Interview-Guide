@@ -3,6 +3,7 @@ title: Object-Level Access
 summary: "The weakness that leads every API list: a valid user, a valid request, someone else's data. Object, function and field checks, queries that carry the owner, and the test that finds the gaps."
 level: senior
 tags: [authorisation, bola, idor, mass-assignment, fastapi, sqlalchemy]
+checked: 2026-12-27
 ---
 
 ## Overview

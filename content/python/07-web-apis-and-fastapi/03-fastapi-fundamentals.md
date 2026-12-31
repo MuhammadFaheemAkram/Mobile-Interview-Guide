@@ -3,6 +3,7 @@ title: FastAPI Fundamentals
 summary: "How FastAPI turns a typed function into a validated, documented endpoint, what happens during one request, and how to lay out a first project."
 level: core
 tags: [fastapi, pydantic, openapi, routing, asgi]
+checked: 2026-12-23
 ---
 
 ## Overview

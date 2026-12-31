@@ -3,6 +3,7 @@ title: Deep Links, Auth Flows & Navigation State
 summary: Custom schemes, universal links and app links end to end, how a URL becomes navigation state, cold and warm starts, notification taps, declarative auth flows and pending links, state persistence, navigating from outside React, Android back handling, screen tracking and deep link security.
 level: senior
 tags: [react-native, navigation, deep-linking, universal-links, app-links, authentication, analytics]
+checked: 2026-12-23
 ---
 
 ## Overview

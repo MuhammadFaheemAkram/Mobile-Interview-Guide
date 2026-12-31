@@ -3,6 +3,7 @@ title: Channels, Select & Producers
 summary: Channels as suspending queues between coroutines, capacity types and overflow, close versus cancel, produce, fan-out, fan-in and pipelines, the select expression, channels versus flows, consumeAsFlow versus receiveAsFlow, and the actor pattern.
 level: advanced
 tags: [android, kotlin, coroutines, channels, select, produce, actor, concurrency]
+checked: 2026-12-23
 ---
 
 ## Overview

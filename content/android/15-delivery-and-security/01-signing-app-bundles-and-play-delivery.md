@@ -3,6 +3,7 @@ title: Signing, App Bundles & Play Delivery
 summary: How Android app identity rests on the signing certificate, upload key versus app signing key under Play App Signing, key rotation and the APK signature schemes from v1 to v3.2, how an Android App Bundle becomes split APKs, Play Feature and Asset Delivery, version codes, internal app sharing and the 2026 Play requirements.
 level: advanced
 tags: [android, kotlin, signing, play-app-signing, app-bundle, apksigner, bundletool, play-feature-delivery, play-asset-delivery, release]
+checked: 2026-12-23
 ---
 
 ## Overview

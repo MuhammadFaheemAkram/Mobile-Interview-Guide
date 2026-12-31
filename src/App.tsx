@@ -11,7 +11,7 @@ import { PlatformPage } from './pages/PlatformPage';
 import { SectionPage } from './pages/SectionPage';
 import { TopicPage } from './pages/TopicPage';
 import { NotFound } from './pages/NotFound';
-import { CasePage, CasesPage, CompareIndexPage, ComparePage, DrillPage, ExercisePage, ExercisesPage, MixPage, MockPage, MustKnowPage, PathPage, PathsIndexPage, PlanPage, ProgressPage, RoundPage } from './pages/split';
+import { CasePage, CasesPage, CompareIndexPage, ComparePage, DrillPage, ExercisePage, ExercisesPage, MixPage, MockPage, MustKnowPage, PathPage, PathsIndexPage, PlanPage, ProgressPage, RoundPage, SavedPage, StoriesPage } from './pages/split';
 
 export default function App() {
   const route = useRoute();
@@ -47,6 +47,8 @@ export default function App() {
   if (route.segments.length === 0) page = <HomePage />;
   else if (route.path === '/plan') page = <PlanPage />;
   else if (route.path === '/progress') page = <ProgressPage />;
+  else if (route.path === '/saved') page = <SavedPage />;
+  else if (route.path === '/stories') page = <StoriesPage />;
   else if (route.path === '/today') page = <MixPage />;
   else if (route.path === '/mock') page = <MockPage />;
   else if (route.path === '/paths' && paths.length > 0) page = <PathsIndexPage />;
@@ -90,7 +92,7 @@ export default function App() {
           <main id="main" className="relative min-h-[calc(100dvh-var(--header-h)-8rem)]">
             <Suspense fallback={<div className="min-h-[70vh]" />}>{page}</Suspense>
           </main>
-          {!focused && <Footer />}
+          <Footer quiet={focused} />
         </div>
       </div>
 

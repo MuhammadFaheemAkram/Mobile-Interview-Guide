@@ -3,6 +3,7 @@ title: "Vector Indexes: HNSW and IVFFlat"
 summary: "Why fast vector search is approximate, how HNSW and IVFFlat work, what the parameters cost, why filters lose results, and how to measure recall on your own data."
 level: senior
 tags: [ai, pgvector, hnsw, ivfflat, indexes, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

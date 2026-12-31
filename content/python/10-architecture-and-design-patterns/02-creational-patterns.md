@@ -3,6 +3,7 @@ title: Creational Patterns
 summary: "Factory, abstract factory, builder, singleton, prototype and registry: the problem each one solves, the short Python version and when to leave it out."
 level: advanced
 tags: [python, design-patterns, factory, singleton, builder, registry]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Sandboxes for Agents
 summary: "A sandbox as a service for many agents: which wall for which code, what stays outside, warm starts and their traps, keys that never enter, files that come out, and who cleans up."
 level: senior
 tags: [ai, agents, sandbox, security, isolation, platform]
+checked: 2026-12-31
 ---
 
 ## Overview

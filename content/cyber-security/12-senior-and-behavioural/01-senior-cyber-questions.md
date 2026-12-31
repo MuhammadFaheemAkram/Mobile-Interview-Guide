@@ -3,6 +3,7 @@ title: Senior Cyber Security Questions
 summary: "Judgement for security leads: who may stop production at night, a fixed budget, a team in too many alerts, AI that closes tickets, a machine that can't be updated, a bought company, a ransom and a leaver with 9,000 files."
 level: senior
 tags: [cyber-security, leadership, risk, soc, trade-offs]
+checked: 2026-12-30
 ---
 
 ## Overview

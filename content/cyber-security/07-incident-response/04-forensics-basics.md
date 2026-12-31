@@ -3,6 +3,7 @@ title: Forensics Basics
 summary: "What to copy before it's gone, how a hash protects your copy, why file dates lie and how a timeline finds it out, what dies with a container, and when an engineer should stop and call somebody."
 level: senior
 tags: [forensics, evidence, timeline, containers, chain-of-custody]
+checked: 2026-12-30
 ---
 
 ## Overview

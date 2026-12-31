@@ -3,6 +3,7 @@ title: GitHub Actions in Depth
 summary: "How a workflow file becomes running jobs: events, expressions, skipped jobs that count as green, token permissions, OIDC to AWS, reusable workflows, matrix, concurrency and script injection."
 level: advanced
 tags: [github-actions, ci-cd, oidc, reusable-workflows, security]
+checked: 2026-12-27
 ---
 
 ## Overview

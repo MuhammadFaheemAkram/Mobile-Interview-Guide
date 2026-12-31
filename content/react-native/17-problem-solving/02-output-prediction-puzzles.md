@@ -3,6 +3,7 @@ title: Output Prediction Puzzles
 summary: Fifty-four "what does this print" puzzles on the event loop, promises and async/await, closures, hoisting, this, coercion and React render and effect order, each with the output checked and the rule that explains it.
 level: advanced
 tags: [javascript, puzzles, event-loop, promises, async-await, closures, hoisting, this, coercion, react, hooks]
+checked: 2026-12-23
 ---
 
 ## Overview

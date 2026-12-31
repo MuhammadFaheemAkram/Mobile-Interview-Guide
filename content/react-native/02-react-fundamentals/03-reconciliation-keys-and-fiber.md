@@ -3,6 +3,7 @@ title: Reconciliation, Keys & Fiber
 summary: How React diffs element trees in linear time, how the Fiber architecture with double buffering, lanes and interruptible rendering works, how keys and position decide identity and state, and why index keys break lists in React Native.
 level: advanced
 tags: [react, react-native, reconciliation, fiber, keys, lanes, identity, concurrent-rendering]
+checked: 2026-12-23
 ---
 
 ## Overview

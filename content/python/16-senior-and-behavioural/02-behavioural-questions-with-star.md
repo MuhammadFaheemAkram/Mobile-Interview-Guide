@@ -3,6 +3,7 @@ title: Behavioural Questions with STAR
 summary: "The STAR method, a story bank template, 15 common questions with sample answers to adapt, the career-change question and good questions to ask back."
 level: senior
 tags: [behavioural, star, communication, career, leadership]
+checked: 2026-12-23
 ---
 
 ## Overview

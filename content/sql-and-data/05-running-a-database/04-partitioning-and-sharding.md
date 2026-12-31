@@ -3,6 +3,7 @@ title: Partitioning and Sharding
 summary: "One big table cut by month so that old data leaves in milliseconds, what you give up for it, how to cut a live table, and when rows should move to several servers."
 level: senior
 tags: [postgres, partitioning, sharding, pruning, retention]
+checked: 2026-12-30
 ---
 
 ## Overview

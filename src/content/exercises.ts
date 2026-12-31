@@ -83,6 +83,8 @@ export interface ExerciseSummary {
   minutes: number;
   /** Heading on the topic's page that holds the same problem. */
   problem?: string;
+  /** The day it was last solved and checked. */
+  checked: string;
 }
 
 /** Splits at commas that aren't inside brackets, as in `price numeric(8,2), name text`. */

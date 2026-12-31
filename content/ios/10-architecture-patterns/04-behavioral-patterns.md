@@ -3,6 +3,7 @@ title: Behavioral Patterns
 summary: Delegate, observer, strategy, command, state, chain of responsibility, template method, iterator, mediator and coordinator in Swift, shown on steppers, carts, pricing, undo stacks, player state machines, deep links and paged APIs.
 level: advanced
 tags: [architecture, design-patterns, behavioral, delegate, observer, strategy, command, state-machine, responder-chain, swift]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: dbt and Transformations
 summary: "Models as tested code: how dbt orders and builds them, why a green run can publish wrong numbers, incremental models with late rows, snapshots, CI on changed models, and which dbt is which in 2026."
 level: core
 tags: [dbt, transformations, elt, data-tests, incremental, snapshots, ci]
+checked: 2026-12-30
 ---
 
 ## Overview

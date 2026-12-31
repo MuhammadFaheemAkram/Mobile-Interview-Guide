@@ -3,6 +3,7 @@ title: State and Data Flow
 summary: Sources of truth versus derived values, every SwiftUI property wrapper and when to use it, preferences for child-to-parent data, and the bugs each choice prevents.
 level: core
 tags: [swiftui, state, binding, stateobject, environment, preferences, data-flow]
+checked: 2026-12-23
 ---
 
 ## Overview

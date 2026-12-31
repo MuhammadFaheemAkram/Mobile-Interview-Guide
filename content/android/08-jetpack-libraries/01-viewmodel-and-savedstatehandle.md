@@ -3,6 +3,7 @@ title: ViewModel & SavedStateHandle
 summary: How a ViewModel survives configuration changes through ViewModelStore and its owners, how scoping and clearing really work, factories and CreationExtras, viewModelScope, and what SavedStateHandle restores after process death and what it cannot.
 level: core
 tags: [android, kotlin, jetpack, viewmodel, savedstatehandle, lifecycle, process-death, architecture]
+checked: 2026-12-23
 ---
 
 ## Overview

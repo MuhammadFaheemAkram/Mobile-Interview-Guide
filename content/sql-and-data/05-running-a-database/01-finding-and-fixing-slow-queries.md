@@ -3,6 +3,7 @@ title: Finding and Fixing Slow Queries
 summary: "Find the query that costs the most, which is seldom the slowest one, and take it from symptom to proven fix with pg_stat_statements, auto_explain and one change at a time."
 level: senior
 tags: [postgres, performance, pg-stat-statements, auto-explain, pagination]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: XSS and Content Security Policy
 summary: "How text from a user becomes a script in your page or WebView, which encoding fits which place, where React stops helping, and how a nonce policy and Trusted Types catch what slips through."
 level: core
 tags: [xss, csp, trusted-types, react, webview]
+checked: 2026-12-27
 ---
 
 ## Overview

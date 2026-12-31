@@ -3,6 +3,7 @@ title: Offloading Work, Worklets and Background Tasks
 summary: How to keep the JS thread free in React Native 0.89, from deferring and chunking work (and what replaced InteractionManager) to worklet runtimes, native threads behind TurboModules, and real background execution with expo-background-task and react-native-background-fetch.
 level: senior
 tags: [react-native, performance, worklets, react-native-worklets, requestidlecallback, interactionmanager, background-tasks, expo-background-task, turbomodules]
+checked: 2026-12-23
 ---
 
 ## Overview

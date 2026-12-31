@@ -22,7 +22,9 @@ Interview plans and career paths for engineers, built as a fast static site: htt
 - **Share ten questions:** a link opens the same ten questions for a friend, with no account.
 - **One question, four platforms:** 12 questions answered side by side for iOS, Android, Flutter and React Native, for lead roles and for anyone changing platform.
 - **Timed design round:** 45 minutes, six steps and one of 13 cases. The sample answer stays hidden while you type notes, then you score yourself against what a mid-level, senior and staff answer covers.
-- **Save and restore:** progress moves to another phone or computer in one small file.
+- **Your own stories:** write six true stories from your work in short notes, and see which behavioural questions each one answers. The page tells you how long a story takes out loud and what is still missing.
+- **Save for later:** keep a page or a single question, with a short note.
+- **Save and restore:** progress, notes and stories move to another phone or computer in one small file.
 
 ## Career paths
 
@@ -91,6 +93,7 @@ For the next months instead of the next interview.
 - **Exercises in SQL and Python:** write the code on the page, run it, and see whether it's right, also for the cases that interviewers add. Postgres and Python run inside the browser, so there is no server and no account.
 - **Practice mode:** hides every answer so you can test yourself, then reveal answers one by one. Problem solutions start collapsed.
 - **Progress:** mark topics as done and pick up where you left off. Progress is stored in the browser on your device.
+- **Last checked, and a way to report:** every topic says when it was last checked against its sources, and every page has a link to report a mistake.
 - **Diagrams and code:** Mermaid diagrams, syntax colours for Dart, Swift, Kotlin, TypeScript, Python, SQL, YAML, Terraform and more, with a copy button on every code block.
 
 ## Run it locally
@@ -121,7 +124,7 @@ content/
 ```
 
 1. Create a Markdown file in a section folder. The number prefix sets the order.
-2. Start it with frontmatter (`title`, `summary`, `level`, `tags`).
+2. Start it with frontmatter (`title`, `summary`, `level`, `tags`, and `checked` with the day you checked the page).
 3. Write `### Q1. ...` headings for interview questions and `#### Solution` for answers to problems.
 4. Run `npm run dev`; the new topic appears in the menu, search and prev/next links.
 
@@ -167,6 +170,7 @@ The workflow builds with `BASE_PATH=/<repository-name>/` so links work under the
 - `plugins/quiz.ts` reads the quizzes, checklists and code questions. Each track's lists load when its drill is opened.
 - `plugins/plays.ts` reads the plays in `content/_plays`, and `src/components/Play.tsx` shows them. Each one is a small file that loads with its page.
 - `plugins/cases.ts` reads the cases in `content/_cases`, and `src/pages/CasePage.tsx` plays them. The rules of a case are in `src/content/cases.ts`.
+- `plugins/stories.ts` reads `content/_stories.yaml`: the kinds of stories and the questions they answer. `src/pages/StoriesPage.tsx` is the form.
 - `plugins/exercises.ts` reads the exercises. Each one is a small file that loads when it is opened.
 - `plugins/engines.ts` copies [PGlite](https://github.com/electric-sql/pglite) (Postgres, Apache License 2.0) and [Pyodide](https://github.com/pyodide/pyodide) (Python, Mozilla Public License 2.0) next to the site. They run in a web worker and load with the first run of an exercise. The code around them is in `src/run/`.
 - `plugins/paths.ts` reads the career paths. Their stages are one chunk that loads only where a path is shown.
@@ -183,7 +187,7 @@ src/
   markdown/               renderer, remark plugins, code blocks, diagrams
   components/             header, sidebar, search, plan form and lists
   run/                    runs and checks the reader's SQL and Python
-  pages/                  home, plan, career paths, drill, exercises, cases, mock interview, timed round, must-know, progress, track, section and topic pages
+  pages/                  home, plan, career paths, drill, exercises, cases, mock interview, timed round, must-know, progress, saved pages, stories, track, section and topic pages
   lib/                    router, local storage, plan, drill and score logic
 plugins/                  content scanner, ready-made pages and service worker template
 content/                  all guide content

@@ -3,6 +3,7 @@ title: Hashing, Encryption and Signatures
 summary: "Which cryptographic tool fits which job, what a nonce is and why it must never repeat, how one changed byte gets caught, and the library calls that do it right in Python, Kotlin and Swift."
 level: core
 tags: [security, cryptography, aes-gcm, hmac, signatures, hashing]
+checked: 2026-12-27
 ---
 
 ## Overview

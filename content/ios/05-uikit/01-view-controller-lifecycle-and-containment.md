@@ -3,6 +3,7 @@ title: View Controller Lifecycle & Containment
 summary: Every UIViewController callback from loadView to deinit, what is valid in each, how presentations and child controllers change the order, and traits, safe areas and margins.
 level: core
 tags: [uikit, view-controller, lifecycle, containment, traits, safe-area, observation]
+checked: 2026-12-23
 ---
 
 ## Overview

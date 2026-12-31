@@ -3,6 +3,7 @@ title: Rapid-Fire Revision
 summary: "119 short questions with answers you can say in ten seconds, in the order of the track, plus the limits, numbers and look-alike words to have ready before a security interview."
 level: core
 tags: [security, revision, flashcards, api-security, mobile-security]
+checked: 2026-12-27
 ---
 
 ## Overview

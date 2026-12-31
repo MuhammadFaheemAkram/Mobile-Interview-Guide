@@ -3,6 +3,7 @@ title: SOLID & Design Principles
 summary: Each SOLID principle with Kotlin and Android examples and real violations, plus DRY, KISS, YAGNI, composition over inheritance, the Law of Demeter, coupling and cohesion, and how to apply them in code review without dogma.
 level: advanced
 tags: [android, kotlin, architecture, solid, design-principles, clean-code, code-review]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Compute Choices
 summary: "EC2, Fargate, EKS or Lambda: what each one leaves for you to do, how to choose without following a fashion, and how groups of servers replace, scale and use spare capacity at a discount."
 level: core
 tags: [aws, ec2, ecs, fargate, lambda, auto-scaling, spot]
+checked: 2026-12-27
 ---
 
 ## Overview

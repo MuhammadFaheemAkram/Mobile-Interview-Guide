@@ -3,6 +3,7 @@ title: Building a Test Set
 summary: "Where good eval cases come from, how to cover rare but important groups, how to get labels people agree on, and how to keep the set honest and alive."
 level: advanced
 tags: [ai, evals, data, labelling, privacy]
+checked: 2026-12-23
 ---
 
 ## Overview

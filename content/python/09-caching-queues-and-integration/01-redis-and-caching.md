@@ -3,6 +3,7 @@ title: Redis and Caching
 summary: "How to put Redis in front of Postgres, keep the copy fresh enough, survive a stampede or a full memory, and know what a Redis lock can't promise."
 level: advanced
 tags: [redis, caching, cache-aside, locks, http-caching]
+checked: 2026-12-23
 ---
 
 ## Overview

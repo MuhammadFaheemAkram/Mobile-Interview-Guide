@@ -3,6 +3,7 @@ title: Building a Business Chatbot End to End
 summary: "A booking and question assistant for a small clinic on WhatsApp, from scope to launch: what it may do, fixed facts and tools, booking with a confirm button, handover to a person, mixed languages, tests, a careful start and the real monthly cost."
 level: advanced
 tags: [ai, chatbot, whatsapp, tools, handover, evals, freelance]
+checked: 2026-12-23
 ---
 
 ## Overview

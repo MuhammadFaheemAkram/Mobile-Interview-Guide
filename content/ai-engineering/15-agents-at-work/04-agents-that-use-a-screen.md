@@ -3,6 +3,7 @@ title: Agents That Use a Screen
 summary: "An agent that looks at a picture and clicks can use any program, but every action has the same name: click. How to know what a click did, when a script is better, and where to put the lock."
 level: advanced
 tags: [ai, agents, computer-use, browser, security]
+checked: 2026-12-31
 ---
 
 ## Overview

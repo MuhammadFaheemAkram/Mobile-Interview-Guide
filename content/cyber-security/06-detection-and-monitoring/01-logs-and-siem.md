@@ -3,6 +3,7 @@ title: Logs and SIEM
 summary: "Which logs to collect first, how to give them one shape and one clock, how long to keep them, what a SIEM costs, and how to notice that a source went silent."
 level: core
 tags: [logging, siem, data-lake, retention, monitoring]
+checked: 2026-12-30
 ---
 
 ## Overview

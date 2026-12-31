@@ -3,6 +3,7 @@ title: Expo vs Bare, CNG & Config Plugins
 summary: What Expo actually is, Expo Go versus development builds, Continuous Native Generation with prebuild, writing and testing config plugins, when hand-maintained native projects still make sense, and why "ejecting" is an outdated idea.
 level: advanced
 tags: [react-native, expo, cng, prebuild, config-plugins, development-builds, expo-go, eas, brownfield]
+checked: 2026-12-23
 ---
 
 ## Overview

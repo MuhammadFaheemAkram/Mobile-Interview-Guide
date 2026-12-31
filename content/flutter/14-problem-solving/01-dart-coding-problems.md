@@ -3,6 +3,7 @@ title: Dart Coding Problems
 summary: Twenty-five classic and Flutter-flavoured coding problems solved in idiomatic Dart 3, with approach, complexity and a way to talk through each one.
 level: core
 tags: [dart, coding, algorithms, collections, live-coding]
+checked: 2026-12-23
 ---
 
 ## Overview

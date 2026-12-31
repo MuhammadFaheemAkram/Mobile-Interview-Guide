@@ -3,6 +3,7 @@ title: Method Dispatch and Compiler Performance
 summary: Static, vtable, witness table and message dispatch, the protocol extension trap, what final, private and whole-module optimisation change, and how to find slow type checking.
 level: advanced
 tags: [swift, dispatch, vtable, witness-table, objc-runtime, optimisation, build-times]
+checked: 2026-12-23
 ---
 
 ## Overview

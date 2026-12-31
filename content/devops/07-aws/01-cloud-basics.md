@@ -3,6 +3,7 @@ title: Cloud Basics
 summary: "Regions and zones, what AWS takes off your hands and what it never will, the 25 services that interviews use, their names in Google Cloud and Azure, and a first account that can't ruin you."
 level: core
 tags: [aws, regions, availability-zones, shared-responsibility, cloud]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: TypeScript Advanced Types for React
 summary: Generics with constraints, conditional and mapped types, infer, template literal types, utility types, satisfies, NoInfer and const type parameters, discriminated unions for screen state, branded IDs, and typing React 19 components, hooks, refs, context and navigation params in React Native.
 level: advanced
 tags: [typescript, generics, conditional-types, mapped-types, discriminated-unions, react, refs, context, navigation]
+checked: 2026-12-23
 ---
 
 ## Overview

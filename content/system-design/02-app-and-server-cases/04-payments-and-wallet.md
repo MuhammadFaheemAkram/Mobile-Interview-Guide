@@ -9,6 +9,7 @@ joins:
   android: system-design/design-payments-wallet-app
   react-native: system-design/design-payments-wallet-app
   python: system-design/design-a-payments-and-wallet-service
+checked: 2026-12-23
 ---
 
 ## Overview

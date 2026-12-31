@@ -3,6 +3,7 @@ title: WebViews, Deep Links and IPC
 summary: "The doors into your app that other people can push: web pages inside it, links from anywhere, and other apps on the same phone. Which caller you can identify on iOS and Android, and what to do when you can't."
 level: senior
 tags: [mobile-security, webview, deep-links, intents, app-extensions, ios, android]
+checked: 2026-12-27
 ---
 
 ## Overview

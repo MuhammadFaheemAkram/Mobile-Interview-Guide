@@ -3,6 +3,7 @@ title: "Prometheus and PromQL"
 summary: "How scraping works, what rate and histogram_quantile really calculate, how joins match, and why a query that returns nothing is the most dangerous result."
 level: advanced
 tags: [prometheus, promql, metrics, alerting, histograms]
+checked: 2026-12-27
 ---
 
 ## Overview

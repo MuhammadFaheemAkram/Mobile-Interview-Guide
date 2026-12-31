@@ -3,6 +3,7 @@ title: Forms, Input and Gestures
 summary: Form and FormField validation, controller and focus lifecycles, keyboard handling and input formatters; GestureDetector vs InkWell vs Listener, the gesture arena, hit test behaviour and custom recognizers.
 level: advanced
 tags: [flutter, forms, focus, keyboard, gestures, gesture-arena, hit-testing]
+checked: 2026-12-23
 ---
 
 ## Overview

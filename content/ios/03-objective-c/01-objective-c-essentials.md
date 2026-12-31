@@ -3,6 +3,7 @@ title: Objective-C Essentials
 summary: The Objective-C you need to read, write and discuss in a senior interview, from properties and blocks to categories, nullability and enums.
 level: core
 tags: [objective-c, properties, blocks, categories, nullability, generics, enums]
+checked: 2026-12-23
 ---
 
 ## Overview

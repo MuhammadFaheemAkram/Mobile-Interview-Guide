@@ -20,6 +20,7 @@
  *
  * - `virtual:plays`: hard ideas to play step by step, from `content/_plays`. One small file each, loaded by the page that shows it.
  * - `virtual:cases`: something is broken, and the reader chooses what to do next, from `content/_cases`. One file each; the manifest holds the list.
+ * - `virtual:stories`: what the form for the reader's own stories needs, from `content/_stories.yaml`.
  * - `virtual:paths`: the career paths from `content/_paths` with all their stages. Loads only where a path is shown.
  *
  * Topic bodies are not part of any module. The app imports them one by one with
@@ -43,6 +44,7 @@ import { readQuiz, type TrackQuiz } from './quiz';
 import { readExercises } from './exercises.ts';
 import { readCases } from './cases.ts';
 import { readPlays } from './plays.ts';
+import { readStories } from './stories.ts';
 import { readSteps } from './steps';
 import type { Exercise, ExerciseSummary } from '../src/content/exercises.ts';
 import { stepNodes, type TopicStep } from '../src/content/steps';
@@ -53,6 +55,7 @@ const DRILL_ID = 'virtual:drill';
 const PLAYS_ID = 'virtual:plays';
 const CASES_ID = 'virtual:cases';
 const PATHS_ID = 'virtual:paths';
+const STORIES_ID = 'virtual:stories';
 const resolved = (id: string) => '\0' + id;
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
@@ -69,6 +72,8 @@ interface Frontmatter {
   question?: string;
   /** Topics of other tracks that this page joins, by track. */
   joins?: Record<string, string>;
+  /** The day somebody last read the whole page against its sources. */
+  checked?: string;
 }
 
 export interface TopicMeta {
@@ -92,6 +97,8 @@ export interface TopicMeta {
   steps?: [count: number, minutes: number];
   /** Ids of the topics in other tracks that this page joins into one answer. */
   joins?: string[];
+  /** `2026-12-23`: the day of the last full check against the sources. */
+  checked: string;
 }
 
 export interface SectionMeta {
@@ -306,6 +313,7 @@ function readComparisons(contentDir: string, find: (track: string, topic: string
       summary: page.summary ?? '',
       minutes: readingMinutes((processor.parse(reading) as Root).children) + 1,
       from: Object.fromEntries(from) as ComparisonMeta['from'],
+      checked: page.checked ?? '',
     };
   });
   return { list, bodies };
@@ -389,6 +397,7 @@ export function scan(root: string) {
           critical: numbers.length ? numbers : undefined,
           round: data.question,
           joins: data.joins ? Object.entries(data.joins).map(([track, topic]) => `${track}/${topic}`) : undefined,
+          checked: data.checked ?? '',
         };
       });
 
@@ -459,7 +468,7 @@ export function scan(root: string) {
   const stories = readCases(contentDir);
   for (const item of stories.list) docs.push({ id: `cases/${item.id}#title`, topic: `cases/${item.id}`, heading: item.title, anchor: '', text: `Case to solve. ${item.summary}` });
 
-  return { stories, platforms, docs, bodies, critical, followUps, quizzes, steps, exercises, comparisons, paths, plays: readPlays(contentDir) };
+  return { stories, book: readStories(contentDir, find), platforms, docs, bodies, critical, followUps, quizzes, steps, exercises, comparisons, paths, plays: readPlays(contentDir) };
 }
 
 export function contentPlugin(): Plugin {
@@ -483,7 +492,7 @@ export function contentPlugin(): Plugin {
       root = config.root;
     },
     resolveId(id) {
-      if (id === MANIFEST_ID || id === PATHS_ID || [SEARCH_ID, DRILL_ID, PLAYS_ID, CASES_ID].some((name) => id === name || id.startsWith(`${name}/`))) return resolved(id);
+      if (id === MANIFEST_ID || id === PATHS_ID || id === STORIES_ID || [SEARCH_ID, DRILL_ID, PLAYS_ID, CASES_ID].some((name) => id === name || id.startsWith(`${name}/`))) return resolved(id);
       return null;
     },
     load(id) {
@@ -491,6 +500,7 @@ export function contentPlugin(): Plugin {
         return `export default ${JSON.stringify(data().platforms)};\nexport const comparisons = ${JSON.stringify(data().comparisons.list)};\nexport const paths = ${JSON.stringify(data().paths.summaries)};\nexport const cases = ${JSON.stringify(data().stories.list)};`;
       }
       if (id === resolved(PATHS_ID)) return `export default ${JSON.stringify(data().paths.list)};`;
+      if (id === resolved(STORIES_ID)) return `export default ${JSON.stringify(data().book)};`;
       if (id === resolved(PLAYS_ID)) {
         return `export const plays = {\n${[...data().plays.keys()].map((name) => `  ${JSON.stringify(name)}: () => import(${JSON.stringify(`${PLAYS_ID}/${name}`)})`).join(',\n')}\n};`;
       }

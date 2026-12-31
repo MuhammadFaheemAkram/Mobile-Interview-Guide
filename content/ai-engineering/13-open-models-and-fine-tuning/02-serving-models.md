@@ -3,6 +3,7 @@ title: Serving Models
 summary: "How an inference server answers many users with one GPU: prefill and decode, cache memory, continuous batching, quantisation, speculative decoding, and what to ask a host."
 level: advanced
 tags: [ai, serving, vllm, batching, quantisation, gpu, latency]
+checked: 2026-12-23
 ---
 
 ## Overview

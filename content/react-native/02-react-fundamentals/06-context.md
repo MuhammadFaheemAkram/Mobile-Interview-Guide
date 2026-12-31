@@ -3,6 +3,7 @@ title: Context
 summary: How React context passes values down the tree without props, why every consumer re-renders when the value changes, and how seniors split contexts, stabilise values and use context for dependency injection rather than as a state library.
 level: core
 tags: [react, context, use, provider, performance, dependency-injection, react-native]
+checked: 2026-12-23
 ---
 
 ## Overview

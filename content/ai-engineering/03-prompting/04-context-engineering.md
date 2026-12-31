@@ -3,6 +3,7 @@ title: Context Engineering
 summary: "How to decide what the model sees on every call: a token budget, ordering, retrieval at the right moment, trimming, compaction and notes, with a context builder in code."
 level: advanced
 tags: [ai, context, prompting, agents, tokens]
+checked: 2026-12-23
 ---
 
 ## Overview

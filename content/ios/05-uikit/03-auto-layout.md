@@ -3,6 +3,7 @@ title: Auto Layout
 summary: Constraints as linear equations solved by the Cassowary engine, intrinsic size, hugging and compression resistance, debugging ambiguity and conflicts, self-sizing cells, performance and the keyboard layout guide.
 level: core
 tags: [uikit, auto-layout, constraints, cassowary, stack-view, self-sizing, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Monoliths, Microservices and DDD
 summary: "How to find good boundaries with bounded contexts and aggregates, when splitting a system is worth its cost, who owns which data, and how to migrate step by step without a big rewrite."
 level: senior
 tags: [python, architecture, microservices, monolith, ddd, bounded-context, bff]
+checked: 2026-12-23
 ---
 
 ## Overview

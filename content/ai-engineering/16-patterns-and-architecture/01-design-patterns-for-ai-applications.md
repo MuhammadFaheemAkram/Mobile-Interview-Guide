@@ -3,6 +3,7 @@ title: Design Patterns for AI Applications
 summary: "Nine classic patterns that keep model code testable and replaceable, each with a short typed Python example, the problem it solves and the moment when it is too much."
 level: advanced
 tags: [ai, design-patterns, architecture, python, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Memory, App Size & Energy
 summary: Memory footprint and jetsam, image memory and downsampling, caches, app thinning and size reports, and the habits that keep battery use low.
 level: advanced
 tags: [ios, memory, jetsam, images, app-size, energy, metrickit]
+checked: 2026-12-23
 ---
 
 ## Overview

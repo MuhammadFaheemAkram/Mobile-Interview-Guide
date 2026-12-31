@@ -3,6 +3,7 @@ title: DevOps for App and Backend Engineers
 summary: "One changed line on its way from a laptop to a user: every stage, who owns it, what you already know from app and backend work, what is new, and four habits that run through all of it."
 level: core
 tags: [devops, delivery, mobile, backend, concept-map]
+checked: 2026-12-27
 ---
 
 ## Overview

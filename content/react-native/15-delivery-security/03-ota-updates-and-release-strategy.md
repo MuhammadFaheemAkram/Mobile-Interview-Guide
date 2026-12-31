@@ -3,6 +3,7 @@ title: OTA Updates & Release Strategy
 summary: What an over-the-air update can and cannot change, how expo-updates launches, checks and falls back, runtime versions and the fingerprint (balanced by default in Expo SDK 58), channels, branches, rollouts and rollbacks, bundle diffing and code signing, the App Center and CodePush retirement and its alternatives, App Store and Play policies, and a release strategy that combines store releases with OTA.
 level: senior
 tags: [react-native, ota, eas-update, expo-updates, runtime-version, fingerprint, codepush, release, rollout, rollback, app-store-policy]
+checked: 2026-12-23
 ---
 
 ## Overview

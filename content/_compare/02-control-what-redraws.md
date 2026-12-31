@@ -16,6 +16,7 @@ from:
   react-native:
     - performance-debugging/rendering-performance-and-re-renders: "When does a React component re-render?"
     - react-fundamentals/memoization-and-the-react-compiler: "What is the React Compiler and what does it emit?"
+checked: 2026-12-24
 ---
 
 Two things happen after a state change, and I keep them apart. First the framework runs my UI functions again to get a new description. Then it compares that with the old one and updates only what differs on screen. The second step is the framework's job. My job is the first: keep the part that runs again small, and keep each run cheap.

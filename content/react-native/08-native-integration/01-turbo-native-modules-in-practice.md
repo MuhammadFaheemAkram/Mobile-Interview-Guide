@@ -3,6 +3,7 @@ title: Turbo Native Modules in Practice
 summary: Writing a Turbo Native Module end to end in React Native 0.89, from the TypeScript spec and Codegen to a Swift core behind Objective-C++ glue and a Kotlin module, with the threading, promise, event and error rules interviewers probe.
 level: advanced
 tags: [react-native, turbo-modules, codegen, swift, kotlin, objective-c, native-modules, new-architecture]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Orchestration
 summary: "What a scheduler for data must know that cron doesn't: which period a run is for, what waits for what, and how to repeat it. With Airflow 3, its empty data interval, and when cron is enough."
 level: core
 tags: [orchestration, airflow, dagster, prefect, scheduling, retries]
+checked: 2026-12-30
 ---
 
 ## Overview

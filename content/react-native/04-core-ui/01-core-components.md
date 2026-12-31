@@ -3,6 +3,7 @@ title: Core Components
 summary: What View, Text, Image, TextInput, Pressable, ScrollView, Modal, StatusBar, ActivityIndicator and Switch become on iOS and Android, the text rule, touch handling with Pressable, safe areas after SafeAreaView's deprecation, and the deprecated components to stop using.
 level: core
 tags: [react-native, core-components, view, text, pressable, scrollview, modal, safe-area, statusbar]
+checked: 2026-12-23
 ---
 
 ## Overview

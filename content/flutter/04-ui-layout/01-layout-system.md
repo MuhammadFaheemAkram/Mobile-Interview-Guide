@@ -3,6 +3,7 @@ title: The Layout System in Practice
 summary: Constraints go down, sizes go up, parent sets position. Flex, Stack, the sizing widgets, custom layouts, and why each classic layout error throws.
 level: core
 tags: [flutter, layout, constraints, flex, stack, renderbox]
+checked: 2026-12-23
 ---
 
 ## Overview

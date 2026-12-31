@@ -3,6 +3,7 @@ title: Dart Fundamentals
 summary: Compilation modes, the sound type system, var/final/const/late, numbers and strings across platforms, operators, libraries, privacy and equality.
 level: core
 tags: [dart, compilation, jit, aot, type-system, const, operators, libraries]
+checked: 2026-12-23
 ---
 
 ## Overview

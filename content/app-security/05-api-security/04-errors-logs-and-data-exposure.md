@@ -3,6 +3,7 @@ title: Errors, Logs and Data Exposure
 summary: "The data that leaves through the side doors: error texts, log lines, crash trackers, caches, debug pages and the old API version that nobody switched off, with ways to find each one."
 level: core
 tags: [logging, error-handling, privacy, api-inventory, api-security, data-exposure]
+checked: 2026-12-27
 ---
 
 ## Overview

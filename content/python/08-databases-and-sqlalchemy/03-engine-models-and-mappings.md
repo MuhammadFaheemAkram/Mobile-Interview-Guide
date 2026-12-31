@@ -3,6 +3,7 @@ title: Engine, Models and Mappings
 summary: "How a Python class becomes a Postgres table in SQLAlchemy 2: the engine, typed columns, defaults, relationships, cascades, enums and hybrid properties."
 level: core
 tags: [sqlalchemy, orm, postgres, models, mapping]
+checked: 2026-12-23
 ---
 
 ## Overview

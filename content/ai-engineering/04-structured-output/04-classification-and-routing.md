@@ -3,6 +3,7 @@ title: Classification and Routing
 summary: "Sorting text into labels you can act on: definitions, an honest exit for unclear cases, thresholds, cheap-first cascades, confusion matrices and routers."
 level: advanced
 tags: [ai, classification, routing, evals, cost]
+checked: 2026-12-23
 ---
 
 ## Overview

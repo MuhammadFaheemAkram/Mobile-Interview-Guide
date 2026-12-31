@@ -3,6 +3,7 @@ title: Builders, Scopes & Structured Concurrency
 summary: launch, async and runBlocking, coroutineScope versus supervisorScope, CoroutineScope and its context, the parent-child Job tree, why GlobalScope is discouraged, lifecycle-bound custom scopes, parallel decomposition, CoroutineStart modes and why passing a Job to a builder breaks structure.
 level: advanced
 tags: [android, kotlin, coroutines, structured-concurrency, coroutinescope, job, async, launch, supervisorscope]
+checked: 2026-12-23
 ---
 
 ## Overview

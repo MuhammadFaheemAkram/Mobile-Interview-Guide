@@ -3,6 +3,7 @@ title: Tasks, TaskGroups and Cancellation
 summary: "How to run work concurrently in asyncio without losing tasks or errors: TaskGroup, gather, timeouts, shield and the rules of CancelledError."
 level: advanced
 tags: [python, asyncio, tasks, structured-concurrency, cancellation]
+checked: 2026-12-23
 ---
 
 ## Overview

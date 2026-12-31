@@ -3,6 +3,7 @@ title: Kotlin Coding Problems
 summary: Twenty-five classic algorithm and data-structure problems solved in idiomatic Kotlin, with the JVM collection costs, String and Char rules, and the talking points that a Kotlin coding round tests.
 level: core
 tags: [android, kotlin, coding, algorithms, data-structures, collections, strings, live-coding]
+checked: 2026-12-23
 ---
 
 ## Overview

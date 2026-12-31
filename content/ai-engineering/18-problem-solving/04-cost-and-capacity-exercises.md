@@ -3,6 +3,7 @@ title: Cost and Capacity Exercises
 summary: "Fifteen estimation problems with worked sums: monthly bills, growing chats, caches, cascades, embeddings, rate limits, slow calls, GPUs, eval budgets and an offer for a client."
 level: advanced
 tags: [ai, cost, capacity, estimation, interview-practice]
+checked: 2026-12-23
 ---
 
 ## Overview

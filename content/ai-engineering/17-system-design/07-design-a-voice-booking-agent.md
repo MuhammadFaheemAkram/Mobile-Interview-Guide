@@ -3,6 +3,7 @@ title: Design a Voice Booking Agent
 summary: "A phone agent for a group of clinics that answers in about a second, survives interruptions, books each slot only once and knows when to call a person."
 level: senior
 tags: [ai, system-design, voice, realtime, agents, booking]
+checked: 2026-12-23
 ---
 
 ## Overview

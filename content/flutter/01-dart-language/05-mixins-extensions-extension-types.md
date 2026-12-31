@@ -3,6 +3,7 @@ title: Mixins, Extensions & Extension Types
 summary: Mixin linearization and method resolution, on constraints, extension methods and their static dispatch, zero-cost extension types, and how Flutter uses all three.
 level: advanced
 tags: [dart, mixins, linearization, extensions, extension-types, flutter]
+checked: 2026-12-23
 ---
 
 ## Overview

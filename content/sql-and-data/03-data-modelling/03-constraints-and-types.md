@@ -3,6 +3,7 @@ title: Constraints and Types
 summary: "Rules that the database can enforce for you: null and check, unique in all its forms, no overlapping bookings, money and time types, generated columns, and where each has a hole."
 level: core
 tags: [sql, postgres, constraints, data-types, money, exclusion-constraint, generated-columns]
+checked: 2026-12-30
 ---
 
 ## Overview

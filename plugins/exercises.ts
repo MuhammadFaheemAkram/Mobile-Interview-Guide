@@ -13,6 +13,8 @@ export interface ExerciseEntry {
   part: string;
   level: ExerciseLevel;
   minutes: number;
+  /** The day it was last solved and checked. */
+  checked: string;
   ask: string;
   start?: string;
   solution: string;
@@ -66,6 +68,6 @@ export function readExercises(platformDir: string, track: string): { list: Exerc
   const entries = readEntries(path.join(platformDir, '_exercises.yaml'));
   return {
     exercises: entries.map((entry) => toExercise(track, entry)),
-    list: entries.map(({ id, topic, title, part, level, minutes, problem }) => ({ id, topic: `${track}/${topic}`, title, part, level, minutes, problem })),
+    list: entries.map(({ id, topic, title, part, level, minutes, problem, checked }) => ({ id, topic: `${track}/${topic}`, title, part, level, minutes, problem, checked })),
   };
 }

@@ -3,6 +3,7 @@ title: How to Use This Guide
 summary: What a senior React Native interview loop looks like, how the React Native track is organised, a 2-week ground-up plan for native and Flutter engineers, 4-week and 1-week plans, and a repeatable way to answer any question.
 level: core
 tags: [interview, study-plan, roadmap, react-native, typescript, senior]
+checked: 2026-12-23
 ---
 
 ## Overview

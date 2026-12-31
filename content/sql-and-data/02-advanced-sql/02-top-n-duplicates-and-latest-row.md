@@ -3,6 +3,7 @@ title: Top N, Duplicates and Latest Row
 summary: "Three questions with one answer: number the rows inside each group. How to write it, how to choose the tie-breaker, how to delete duplicates safely, and which plan stays fast."
 level: core
 tags: [sql, postgres, window-functions, distinct-on, lateral, deduplication]
+checked: 2026-12-30
 ---
 
 ## Overview

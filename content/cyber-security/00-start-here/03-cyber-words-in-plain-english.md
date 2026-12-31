@@ -3,6 +3,7 @@ title: Cyber Words in Plain English
 summary: "About 120 words from security teams, vendors and incident calls in one or two plain sentences each, grouped by theme, and 14 questions about terms that interviewers ask you to tell apart."
 level: core
 tags: [cyber-security, glossary, vocabulary, soc, communication]
+checked: 2026-12-30
 ---
 
 ## Overview

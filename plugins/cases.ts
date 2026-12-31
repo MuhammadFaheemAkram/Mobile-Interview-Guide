@@ -13,6 +13,8 @@ export interface CaseFile {
   order?: number;
   tracks: string[];
   topics: string[];
+  /** The day of the last full check. */
+  checked: string;
   /** `Thu 19:42`. */
   clock: string;
   harm?: { name: string; rate: number };
@@ -34,7 +36,7 @@ function mixed<T extends { do: string }>(key: string, list: T[]): T[] {
 }
 
 export function toCase(id: string, file: CaseFile): Case {
-  const { title, summary, level, minutes, tracks, topics, harm, opening, ending } = file;
+  const { title, summary, level, minutes, tracks, topics, checked, harm, opening, ending } = file;
   return {
     id,
     title,
@@ -43,6 +45,7 @@ export function toCase(id: string, file: CaseFile): Case {
     minutes,
     tracks,
     topics,
+    checked,
     clock: readClock(file.clock),
     harm,
     opening: opening.trim(),
@@ -64,5 +67,5 @@ export function readCases(contentDir: string): { cases: Map<string, Case>; list:
   const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.endsWith('.yaml')) : [];
   const files = names.map((name) => [name.slice(0, -5), readCaseFile(path.join(dir, name))] as const).sort(([a, x], [b, y]) => (x.order ?? 99) - (y.order ?? 99) || a.localeCompare(b));
   const cases = new Map(files.map(([id, file]) => [id, toCase(id, file)]));
-  return { cases, list: [...cases.values()].map(({ id, title, summary, level, minutes, tracks, topics }) => ({ id, title, summary, level, minutes, tracks, topics })) };
+  return { cases, list: [...cases.values()].map(({ id, title, summary, level, minutes, tracks, topics, checked }) => ({ id, title, summary, level, minutes, tracks, topics, checked })) };
 }

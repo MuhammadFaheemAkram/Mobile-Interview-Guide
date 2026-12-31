@@ -3,6 +3,7 @@ title: Modules and Environments
 summary: "What a good module hides and what it shows, one folder per environment, how separate stacks hand values to each other, and which versions to pin where."
 level: core
 tags: [terraform, modules, environments, versioning, dry]
+checked: 2026-12-27
 ---
 
 ## Overview

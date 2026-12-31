@@ -3,6 +3,7 @@ title: Functions, Lambdas & Inline Functions
 summary: Default and named arguments, varargs, local and higher-order functions, function types with receivers, lambdas vs anonymous functions, closures and Ref boxes, inline, noinline, crossinline, non-local returns, reified types, fun interfaces and SAM conversion, tailrec, what lambdas cost in bytecode, operator overloading and infix.
 level: advanced
 tags: [android, kotlin, lambdas, higher-order-functions, inline, reified, crossinline, sam, closures, operators]
+checked: 2026-12-23
 ---
 
 ## Overview

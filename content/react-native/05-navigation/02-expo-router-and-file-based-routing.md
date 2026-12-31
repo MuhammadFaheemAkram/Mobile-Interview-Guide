@@ -3,6 +3,7 @@ title: Expo Router & File-Based Routing
 summary: How Expo Router turns files into a route tree and navigators, layouts, groups, dynamic segments, typed routes, modals, native tabs and toolbars stable in SDK 58, protected routes, data loaders, and how it relates to and has forked from React Navigation.
 level: advanced
 tags: [react-native, expo, expo-router, navigation, file-based-routing, typescript]
+checked: 2026-12-23
 ---
 
 ## Overview

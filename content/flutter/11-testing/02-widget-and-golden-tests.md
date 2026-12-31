@@ -3,6 +3,7 @@ title: Widget & Golden Tests
 summary: WidgetTester, pump vs pumpAndSettle, finders and interactions, navigation and provider setup, network images, golden files in CI and accessibility checks.
 level: core
 tags: [flutter, testing, widget-tests, golden-tests, accessibility, flutter-test]
+checked: 2026-12-23
 ---
 
 ## Overview

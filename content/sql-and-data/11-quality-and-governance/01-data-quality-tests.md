@@ -3,6 +3,7 @@ title: Data Quality Tests
 summary: "Six checks that find most broken loads, where to put them so that they stop a wrong number in time, what to do with bad rows, and why equal row counts prove very little."
 level: core
 tags: [data-quality, sql, dbt, quarantine, reconciliation]
+checked: 2026-12-30
 ---
 
 ## Overview

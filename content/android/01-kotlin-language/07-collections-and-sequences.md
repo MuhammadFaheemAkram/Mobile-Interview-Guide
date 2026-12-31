@@ -3,6 +3,7 @@ title: Collections & Sequences
 summary: Read-only vs mutable interfaces, the JVM classes behind listOf and friends, persistent collections, the operator toolbox, eager vs lazy evaluation with sequences, arrays, complexity and key hashing.
 level: core
 tags: [android, kotlin, collections, sequences, persistent-collections, arrays, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

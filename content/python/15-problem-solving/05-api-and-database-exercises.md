@@ -3,6 +3,7 @@ title: API and Database Exercises
 summary: "Five timed exercises on one small project: build a FastAPI feature, fix an N+1, write eight queries, review a dangerous endpoint and design a schema."
 level: advanced
 tags: [python, fastapi, sqlalchemy, postgres, exercises]
+checked: 2026-12-23
 ---
 
 ## Overview

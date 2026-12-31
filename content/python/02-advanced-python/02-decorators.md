@@ -3,6 +3,7 @@ title: Decorators
 summary: "What the @ line really does, how to write decorators with arguments, for async code and with correct types, and the mistakes that break FastAPI routes."
 level: core
 tags: [python, decorators, closures, typing]
+checked: 2026-12-23
 ---
 
 ## Overview

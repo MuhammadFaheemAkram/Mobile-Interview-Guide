@@ -3,6 +3,7 @@ title: Provider
 summary: How Provider wraps InheritedWidget, the provider types, watch/read/select, lifecycle, common mistakes, and the limits that led to Riverpod.
 level: core
 tags: [flutter, state-management, provider, changenotifier, dependency-injection]
+checked: 2026-12-23
 ---
 
 ## Overview

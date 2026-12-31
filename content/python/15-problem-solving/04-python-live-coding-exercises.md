@@ -3,6 +3,7 @@ title: Python Live Coding Exercises
 summary: "Eight build-it-now exercises from backend rounds (LRU cache, rate limiter, retry, event emitter, worker pool, key-value store, log parser, dependency resolver) with tests and what interviewers check."
 level: senior
 tags: [python, live-coding, exercises, interview-practice]
+checked: 2026-12-23
 ---
 
 ## Overview

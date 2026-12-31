@@ -3,6 +3,7 @@ title: Rate Limits and Abuse
 summary: "What to count, by whom and with what answer, so that a limit stops password guessing, scraping, bots and paid text messages without locking out a whole school behind one address."
 level: core
 tags: [rate-limiting, api-security, abuse, bots, redis, fraud]
+checked: 2026-12-27
 ---
 
 ## Overview

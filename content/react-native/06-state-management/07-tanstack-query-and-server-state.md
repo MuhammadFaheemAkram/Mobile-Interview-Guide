@@ -3,6 +3,7 @@ title: TanStack Query & Server State
 summary: Why server state is a cache and not app state, how TanStack Query v5 caches, dedupes and revalidates, staleTime versus gcTime, focus and reconnect on React Native with focusManager and onlineManager, mutations and optimistic updates, infinite lists, persistence and offline mutations.
 level: senior
 tags: [react-native, state-management, tanstack-query, react-query, server-state, caching, offline]
+checked: 2026-12-23
 ---
 
 ## Overview

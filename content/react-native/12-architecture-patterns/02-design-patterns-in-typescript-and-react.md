@@ -3,6 +3,7 @@ title: Design Patterns in TypeScript & React
 summary: Creational, structural and behavioural patterns as they really appear in a React Native app (factories, module singletons, adapters, facades, decorators and HOCs, observers with useSyncExternalStore, strategies, commands, middleware chains and XState machines), each with a realistic example and when not to use it.
 level: senior
 tags: [architecture, design-patterns, typescript, react, factory, singleton, adapter, facade, decorator, observer, strategy, command, state-machine, xstate]
+checked: 2026-12-23
 ---
 
 ## Overview

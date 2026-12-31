@@ -3,6 +3,7 @@ title: Notifications & Push Messaging
 summary: Notification channels and importance, styles, actions and PendingIntents, POST_NOTIFICATIONS, the trampoline restriction, Live Updates, and FCM end to end, from registration and message types to priority, Doze, killed apps, server design and testing.
 level: advanced
 tags: [android, kotlin, notifications, fcm, push, pendingintent, live-updates, doze, firebase]
+checked: 2026-12-23
 ---
 
 ## Overview

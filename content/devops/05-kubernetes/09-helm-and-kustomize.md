@@ -3,6 +3,7 @@ title: Helm and Kustomize
 summary: "How one set of manifests becomes staging and production, what Helm really remembers between two deploys, why a rollback can bring back a broken version, and when plain overlays are enough."
 level: core
 tags: [kubernetes, helm, kustomize, deployment, configuration]
+checked: 2026-12-27
 ---
 
 ## Overview

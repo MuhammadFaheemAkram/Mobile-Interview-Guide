@@ -3,6 +3,7 @@ title: Access, Roles and Row-Level Security
 summary: "Who may read which tables, columns and rows: roles and grants that survive the next migration, row rules that stay fast, masking, and the ways each of them quietly stops working."
 level: senior
 tags: [postgres, roles, grants, row-level-security, personal-data]
+checked: 2026-12-30
 ---
 
 ## Overview

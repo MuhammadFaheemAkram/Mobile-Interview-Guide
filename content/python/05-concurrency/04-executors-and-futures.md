@@ -3,6 +3,7 @@ title: Executors and Futures
 summary: "How `concurrent.futures` runs work in pools of threads, processes or interpreters, and what really happens with errors, timeouts and shutdown."
 level: core
 tags: [python, concurrent-futures, thread-pool, process-pool, future]
+checked: 2026-12-23
 ---
 
 ## Overview

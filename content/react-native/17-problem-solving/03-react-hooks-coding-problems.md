@@ -3,6 +3,7 @@ title: React Hooks Coding Problems
 summary: Seventeen write-a-hook and build-a-component problems with full TypeScript solutions, tests and traps, from useDebounce and useInterval to a race-safe useFetch, an undoable reducer, an infinite list hook, a selector store on useSyncExternalStore and useOptimistic.
 level: senior
 tags: [react, hooks, typescript, custom-hooks, testing, problem-solving, react-19, live-coding]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: "Design a Photo Gallery with Background Backup"
 summary: A Google Photos style app covering media permissions including limited access, indexing and change tracking, thumbnails and grid performance for tens of thousands of items, content hashing and deduplication, resumable background uploads on iOS and Android, progress, retries, quotas and privacy.
 level: senior
 tags: [system-design, media, photos, uploads, background-work, permissions, isolates, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

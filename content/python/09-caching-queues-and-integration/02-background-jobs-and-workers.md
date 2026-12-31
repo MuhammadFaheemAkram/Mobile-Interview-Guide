@@ -3,6 +3,7 @@ title: Background Jobs and Workers
 summary: "How work moves from a request to a worker, why every job can run twice, and how to retry, schedule, deploy and monitor jobs without losing any."
 level: advanced
 tags: [celery, taskiq, queues, idempotency, postgres]
+checked: 2026-12-23
 ---
 
 ## Overview

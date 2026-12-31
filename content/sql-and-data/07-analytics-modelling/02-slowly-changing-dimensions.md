@@ -3,6 +3,7 @@ title: Slowly Changing Dimensions
 summary: "A customer moves, and last month's report changes by itself. How types 1, 2, 3 and 6 treat history, how a fact finds the right version, and what a late change does to a MERGE."
 level: advanced
 tags: [scd, dimensions, history, merge, as-of-join, late-data]
+checked: 2026-12-30
 ---
 
 ## Overview

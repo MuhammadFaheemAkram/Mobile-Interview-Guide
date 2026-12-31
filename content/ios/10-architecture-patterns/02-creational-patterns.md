@@ -3,6 +3,7 @@ title: Creational Patterns
 summary: Singleton and its testing cost, factory method, abstract factory for white-label theming, builders for requests and views, prototype, and dependency injection as the modern way to create objects in Swift.
 level: advanced
 tags: [architecture, design-patterns, creational, singleton, factory, builder, dependency-injection, swift]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Fabric Native Components
 summary: Building native UI components for the New Architecture with Codegen in React Native 0.89, covering props, events, commands, view recycling and measuring, with a SwiftUI view on iOS and a Jetpack Compose view on Android behind one typed React component.
 level: advanced
 tags: [react-native, fabric, native-components, codegen, swiftui, jetpack-compose, view-manager, new-architecture]
+checked: 2026-12-23
 ---
 
 ## Overview

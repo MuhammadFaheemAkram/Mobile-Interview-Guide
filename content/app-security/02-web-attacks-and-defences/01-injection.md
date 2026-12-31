@@ -3,6 +3,7 @@ title: Injection
 summary: "Why a value turns into a command in SQL, MongoDB, a shell or a program's options, why parameters stop it, where they can't help, and the tests that keep it out."
 level: core
 tags: [injection, sql, nosql, command-injection, orm]
+checked: 2026-12-27
 ---
 
 ## Overview

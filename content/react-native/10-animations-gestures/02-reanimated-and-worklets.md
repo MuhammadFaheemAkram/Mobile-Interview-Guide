@@ -3,6 +3,7 @@ title: Reanimated & Worklets
 summary: How Reanimated 4 runs animation logic as worklets on a separate UI runtime, how shared values and mappers reach the screen through Fabric, the scheduleOnRN and scheduleOnUI threading APIs, CSS animations and transitions, and layout and shared element transitions.
 level: senior
 tags: [react-native, reanimated, worklets, shared-values, css-animations, layout-animations, shared-element-transitions, ui-thread]
+checked: 2026-12-23
 ---
 
 ## Overview

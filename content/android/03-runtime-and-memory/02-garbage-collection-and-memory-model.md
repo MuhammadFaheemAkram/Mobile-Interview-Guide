@@ -3,6 +3,7 @@ title: Garbage Collection & the Memory Model
 summary: How an Android process lays out memory, how ART allocates and collects (from concurrent copying to generational Concurrent Mark-Compact), reference types, Cleaner, heap limits, Bitmap and native memory, and the Android 17 memory limits.
 level: advanced
 tags: [android, kotlin, art, garbage-collection, memory, bitmap, references, onTrimMemory, applicationexitinfo]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Lists, Animations and Performance
 summary: Choosing between List, lazy stacks and scroll views, identity and invalidation at scale, the animation system from transactions to keyframes, and how to measure and fix SwiftUI performance.
 level: advanced
 tags: [swiftui, list, lazyvstack, animation, transaction, performance, instruments]
+checked: 2026-12-23
 ---
 
 ## Overview

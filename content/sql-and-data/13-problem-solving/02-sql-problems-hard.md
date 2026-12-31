@@ -3,6 +3,7 @@ title: "SQL Problems: Hard"
 summary: "Ten harder SQL problems: retention, sessions, percentiles, double bookings, funnels, matching payments, balances, streaks, friends of friends and versions, solved in steps with real output."
 level: advanced
 tags: [sql, postgres, puzzles, interview-practice, retention, gaps-and-islands]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Build Configuration, Schemes & Code Signing
 summary: Targets, schemes, configurations and xcconfig files, environment setup, Info.plist and build settings, certificates and provisioning profiles, archiving, dSYMs and build time optimisation.
 level: advanced
 tags: [ios, xcode, build-settings, xcconfig, schemes, code-signing, provisioning, entitlements, dsym, build-performance]
+checked: 2026-12-23
 ---
 
 ## Overview

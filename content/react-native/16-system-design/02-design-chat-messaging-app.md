@@ -3,6 +3,7 @@ title: "Design a Chat App: 1:1 and Group Messaging in React Native"
 summary: A senior walk-through of a React Native messaging client with SQLite as the single source of truth, an outbox, sequence-numbered sync, a WebSocket in the foreground and native push handlers in the background, a FlashList v2 chat screen, native crypto behind a narrow module, and an OTA-safe release plan.
 level: senior
 tags: [system-design, chat, realtime, websocket, sqlite, offline, push, flashlist, native-modules, ota, react-native]
+checked: 2026-12-23
 ---
 
 ## Overview

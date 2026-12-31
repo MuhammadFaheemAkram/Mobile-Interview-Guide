@@ -3,6 +3,7 @@ title: API Security
 summary: "How the common API weaknesses appear in ordinary Python code, from broken object access and injection to SSRF and unsafe pickles, and how to prevent and test for each one."
 level: senior
 tags: [security, owasp, fastapi, injection, ssrf, privacy]
+checked: 2026-12-23
 ---
 
 ## Overview

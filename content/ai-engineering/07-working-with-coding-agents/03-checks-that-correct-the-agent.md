@@ -3,6 +3,7 @@ title: Checks That Correct the Agent
 summary: "How compilers, lint rules, tests, screenshots and logs let a coding agent fix its own mistakes, how to write an error message for it, and how to stop it from cheating to get green."
 level: advanced
 tags: [ai, coding-agents, testing, lint, ci-cd, ios, android]
+checked: 2026-12-27
 ---
 
 ## Overview

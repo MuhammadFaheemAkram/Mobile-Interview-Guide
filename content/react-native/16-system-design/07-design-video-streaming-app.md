@@ -3,6 +3,7 @@ title: "Design a Video Streaming App in React Native"
 summary: How to design a Netflix-style React Native app where native players do the media work and JavaScript owns policy, covering the JS and native split, choosing expo-video or react-native-video, HLS and DASH with FairPlay and Widevine, fast start, autoplay previews in lists, offline downloads through a native module, resume sync, picture in picture, casting, QoE analytics, OTA limits and rollout.
 level: senior
 tags: [system-design, video, streaming, hls, drm, offline, expo-video, react-native-video, performance, react-native]
+checked: 2026-12-23
 ---
 
 ## Overview

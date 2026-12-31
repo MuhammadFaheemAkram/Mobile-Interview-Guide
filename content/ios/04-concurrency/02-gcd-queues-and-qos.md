@@ -3,6 +3,7 @@ title: GCD Queues, Deadlocks & Quality of Service
 summary: Serial and concurrent queues, sync and async, deadlocks, queue identity, QoS and its propagation, priority inversion, target queues and the GCD thread pool, with print-order and deadlock puzzles.
 level: advanced
 tags: [ios, gcd, dispatch, queues, qos, deadlock, priority-inversion, concurrency]
+checked: 2026-12-23
 ---
 
 ## Overview

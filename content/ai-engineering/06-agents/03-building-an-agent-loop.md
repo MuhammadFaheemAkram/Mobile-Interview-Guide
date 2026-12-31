@@ -3,6 +3,7 @@ title: Building an Agent Loop from Scratch
 summary: "A complete small agent in plain Python, built in steps with a scripted fake model: tools, limits for steps, time and money, errors, stuck detection, tracing, then a real SDK."
 level: advanced
 tags: [ai, agents, tools, python, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Design Systems & Component Libraries
 summary: Building a React Native design system that scales across teams and apps, from design tokens and theming to primitives, typed variants, built-in accessibility, Storybook for React Native, visual testing, performance, and versioning and governance of a shared library.
 level: senior
 tags: [architecture, design-system, design-tokens, theming, dark-mode, components, variants, accessibility, storybook, versioning, unistyles, tamagui, nativewind]
+checked: 2026-12-23
 ---
 
 ## Overview

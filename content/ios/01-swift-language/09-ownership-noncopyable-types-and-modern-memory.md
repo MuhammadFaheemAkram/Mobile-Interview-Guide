@@ -3,6 +3,7 @@ title: Ownership, Noncopyable Types and Modern Memory
 summary: Parameter ownership, consume and copy, ~Copyable and ~Escapable types, Span and InlineArray, the Swift 6.4 containers, and when an app engineer really needs any of it.
 level: senior
 tags: [swift, ownership, noncopyable, consume, span, inlinearray, exclusivity, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

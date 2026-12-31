@@ -3,6 +3,7 @@ title: When a Pipeline Fails
 summary: "Late, half, twice or old data under a green job: alerts for freshness and volume tested on 180 days with their false alarms, and how to handle a wrong number that people have already used."
 level: senior
 tags: [data-observability, freshness, alerts, incidents, sla]
+checked: 2026-12-30
 ---
 
 ## Overview

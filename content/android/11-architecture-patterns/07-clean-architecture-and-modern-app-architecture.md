@@ -3,6 +3,7 @@ title: Clean Architecture & Modern App Architecture
 summary: Google's recommended UI, domain and data layers, Clean Architecture and its dependency rule, when use cases earn their place, models per layer, Now in Android as a reference, feature module boundaries, architecture decision records and how to evolve architecture in a large team.
 level: senior
 tags: [android, kotlin, architecture, clean-architecture, layers, use-cases, modularization, adr, now-in-android]
+checked: 2026-12-23
 ---
 
 ## Overview

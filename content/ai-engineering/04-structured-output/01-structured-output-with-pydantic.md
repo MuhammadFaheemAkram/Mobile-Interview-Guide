@@ -3,6 +3,7 @@ title: Structured Output with Pydantic
 summary: "How to get typed data from a model: JSON mode versus schema-constrained output, the parse helpers of three SDKs, refusals, cut-off answers, and why valid data can still be wrong."
 level: core
 tags: [ai, structured-output, pydantic, json, validation]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Rapid-Fire Revision
 summary: "120 short questions with answers you can say in ten seconds, in the order of the track, plus the numbers, sums and look-alike words to have ready before a cyber security interview."
 level: core
 tags: [cyber-security, revision, flashcards, detection, incident-response]
+checked: 2026-12-30
 ---
 
 ## Overview

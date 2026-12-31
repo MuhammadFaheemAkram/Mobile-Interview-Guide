@@ -3,6 +3,7 @@ title: Examples and Step-by-Step Reasoning
 summary: "How to teach with examples, choose and order them, pick them per request, and when asking a model to reason in steps helps, does nothing or hurts."
 level: core
 tags: [ai, prompting, few-shot, reasoning]
+checked: 2026-12-23
 ---
 
 ## Overview

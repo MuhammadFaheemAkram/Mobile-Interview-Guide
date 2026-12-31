@@ -7,6 +7,7 @@ import { Mermaid } from './Mermaid';
 import { ProblemLinks } from './problems';
 import { remarkCallouts, remarkCollapsibles, remarkHeadingIds, remarkShortVersion, type TopicMarks } from './remark';
 import { QuestionFollowUps } from '../components/FollowUps';
+import { SaveQuestion } from '../components/Save';
 import { Link } from '../lib/router';
 import { splitPage } from '../lib/splitPage';
 import { usePractice } from '../lib/storage';
@@ -36,10 +37,17 @@ function classes(node: Element | undefined): string[] {
   return typeof value === 'string' ? value.split(' ') : [];
 }
 
+/** The words of a question card's heading, without the number and with the marks of code. */
+function questionText(node: Element | undefined): string {
+  const heading = node?.children.find((child): child is Element => child.type === 'element' && child.tagName === 'h3');
+  const words = (heading?.children ?? []).map((child) => (child.type === 'element' && child.tagName === 'code' ? `\`${textOf(child.children)}\`` : textOf([child]))).join('');
+  return words.replace(/^Q\d+[.:)]\s*/, '');
+}
+
 /** Keeps every answer closed until the reader opens it, whatever Practice mode says. */
 export const ClosedAnswers = createContext(false);
 
-function QuestionCard({ number, critical, children }: { number: number; critical: boolean; children: ReactNode }) {
+function QuestionCard({ number, critical, text, children }: { number: number; critical: boolean; text: string; children: ReactNode }) {
   const closed = useContext(ClosedAnswers);
   const practice = usePractice() || closed;
   const [heading, ...body] = Children.toArray(children);
@@ -57,6 +65,7 @@ function QuestionCard({ number, critical, children }: { number: number; critical
       </summary>
       {body}
       {critical && <QuestionFollowUps number={number} />}
+      <SaveQuestion anchor={id} text={text} />
     </details>
   );
 }
@@ -131,7 +140,7 @@ const components: Components = {
     const names = classes(node);
     if (names.includes('qa')) {
       return (
-        <QuestionCard number={Number(node?.properties?.dataQuestion)} critical={names.includes('qa--critical')}>
+        <QuestionCard number={Number(node?.properties?.dataQuestion)} critical={names.includes('qa--critical')} text={questionText(node)}>
           {children}
         </QuestionCard>
       );

@@ -3,6 +3,7 @@ title: Test Strategy, CI and Flaky Tests
 summary: "What to test at which level in a backend service, what coverage really says, how to keep CI fast, and how a team finds, fixes and prevents flaky tests."
 level: senior
 tags: [testing, ci, coverage, flaky-tests, legacy-code]
+checked: 2026-12-23
 ---
 
 ## Overview

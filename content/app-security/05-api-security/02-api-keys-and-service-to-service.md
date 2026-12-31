@@ -3,6 +3,7 @@ title: API Keys and Service-to-Service Calls
 summary: "How one program proves to another who it is: keys that can be found and replaced, signed requests that can't be replayed, mutual TLS, and short-lived identities instead of shared secrets."
 level: senior
 tags: [api-keys, hmac, mtls, workload-identity, zero-trust, api-security]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Tokens, Cost and Budgets
 summary: "How to calculate what an AI feature costs per request, per user and per month, why chats get more expensive as they grow, and how to stop a surprise bill."
 level: core
 tags: [ai, cost, tokens, budgets]
+checked: 2026-12-23
 ---
 
 ## Overview

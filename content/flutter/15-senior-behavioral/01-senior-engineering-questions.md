@@ -3,6 +3,7 @@ title: Senior Engineering Questions
 summary: Technical leadership questions with model answers, from ADRs and choosing state management to migrations, incidents, performance budgets, release management and aligning stakeholders.
 level: senior
 tags: [leadership, architecture, process, mentoring, release, senior]
+checked: 2026-12-23
 ---
 
 ## Overview

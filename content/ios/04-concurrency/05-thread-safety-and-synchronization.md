@@ -3,6 +3,7 @@ title: Thread Safety & Synchronization
 summary: Race conditions versus data races, the exclusivity rule, Thread Sanitizer, every lock iOS offers from NSLock to Mutex and Atomic, deadlocks, priority inversion and how to choose between locks, queues and actors.
 level: advanced
 tags: [swift, concurrency, locks, mutex, atomics, thread-safety, gcd, actors]
+checked: 2026-12-23
 ---
 
 ## Overview

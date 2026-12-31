@@ -3,6 +3,7 @@ title: Accessibility & Localisation
 summary: VoiceOver labels, values, hints, traits, grouping, custom actions and rotors in UIKit and SwiftUI, Dynamic Type and adaptive layouts, contrast and motion settings, accessibility audits in UI tests, String Catalogs, plurals, right-to-left layout, FormatStyle and pseudolanguage testing.
 level: advanced
 tags: [ios, swiftui, uikit, accessibility, voiceover, dynamic-type, localization, string-catalogs, rtl, formatstyle]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Classes, Inheritance and the MRO
 summary: "Where attributes live, what self really is, how super() follows the MRO, and when a mixin or composition is the better choice."
 level: core
 tags: [python, classes, inheritance, mro]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Joiners, Movers, Leavers and Insiders
 summary: "The life of an account from the first day to the last: how to find what was forgotten, how to split dangerous rights between two people, and how to deal with insider risk without spying on colleagues."
 level: core
 tags: [access-reviews, offboarding, segregation-of-duties, insider-risk]
+checked: 2026-12-30
 ---
 
 ## Overview

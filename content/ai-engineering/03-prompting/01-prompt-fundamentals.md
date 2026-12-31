@@ -3,6 +3,7 @@ title: Prompt Fundamentals
 summary: "The parts of a good prompt, how to be specific, when to give reasons, how to allow \"I don't know\", and which old prompt tricks you can forget."
 level: core
 tags: [ai, prompting, instructions]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Widget, Element and RenderObject Trees
 summary: The three main trees plus the layer and semantics trees, how elements reconcile new widgets, and the element lifecycle.
 level: advanced
 tags: [flutter, widgets, elements, render-objects, reconciliation, internals]
+checked: 2026-12-23
 ---
 
 ## Overview

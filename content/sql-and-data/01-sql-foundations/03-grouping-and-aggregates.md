@@ -3,6 +3,7 @@ title: Grouping and Aggregates
 summary: "From rows to groups on a table of nine payments: what may stand in the select list, which count to use, where and having and filter, and why averages of averages lie."
 level: core
 tags: [sql, group-by, having, aggregates, count, averages, postgres]
+checked: 2026-12-30
 ---
 
 ## Overview

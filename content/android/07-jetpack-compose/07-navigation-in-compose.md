@@ -3,6 +3,7 @@ title: Navigation in Compose
 summary: Navigation Compose with type-safe routes (NavHost, back stack, arguments, nested graphs, deep links, ViewModel scoping), Navigation 3 where you own the back stack (NavDisplay, entries, decorators, scenes), predictive back, and how to choose between them.
 level: advanced
 tags: [android, kotlin, compose, navigation, navigation3, type-safe-routes, deep-links, predictive-back, viewmodel]
+checked: 2026-12-23
 ---
 
 ## Overview

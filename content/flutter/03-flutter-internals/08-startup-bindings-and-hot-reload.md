@@ -3,6 +3,7 @@ title: Startup, Bindings and Hot Reload
 summary: What main and runApp really do, the binding mixins, the first frame, how hot reload works inside the VM, and what each build mode enables.
 level: advanced
 tags: [flutter, bindings, runapp, startup, hot-reload, build-modes, tree-shaking]
+checked: 2026-12-23
 ---
 
 ## Overview

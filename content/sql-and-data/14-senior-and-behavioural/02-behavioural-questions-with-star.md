@@ -3,6 +3,7 @@ title: Behavioural Questions with STAR
 summary: "How app and backend engineers find true stories about numbers, migrations and slow reports, how to tell them so that somebody's decision is in them, and 14 behavioural questions for data roles with invented samples to adapt."
 level: senior
 tags: [data-engineering, behavioural, star, communication, career]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: The GIL and Free-Threaded Python
 summary: "What the global interpreter lock protects, why your threads still have races, and how the free-threaded build and subinterpreters change the answer you give in 2026."
 level: senior
 tags: [python, gil, threads, free-threading, concurrency]
+checked: 2026-12-23
 ---
 
 ## Overview

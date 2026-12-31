@@ -3,6 +3,7 @@ title: Prototypes, Classes & Objects
 summary: How property lookup walks the prototype chain, what new and class really do, fields, private members and accessors, property descriptors and the Object APIs, Map, Set, WeakMap and WeakRef, and the iterator and generator protocols.
 level: advanced
 tags: [javascript, prototypes, classes, private-fields, objects, map, set, weakmap, iterators, generators]
+checked: 2026-12-23
 ---
 
 ## Overview

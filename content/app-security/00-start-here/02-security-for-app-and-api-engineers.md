@@ -3,6 +3,7 @@ title: Security for App and API Engineers
 summary: "One small feature, a profile photo, seen by somebody who wants to misuse it: every station from the screen to the backup, what goes wrong there, which part of the track owns it, and six habits."
 level: core
 tags: [application-security, attack-surface, api, mobile, concept-map]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Designing Schemas for Models
 summary: "How to design fields that a model fills in correctly: names and descriptions as prompts, unknown values, evidence, unions, ids, dates, money, provider limits and versioning."
 level: advanced
 tags: [ai, structured-output, schema, pydantic, data-quality]
+checked: 2026-12-23
 ---
 
 ## Overview

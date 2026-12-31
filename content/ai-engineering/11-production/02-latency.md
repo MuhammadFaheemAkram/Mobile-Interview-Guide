@@ -3,6 +3,7 @@ title: Latency
 summary: "Why model answers are slow, how to measure the first token and the last one, which levers to pull in which order, and how to plan time budgets for chat and voice."
 level: advanced
 tags: [ai, latency, performance, streaming, voice]
+checked: 2026-12-23
 ---
 
 ## Overview

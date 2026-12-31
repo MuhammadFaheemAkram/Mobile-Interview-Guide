@@ -3,6 +3,7 @@ title: Caching
 summary: "Every copy between the database and the screen: phone memory, phone disk, CDN and Redis. Who may see an old value, for how long, and who can end it."
 level: senior
 tags: [system-design, caching, http, cdn, redis]
+checked: 2026-12-23
 ---
 
 ## Overview

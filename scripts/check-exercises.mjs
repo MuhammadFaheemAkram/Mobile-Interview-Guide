@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { checkDay } from './check-day.mjs';
 import { parse as parseYaml } from 'yaml';
 import { LEVELS, writeRows } from '../src/content/exercises.ts';
 import { readEntries, toExercise } from '../plugins/exercises.ts';
@@ -67,7 +68,8 @@ for (const [track, file] of jobs) {
       continue;
     }
     for (const field of ['id', 'topic', 'title', 'part', 'level', 'minutes', 'ask', 'solution', 'why']) if (!entry[field]) say(`needs "${field}"`);
-    const extra = Object.keys(entry).filter((key) => !['id', 'topic', 'problem', 'title', 'part', 'level', 'minutes', 'ask', 'start', 'solution', 'why', 'hints', 'tables', 'setup', 'result', 'ordered', 'look', 'checks', 'tests', 'examples'].includes(key));
+    checkDay(entry.checked, say);
+    const extra = Object.keys(entry).filter((key) => !['id', 'topic', 'problem', 'title', 'part', 'level', 'minutes', 'checked', 'ask', 'start', 'solution', 'why', 'hints', 'tables', 'setup', 'result', 'ordered', 'look', 'checks', 'tests', 'examples'].includes(key));
     if (extra.length) say(`has an unknown field "${extra[0]}"`);
     if (problems.length) {
       bad += problems.length;

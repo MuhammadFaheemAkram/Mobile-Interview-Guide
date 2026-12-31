@@ -3,6 +3,7 @@ title: How to Use This Guide
 summary: "Start here with no AI knowledge: what an AI engineer does, how the interviews work, what each section is for, a six-week plan with small projects and their cost, and one formula for any answer."
 level: core
 tags: [ai, interview, study-plan, roadmap, career]
+checked: 2026-12-23
 ---
 
 ## Overview

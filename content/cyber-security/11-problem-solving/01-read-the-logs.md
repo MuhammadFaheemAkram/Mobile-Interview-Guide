@@ -3,6 +3,7 @@ title: Read the Logs
 summary: "Twelve short extracts from SSH, web, DNS, CloudTrail, Windows, mail, proxy, sudo, VPN, Kubernetes, sign-ins and backups. For each: what happened, how sure you can be, and the next two steps."
 level: core
 tags: [logs, detection, triage, puzzles, interview-practice]
+checked: 2026-12-30
 ---
 
 ## Overview

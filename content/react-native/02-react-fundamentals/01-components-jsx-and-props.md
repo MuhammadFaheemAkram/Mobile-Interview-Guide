@@ -3,6 +3,7 @@ title: Components, JSX & Props
 summary: What a React component really is, what JSX compiles to, how elements, components, fibers and native views relate, and how props, children and composition shape every React Native screen.
 level: core
 tags: [react, react-native, components, jsx, props, children, composition, purity]
+checked: 2026-12-23
 ---
 
 ## Overview

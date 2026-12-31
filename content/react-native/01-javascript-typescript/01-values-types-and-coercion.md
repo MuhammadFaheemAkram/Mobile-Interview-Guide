@@ -3,6 +3,7 @@ title: Values, Types & Coercion
 summary: The seven primitives versus objects, references and copying, the four kinds of equality, how coercion really works, truthiness, NaN and floating-point precision, BigInt and safe IDs, and structuredClone in React Native 0.89.
 level: core
 tags: [javascript, types, coercion, equality, numbers, bigint, immutability, structuredclone]
+checked: 2026-12-23
 ---
 
 ## Overview

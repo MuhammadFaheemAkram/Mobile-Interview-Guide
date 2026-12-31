@@ -3,6 +3,7 @@ title: How to Use This Guide
 summary: "How a senior Python interview loop works, what each section of this track is for, three study plans (six weeks, two weeks, three days) and one formula for answering any question."
 level: core
 tags: [interview, study-plan, roadmap, python, backend, senior]
+checked: 2026-12-23
 ---
 
 ## Overview

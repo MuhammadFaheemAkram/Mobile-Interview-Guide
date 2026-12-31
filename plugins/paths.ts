@@ -2,11 +2,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { checkedRange } from '../src/content/checked';
 import { BACKGROUNDS, stageTopics, type Background, type CareerPath, type PathStage, type PathSummary, type PathTopic } from '../src/content/paths';
 
 interface TopicTime {
   id: string;
   minutes: number;
+  checked: string;
 }
 
 type TopicEntry = string | { topic: string; for: string | string[] };
@@ -31,6 +33,7 @@ const backgrounds = (names: string[]): Background[] => names.flatMap((name) => B
 export function readPaths(contentDir: string, topics: TopicTime[]): { list: CareerPath[]; summaries: PathSummary[] } {
   const dir = path.join(contentDir, '_paths');
   if (!fs.existsSync(dir)) return { list: [], summaries: [] };
+  const days = new Map(topics.map((topic) => [topic.id, topic.checked]));
   const minutes = new Map(topics.map((topic) => [topic.id, topic.minutes]));
   const read = <T>(name: string) => parseYaml(fs.readFileSync(path.join(dir, name), 'utf8')) as T;
   const files = fs.readdirSync(dir).filter((name) => name.endsWith('.yaml')).sort();
@@ -80,6 +83,7 @@ export function readPaths(contentDir: string, topics: TopicTime[]): { list: Care
       stages: stages.length,
       topics: ids.length,
       minutes: ids.reduce((sum, id) => sum + minutes.get(id)!, 0),
+      checked: checkedRange(ids.map((id) => days.get(id)!)),
       tracks: [...counts].sort((a, b) => b[1] - a[1]).map(([track]) => track),
     };
   });

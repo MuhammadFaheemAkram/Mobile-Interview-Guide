@@ -3,6 +3,7 @@ title: Calling External Services Reliably
 summary: "How to call payment, map and model APIs from Python without going down with them: one pooled client, the right timeouts, safe retries, circuit breakers, webhooks and streaming."
 level: senior
 tags: [httpx, resilience, timeouts, retries, circuit-breaker, webhooks]
+checked: 2026-12-23
 ---
 
 ## Overview

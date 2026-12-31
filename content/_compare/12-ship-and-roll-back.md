@@ -15,6 +15,7 @@ from:
   react-native:
     - delivery-security/ota-updates-and-release-strategy: "How do you roll out an update gradually, and how do you roll it back?"
     - delivery-security/observability-and-release-quality: "A flag, an OTA update or a store release: how do you choose the fix for a production problem?"
+checked: 2026-12-24
 ---
 
 I can't take a build back from a phone, so I prepare the ways to stop before I ship. The binary goes out slowly, and each risky feature sits behind a remote flag that is off by default. When a release goes badly, I stop the rollout and turn the feature off first. Then I look for the cause and ship a fix with a higher version.

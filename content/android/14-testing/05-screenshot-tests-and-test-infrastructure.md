@@ -3,6 +3,7 @@ title: Screenshot Tests & Test Infrastructure
 summary: "How Paparazzi, Roborazzi and Compose Preview Screenshot Testing render and compare images, how to choose one and keep it deterministic on CI, and the infrastructure around a test suite: data builders, coverage with Kover or JaCoCo, shared test code in a modular app, and what to test at each level for a 20-person team."
 level: senior
 tags: [android, kotlin, testing, screenshot-testing, paparazzi, roborazzi, kover, jacoco, test-fixtures, modularization]
+checked: 2026-12-23
 ---
 
 ## Overview

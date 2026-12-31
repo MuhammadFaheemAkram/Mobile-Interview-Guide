@@ -41,6 +41,8 @@ export interface CaseSummary {
   tracks: string[];
   /** Topic ids: what to read next. Each of these pages links back to the case. */
   topics: string[];
+  /** The day of the last full check. */
+  checked: string;
 }
 
 export interface Case extends CaseSummary {

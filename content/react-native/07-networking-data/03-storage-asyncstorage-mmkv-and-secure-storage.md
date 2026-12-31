@@ -3,6 +3,7 @@ title: "Storage: AsyncStorage, MMKV & Secure Storage"
 summary: Where each kind of local data belongs in a React Native app, how AsyncStorage, MMKV and the Keychain or Keystore work underneath, and how to encrypt, migrate and clear persisted data safely.
 level: advanced
 tags: [react-native, storage, asyncstorage, mmkv, securestore, keychain, keystore, persistence, encryption]
+checked: 2026-12-23
 ---
 
 ## Overview

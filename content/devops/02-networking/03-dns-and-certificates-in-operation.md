@@ -3,6 +3,7 @@ title: DNS and Certificates in Operation
 summary: "Who answers a DNS question and who keeps an old answer, how to move a service without losing users, and how certificates get issued, renewed and forgotten now that they live for 200 days, soon 47."
 level: core
 tags: [networking, dns, ttl, tls, certificates, acme]
+checked: 2026-12-27
 ---
 
 ## Overview

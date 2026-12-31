@@ -3,6 +3,7 @@ title: Design Logging and Detection
 summary: "2,000 people, 311 GB of logs a day and two analysts: start from the questions, keep everything cheap and only 12% searchable at once, never lose late lines, and spend human minutes as carefully as money."
 level: senior
 tags: [security, architecture, logging, detection, siem]
+checked: 2026-12-30
 ---
 
 ## Overview

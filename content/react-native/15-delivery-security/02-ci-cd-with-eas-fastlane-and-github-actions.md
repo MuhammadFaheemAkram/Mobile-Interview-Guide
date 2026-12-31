@@ -3,6 +3,7 @@ title: CI/CD with EAS, fastlane & GitHub Actions
 summary: Pipeline stages for a React Native app, EAS Build, Submit and Workflows with fingerprint-based build-or-update decisions, fastlane lanes for bare projects, GitHub Actions with caching for Node, Gradle and iOS, preview builds and updates on pull requests, secrets, and how it compares with Xcode Cloud and Codemagic.
 level: senior
 tags: [react-native, ci-cd, eas-build, eas-submit, eas-workflows, fastlane, github-actions, fingerprint, release]
+checked: 2026-12-23
 ---
 
 ## Overview

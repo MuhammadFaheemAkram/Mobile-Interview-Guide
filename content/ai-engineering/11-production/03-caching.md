@@ -3,6 +3,7 @@ title: Caching
 summary: "Three caches for AI features: the provider's prompt cache, your own cache for exact answers, and the risky one for similar questions. Rules, savings, invalidation and privacy."
 level: advanced
 tags: [ai, caching, cost, latency, redis]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Configuration Changes & Process Death
 summary: What a configuration change is, recreation versus onConfigurationChanged, the Android 17 and large-screen rules, saved state limits, ViewModel versus SavedStateHandle versus storage, and how to test and restore after process death.
 level: advanced
 tags: [android, kotlin, configuration-changes, process-death, savedstatehandle, viewmodel, rememberSaveable, android-17]
+checked: 2026-12-23
 ---
 
 ## Overview

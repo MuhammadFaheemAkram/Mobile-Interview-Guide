@@ -3,6 +3,7 @@ title: Design a Video Streaming App
 summary: A subscription video app on Android phones, tablets and TV built on Media3, with ExoPlayer's adaptive streaming pipeline and the policy an app layers on it, fast startup and preloading, a MediaSessionService for background playback under Android 17 audio rules, picture in picture, Widevine DRM, offline downloads with persistent licences, resume sync, quality-of-experience metrics, and thermal, memory and battery limits.
 level: senior
 tags: [android, kotlin, system-design, media3, exoplayer, dash, widevine, drm, downloads, picture-in-picture]
+checked: 2026-12-23
 ---
 
 ## Overview

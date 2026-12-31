@@ -3,6 +3,7 @@ title: Design CI/CD for Fifty Teams
 summary: "One delivery system for 300 engineers and 220 repositories: a shared pipeline treated as an API, rules that no team can skip, proof of origin at the cluster door, runner numbers, and a way to move everybody without an order from above."
 level: senior
 tags: [system-design, ci-cd, platform-engineering, supply-chain, gitops]
+checked: 2026-12-27
 ---
 
 ## Overview

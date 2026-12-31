@@ -3,6 +3,7 @@ title: Storage Options, Caching & Keychain
 summary: Where each kind of data belongs on iOS (UserDefaults, the sandbox directories, Keychain, databases), how Data Protection and Keychain accessibility work, and how to design memory and disk caches that behave under pressure.
 level: core
 tags: [ios, storage, userdefaults, file-system, keychain, data-protection, nscache, image-cache, sqlite]
+checked: 2026-12-23
 ---
 
 ## Overview

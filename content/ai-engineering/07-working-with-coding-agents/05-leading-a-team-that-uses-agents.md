@@ -3,6 +3,7 @@ title: Leading a Team That Uses Agents
 summary: "For leads: who owns code that nobody typed, a review budget, what the studies really found, costs, team rules on one page, juniors, client contracts and a four week start."
 level: senior
 tags: [ai, leadership, code-review, metrics, coding-agents]
+checked: 2026-12-27
 ---
 
 ## Overview

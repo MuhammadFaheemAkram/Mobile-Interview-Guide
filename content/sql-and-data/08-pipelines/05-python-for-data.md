@@ -3,6 +3,7 @@ title: Python for Data
 summary: "pandas, Polars, DuckDB and Arrow measured on one task: what each keeps in memory, how types and joins change your numbers in silence, fast ways in and out of Postgres, and how to test a transformation."
 level: core
 tags: [python, pandas, polars, duckdb, arrow, testing, memory]
+checked: 2026-12-30
 ---
 
 ## Overview

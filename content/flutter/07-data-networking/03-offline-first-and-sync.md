@@ -3,6 +3,7 @@ title: Offline-First and Sync
 summary: Local database as the source of truth, the outbox pattern, sync engine design with cursors and idempotency keys, conflict resolution, optimistic UI, background sync and testing offline scenarios.
 level: senior
 tags: [flutter, offline-first, sync, outbox, drift, conflict-resolution, background-tasks, system-design]
+checked: 2026-12-23
 ---
 
 ## Overview

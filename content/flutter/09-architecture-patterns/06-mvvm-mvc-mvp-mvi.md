@@ -3,6 +3,7 @@ title: MVC, MVP, MVVM and MVI
 summary: The four presentation patterns compared, MVVM as the official Flutter architecture guide defines it with complete code, MVI with BLoC, and how to choose for a team.
 level: advanced
 tags: [architecture, mvvm, mvi, bloc, mvc, mvp, presentation-layer]
+checked: 2026-12-23
 ---
 
 ## Overview

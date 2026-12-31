@@ -3,6 +3,7 @@ title: Sendable & Swift 6 Data-Race Safety
 summary: How Swift proves at compile time that values crossing isolation boundaries are safe, from Sendable and region-based isolation to Swift 6 language mode and the Swift 6.2 approachable concurrency defaults.
 level: senior
 tags: [swift, concurrency, sendable, swift6, data-race-safety, actors, mainactor, migration]
+checked: 2026-12-23
 ---
 
 ## Overview

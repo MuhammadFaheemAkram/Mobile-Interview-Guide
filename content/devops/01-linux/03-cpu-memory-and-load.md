@@ -3,6 +3,7 @@ title: "CPU, Memory and Load"
 summary: "Read a slow Linux machine correctly: what load average really counts, why little free memory is normal, how limits throttle or kill you, and a ten-command check that finds the bottleneck."
 level: core
 tags: [linux, performance, cpu, memory, cgroups, oom]
+checked: 2026-12-27
 ---
 
 ## Overview

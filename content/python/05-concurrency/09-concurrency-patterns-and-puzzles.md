@@ -3,6 +3,7 @@ title: Concurrency Patterns and Puzzles
 summary: "Six patterns you can write from memory (worker pool, bounded fan-out, rate limiter, single-flight, retry, graceful shutdown) and eight puzzles that test them."
 level: senior
 tags: [python, asyncio, concurrency, patterns, puzzles]
+checked: 2026-12-23
 ---
 
 ## Overview

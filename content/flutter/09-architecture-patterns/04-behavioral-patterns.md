@@ -3,6 +3,7 @@ title: Behavioral Patterns
 summary: Observer, Strategy, Command, State, Chain of Responsibility, Template Method, Mediator, Iterator and Memento, shown on ride lifecycles, fare pricing, interceptors and undo stacks.
 level: advanced
 tags: [architecture, design-patterns, behavioral, observer, strategy, command, state-machine, dart]
+checked: 2026-12-23
 ---
 
 ## Overview

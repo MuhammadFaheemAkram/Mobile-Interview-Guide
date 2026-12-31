@@ -3,6 +3,7 @@ title: Realtime, WebSockets & GraphQL
 summary: Building realtime features that survive mobile life (backgrounding, network switches, reconnection, missed messages) with WebSockets and server-sent events, and using GraphQL clients such as Apollo and urql with a normalised cache and subscriptions.
 level: advanced
 tags: [react-native, websocket, sse, realtime, graphql, apollo, urql, subscriptions, caching]
+checked: 2026-12-23
 ---
 
 ## Overview

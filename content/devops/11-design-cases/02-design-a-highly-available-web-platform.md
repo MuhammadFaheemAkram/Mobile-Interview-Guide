@@ -3,6 +3,7 @@ title: Design a Highly Available Web Platform
 summary: "A web shop on AWS that survives the loss of a zone: capacity for the bad day, what all zones secretly share, a database switch that clients notice, deploys, a restore, and a bill of about 6,000 dollars."
 level: senior
 tags: [system-design, aws, high-availability, disaster-recovery, cost]
+checked: 2026-12-27
 ---
 
 ## Overview

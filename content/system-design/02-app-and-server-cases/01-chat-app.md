@@ -10,6 +10,7 @@ joins:
   flutter: system-design/design-chat-app
   react-native: system-design/design-chat-messaging-app
   python: system-design/design-a-chat-backend
+checked: 2026-12-23
 ---
 
 ## Overview

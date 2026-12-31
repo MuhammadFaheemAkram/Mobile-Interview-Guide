@@ -3,6 +3,7 @@ title: Custom Hooks & the Rules of Hooks
 summary: Why hooks must be called in the same order on every render, how React stores them as a list on each fiber, and how to design, type, lint and test production custom hooks such as useDebouncedValue, usePrevious, useInterval and a cancellable useFetch in React Native.
 level: core
 tags: [react, hooks, custom-hooks, rules-of-hooks, eslint, testing, react-native]
+checked: 2026-12-23
 ---
 
 ## Overview

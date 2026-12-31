@@ -3,6 +3,7 @@ title: Context Managers
 summary: "How the with statement guarantees clean-up, how to write your own with a class or contextlib, and what it means for transactions, locks and async code."
 level: core
 tags: [python, context-managers, resources, transactions]
+checked: 2026-12-23
 ---
 
 ## Overview

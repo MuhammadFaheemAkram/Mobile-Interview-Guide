@@ -3,6 +3,7 @@ title: Observability for AI Systems
 summary: "How to see what an AI feature did: traces of model calls, tools and searches, what to log and what to leave out, dashboards, quality drift, and finding the cause of one bad answer."
 level: senior
 tags: [ai, observability, opentelemetry, tracing, monitoring]
+checked: 2026-12-23
 ---
 
 ## Overview

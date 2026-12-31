@@ -3,6 +3,7 @@ title: Observability & Release Quality
 summary: Crash reporting with symbols, structured logging, analytics design, performance and jank monitoring, feature flags and experiments, release health metrics and incident response when you cannot roll back.
 level: senior
 tags: [flutter, observability, crashlytics, sentry, analytics, feature-flags, remote-config, release-health, incident-response]
+checked: 2026-12-23
 ---
 
 ## Overview

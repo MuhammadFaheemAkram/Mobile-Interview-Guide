@@ -3,6 +3,7 @@ title: Android Security
 summary: The Android security model from the sandbox to the Keystore, encryption at rest after security-crypto, network security config, pinning and Certificate Transparency, Play Integrity, root detection limits, exported components, WebView, secrets, biometrics, passkeys, obfuscation and OWASP MASVS.
 level: senior
 tags: [android, kotlin, security, keystore, strongbox, key-attestation, tink, network-security-config, certificate-pinning, certificate-transparency, play-integrity, biometrics, passkeys, credential-manager, webview, masvs]
+checked: 2026-12-23
 ---
 
 ## Overview

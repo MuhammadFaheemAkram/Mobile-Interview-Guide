@@ -3,6 +3,7 @@ title: Metro Bundler & the Build Pipeline
 summary: How Metro resolves, transforms and serialises your JavaScript, how Fast Refresh works, how a release build turns TypeScript into Hermes bytecode with composed source maps, and how the iOS (Swift Package Manager or CocoaPods) and Android (Gradle) native builds wrap it all.
 level: advanced
 tags: [react-native, metro, bundler, babel, fast-refresh, hermes, source-maps, gradle, cocoapods, swift-package-manager, build]
+checked: 2026-12-23
 ---
 
 ## Overview

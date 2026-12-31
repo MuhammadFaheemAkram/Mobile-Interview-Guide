@@ -3,6 +3,7 @@ title: "Design a Chat App: 1:1 and Group Messaging on iOS"
 summary: Real-time delivery with WebSocket, APNs and polling, message states, a local store with sequence-based pagination, an offline outbox, media messages, end-to-end encryption, a Notification Service Extension that decrypts push, typing and presence, and multi-device sync.
 level: senior
 tags: [system-design, chat, realtime, websocket, apns, notification-service-extension, encryption, offline, ios]
+checked: 2026-12-23
 ---
 
 ## Overview

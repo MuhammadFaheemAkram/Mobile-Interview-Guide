@@ -3,6 +3,7 @@ title: Reading Network Traffic
 summary: "How to capture without drowning, read a handshake in one glance, find a program that reports home by its rhythm, recognise data hidden in DNS names, and say what TLS still leaves visible."
 level: advanced
 tags: [tcpdump, wireshark, zeek, tls, dns-tunnel, beaconing]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: One Interface, Several Providers
 summary: "A small Python Protocol with adapters for OpenAI, Claude and Gemini, a fallback that works, what no wrapper can hide, and when to skip the wrapper."
 level: advanced
 tags: [ai, adapters, gateway, fallback, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

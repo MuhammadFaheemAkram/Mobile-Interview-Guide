@@ -3,6 +3,7 @@ title: RAG in Production
 summary: "Keeping a document assistant correct after launch: ingestion jobs, updates and deletes, permissions, several customers, index changes without downtime, latency, caching, monitoring and cost."
 level: senior
 tags: [ai, rag, production, permissions, caching, postgres]
+checked: 2026-12-23
 ---
 
 ## Overview

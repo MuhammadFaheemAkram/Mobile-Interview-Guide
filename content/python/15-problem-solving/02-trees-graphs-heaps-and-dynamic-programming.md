@@ -3,6 +3,7 @@ title: Trees, Graphs, Heaps and Dynamic Programming
 summary: "Short Python templates for BFS, DFS, topological sort, Dijkstra, heaps, binary search and dynamic programming, then eleven original problems that use them."
 level: advanced
 tags: [python, coding, algorithms, graphs, dynamic-programming]
+checked: 2026-12-23
 ---
 
 ## Overview

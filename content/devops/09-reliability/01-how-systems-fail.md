@@ -3,6 +3,7 @@ title: How Systems Fail
 summary: "Why a ten-second problem can become an outage that never ends, how one slow part takes the healthy ones with it, and which protection stops which kind of failure."
 level: senior
 tags: [reliability, timeouts, retries, circuit-breaker, load-shedding, cascading-failure]
+checked: 2026-12-27
 ---
 
 ## Overview

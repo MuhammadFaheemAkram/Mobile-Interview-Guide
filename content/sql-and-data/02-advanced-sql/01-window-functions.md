@@ -3,6 +3,7 @@ title: Window Functions
 summary: "How OVER lets a row see its neighbours: partitions, order and frames, ranks, lag, running totals and moving averages, with the defaults that give wrong numbers."
 level: core
 tags: [sql, window-functions, postgres, analytics]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: The Animated API & LayoutAnimation
 summary: How React Native's built-in Animated graph runs on the JS thread or the native driver, how the Shared Animation Backend in 0.89 lets the native driver animate layout props, and where LayoutAnimation still fits.
 level: advanced
 tags: [react-native, animated, native-driver, layout-animation, animation-backend, performance, interpolation]
+checked: 2026-12-23
 ---
 
 ## Overview

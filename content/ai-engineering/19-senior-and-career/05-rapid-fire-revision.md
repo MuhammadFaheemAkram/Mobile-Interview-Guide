@@ -3,6 +3,7 @@ title: Rapid-Fire Revision
 summary: "125 short questions with spoken answers in the order of the track, plus the numbers, limits and small snippets to have ready before an AI engineering interview."
 level: core
 tags: [ai, revision, flashcards, rag, agents, evals]
+checked: 2026-12-23
 ---
 
 ## Overview

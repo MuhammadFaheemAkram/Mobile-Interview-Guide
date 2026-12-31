@@ -20,6 +20,7 @@ import { CompareTable } from '../src/components/CompareTable';
 import { RowsTable, TableOfRows } from '../src/components/RowsTable';
 import { LEVELS } from '../src/content/exercises';
 import { CASE_LEVELS } from '../src/content/cases';
+import { checkedText } from '../src/content/checked';
 import { playText } from '../src/content/plays';
 import { COMPARED, splitComparison } from '../src/content/compare';
 import { knowNote, stageTopics } from '../src/content/paths';
@@ -213,6 +214,18 @@ function pagesOf(content: Content, base: string): Page[] {
   );
   render({ path: '/plan', ...pageText.plan, image: image() }, <Listing title={pageText.plan.title} text={pageText.plan.description} />);
   render({ path: '/mock', ...pageText.mock, image: image() }, <Listing title={pageText.mock.title} text={pageText.mock.description} />);
+  render(
+    { path: '/stories', ...pageText.stories, image: image() },
+    <Listing title="Your own stories" text={pageText.stories.description}>
+      {content.book.kinds.map((kind) => (
+        <section key={kind.id}>
+          <h2>{kind.title}</h2>
+          <p>{kind.about}</p>
+        </section>
+      ))}
+    </Listing>,
+  );
+  render({ path: '/saved', ...pageText.saved, image: image() }, <Listing title={pageText.saved.title} text={pageText.saved.description} />);
   render({ path: '/today', ...pageText.today, image: image() }, <Listing title={pageText.today.title} text={pageText.today.description} />);
   render({ path: '/progress', ...pageText.progress, image: image() }, <Listing title={pageText.progress.title} text={pageText.progress.description} />);
 
@@ -314,6 +327,8 @@ function pagesOf(content: Content, base: string): Page[] {
           <p className="mt-3 text-[0.9375rem] text-slate-600 dark:text-slate-400">
             {item.tracks.map((track) => ready.find(({ id }) => id === track)?.name).join(', ')}. {CASE_LEVELS[item.level]}, about {item.minutes} min
           </p>
+          {/* Room for the button that saves the page. */}
+          <div className="mt-2 h-11" />
           <div className="article prose prose-slate mt-8 dark:prose-invert">
             {text(item.opening)}
             {item.scenes.map((scene) => (
@@ -379,6 +394,7 @@ function pagesOf(content: Content, base: string): Page[] {
             </a>
           </nav>
           <h1 className="max-w-reading text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.625rem]">{page.question}</h1>
+          <div className="mt-3 h-11" />
           <div data-article="">
             <div className="mt-5 max-w-reading">
               <div className={article}>{text(parts.opening)}</div>
@@ -517,6 +533,7 @@ function pagesOf(content: Content, base: string): Page[] {
             <p className="mt-3 text-[0.9375rem] text-slate-600 dark:text-slate-400">
               {LEVELS[exercise.level]}, about {exercise.minutes} min
             </p>
+            <div className="mt-2 h-11" />
             <div className="exercise mt-8">
               <div className="exercise__task">
                 <div className="article prose prose-slate dark:prose-invert">
@@ -627,6 +644,7 @@ function pagesOf(content: Content, base: string): Page[] {
                 </nav>
                 <h1 className="text-[2.125rem] font-semibold leading-[1.12] tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.875rem]">{topic.title}</h1>
                 <p className="lede mt-4">{topic.summary}</p>
+                {topic.checked && <p className="mt-6 text-[0.9375rem] text-slate-500 dark:text-slate-400">{checkedText([topic.checked, topic.checked], true)}</p>}
               </div>
               <div className="article prose prose-slate mt-10 dark:prose-invert sm:mt-12" data-article="">
                 <ReactMarkdown
@@ -702,7 +720,7 @@ export function writePages(outDir: string, base: string, content: Content): numb
   }
 
   // The reader's own pages and shared sets hold nothing to find by search.
-  const listed = pages.filter((page) => !['/progress', '/today'].includes(page.path) && !page.unlisted);
+  const listed = pages.filter((page) => !['/progress', '/saved', '/today'].includes(page.path) && !page.unlisted);
   const urls = listed.map((page) => `  <url><loc>${SITE_URL}${page.path}</loc></url>`).join('\n');
   fs.writeFileSync(path.join(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
   fs.writeFileSync(path.join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);

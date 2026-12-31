@@ -3,6 +3,7 @@ title: Writing Detections
 summary: "From the behaviour you want to catch to a rule in Sigma, a test with recorded events, an exception that doesn't open a hole, and an honest picture of what you'd miss."
 level: senior
 tags: [detection-engineering, sigma, false-positives, detection-as-code, testing]
+checked: 2026-12-30
 ---
 
 ## Overview

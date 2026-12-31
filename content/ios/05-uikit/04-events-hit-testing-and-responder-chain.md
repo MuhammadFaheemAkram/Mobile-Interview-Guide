@@ -3,6 +3,7 @@ title: Events, Hit Testing & the Responder Chain
 summary: How a touch travels from the hardware to your view, how hit testing picks the target, how the responder chain routes actions, and how gesture recognizers, controls and menus fit in.
 level: advanced
 tags: [uikit, events, hit-testing, responder-chain, gestures, uicontrol, menus]
+checked: 2026-12-23
 ---
 
 ## Overview

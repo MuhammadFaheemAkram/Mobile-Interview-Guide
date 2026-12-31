@@ -3,6 +3,7 @@ title: State and Teamwork
 summary: "Where the state file should live, what a lock really protects, why the state holds your passwords, and how to repair or split it without losing a resource."
 level: core
 tags: [terraform, state, locking, import, secrets]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: What a Language Model Does
 summary: "A language model predicts the next piece of text, again and again: how scores become probabilities, how one piece is picked, and why the same prompt can give different answers."
 level: core
 tags: [ai, llm, sampling, temperature, softmax]
+checked: 2026-12-23
 ---
 
 ## Overview

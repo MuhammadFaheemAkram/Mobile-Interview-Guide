@@ -3,6 +3,7 @@ title: Dependency Injection in FastAPI
 summary: "What Depends really does on each request: sub-dependencies, caching, yield and exit timing, app-wide resources, concurrency limits, and replacing it all in tests."
 level: advanced
 tags: [fastapi, dependency-injection, sqlalchemy, testing, lifespan]
+checked: 2026-12-23
 ---
 
 ## Overview

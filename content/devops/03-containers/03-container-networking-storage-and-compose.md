@@ -3,6 +3,7 @@ title: Container Networking, Storage and Compose
 summary: "How a packet reaches a container and why it can skip your firewall, where data really lives, a Compose file for one real server, and logs that don't fill the disk."
 level: core
 tags: [docker, networking, volumes, compose, logging]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Agents That Run for Hours
 summary: "How a long agent run stays right, visible and steerable: state outside the context, checks that catch a wrong turn early, stuck against slow, corrections in the middle, budgets, deploys and many runs at once."
 level: senior
 tags: [ai, agents, long-running, checkpoints, steering, budgets]
+checked: 2026-12-31
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: SOLID & Design Principles in TypeScript
 summary: SOLID, DRY, KISS, YAGNI, composition, the Law of Demeter, cohesion and coupling applied to TypeScript modules, React components and hooks, with React Native refactors and the trade-offs a senior engineer weighs.
 level: advanced
 tags: [architecture, solid, design-principles, typescript, react, hooks, composition, dependency-inversion, coupling]
+checked: 2026-12-23
 ---
 
 ## Overview

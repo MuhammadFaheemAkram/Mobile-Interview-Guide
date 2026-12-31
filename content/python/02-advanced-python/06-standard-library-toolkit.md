@@ -3,6 +3,7 @@ title: The Standard Library You Use Every Day
 summary: "Paths, JSON, time zones, logging, regular expressions, subprocesses, secrets, UUIDs, Decimal and TOML: the safe way to use each one in a backend."
 level: core
 tags: [python, stdlib, datetime, logging, json, security]
+checked: 2026-12-23
 ---
 
 ## Overview

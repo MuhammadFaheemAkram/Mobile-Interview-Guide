@@ -3,6 +3,7 @@ title: The React Native System Design Framework
 summary: A time-boxed framework for the 45 to 60 minute React Native design round, a reference client architecture, the axes that only exist in React Native (JS versus native work, threads, state layers, native modules, bundle, OTA), the standard building blocks and how to argue trade-offs at senior level.
 level: senior
 tags: [system-design, architecture, react-native, expo, ota, native-modules, state-management, performance, interviews]
+checked: 2026-12-23
 ---
 
 ## Overview

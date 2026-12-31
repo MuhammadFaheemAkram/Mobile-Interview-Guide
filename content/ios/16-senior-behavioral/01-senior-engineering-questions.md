@@ -3,6 +3,7 @@ title: Senior Engineering Questions
 summary: Technical leadership questions for senior and lead iOS roles with model answers, from UIKit vs SwiftUI and Swift 6 migration to build times, crash spikes, minimum iOS versions, security reviews and cross-platform strategy.
 level: senior
 tags: [leadership, architecture, process, swift6, release, mentoring, senior]
+checked: 2026-12-23
 ---
 
 ## Overview

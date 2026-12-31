@@ -3,6 +3,7 @@ title: Jobs, Cancellation & Timeouts
 summary: The Job state machine, cooperative cancellation with isActive, ensureActive and yield, CancellationException and why it must never be swallowed, NonCancellable cleanup, withTimeout versus withTimeoutOrNull, invokeOnCompletion, cancelling children, and stopping blocking code with runInterruptible.
 level: advanced
 tags: [android, kotlin, coroutines, job, cancellation, timeout, NonCancellable, runInterruptible]
+checked: 2026-12-23
 ---
 
 ## Overview

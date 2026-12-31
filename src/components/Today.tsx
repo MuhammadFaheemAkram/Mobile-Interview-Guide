@@ -8,6 +8,7 @@ import { casePath } from '../content/cases';
 import { exercisePath } from './ExerciseLinks';
 import { ChevronRight } from './Icons';
 import { useMyView } from './MyPath';
+import { SavedLine } from './Save';
 import { TrackBadge } from './TrackBadge';
 import { primaryButton, secondaryButton } from './ui';
 import { Week } from './Week';
@@ -97,7 +98,7 @@ function NextRows() {
     const ref = findTopic(id);
     if (ref) add(id, id, `${ref.platform.name}, ${ref.section.title}`);
   }
-  if (!rows.length) return <div />;
+  if (!rows.length) return <div><SavedLine /></div>;
   return (
     <div>
       <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">Pick up where you stopped</h2>
@@ -115,6 +116,7 @@ function NextRows() {
           </li>
         ))}
       </ul>
+      <SavedLine />
     </div>
   );
 }

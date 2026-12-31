@@ -3,6 +3,7 @@ title: iOS Live Coding Exercises
 summary: Ten realistic iOS live-coding tasks with requirements, a timed plan, complete SwiftUI and UIKit solutions, Swift Testing tests and follow-ups, from an image loader with cancellation to a thread-safe cache and pull to refresh with retry.
 level: senior
 tags: [ios, swift, swiftui, uikit, live-coding, observation, concurrency, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

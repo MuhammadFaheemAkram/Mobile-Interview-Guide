@@ -3,6 +3,7 @@ title: "Design a Ride-Hailing App: Passenger and Driver"
 summary: Booking flow, live driver location, background tracking on iOS and Android, the ride state machine, idempotent requests, payments, poor connectivity, driver offers, safety, Add-to-App modularisation and incident handling.
 level: senior
 tags: [system-design, ride-hailing, location, realtime, websocket, state-machine, add-to-app]
+checked: 2026-12-23
 ---
 
 ## Overview

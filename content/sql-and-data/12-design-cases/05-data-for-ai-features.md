@@ -3,6 +3,7 @@ title: Data for AI Features
 summary: "Documents and events for search, an assistant and a model of your own: values as they were known at the time, a log of what was shown, rights on each document, freshness per use, and test data that stays out of training."
 level: senior
 tags: [data-engineering, ai, rag, training-data, system-design]
+checked: 2026-12-30
 ---
 
 ## Overview

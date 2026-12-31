@@ -3,6 +3,7 @@ title: "Design a Modular Super App Platform for 100+ Engineers"
 summary: How to structure an iOS app built by many teams with several mini-apps (rides, food, payments) using SPM interface modules, a design system package, cross-module navigation and deep links, dependency injection at scale, flags and remote config, build times and CI, release trains, ownership, size and launch budgets, server-driven UI, and a path from a monolith.
 level: senior
 tags: [system-design, modularisation, spm, architecture, dependency-injection, deep-links, ci, release-train, super-app]
+checked: 2026-12-23
 ---
 
 ## Overview

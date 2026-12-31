@@ -3,6 +3,7 @@ title: Company Identity
 summary: "One directory, one login and a few rules that decide who gets in from where: how a company runs them, how to test a rule before it locks everybody out, and who holds the emergency key."
 level: core
 tags: [identity, single-sign-on, conditional-access, passkeys, zero-trust]
+checked: 2026-12-30
 ---
 
 ## Overview

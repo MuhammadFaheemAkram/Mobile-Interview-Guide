@@ -3,6 +3,7 @@ title: Room
 summary: Entities, DAOs and the generated code, threading and WAL, transactions, the invalidation tracker behind Flow queries, relations, type converters, indices and FTS, manual and auto migrations with tests, Room 3.0 (androidx.room3) and Kotlin Multiplatform, SQLite performance, and Room versus SQLDelight and Realm.
 level: advanced
 tags: [android, kotlin, jetpack, room, sqlite, database, migrations, flow, kmp]
+checked: 2026-12-23
 ---
 
 ## Overview

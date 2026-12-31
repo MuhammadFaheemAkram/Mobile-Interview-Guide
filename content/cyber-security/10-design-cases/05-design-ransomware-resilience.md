@@ -3,6 +3,7 @@ title: Design Ransomware Resilience
 summary: "A hospital whose backups survived and still needs 24 days: how to divide terabytes by bandwidth, choose a restore order, keep copies that no admin can delete, and let the wards work for three days without computers."
 level: senior
 tags: [security, architecture, ransomware, backup, resilience]
+checked: 2026-12-30
 ---
 
 ## Overview

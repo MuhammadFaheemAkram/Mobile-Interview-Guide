@@ -3,6 +3,7 @@ title: CI/CD Pipelines
 summary: Pipeline stages, GitHub Actions and Codemagic for Flutter, fastlane signing and store uploads, beta distribution, release trains, staged rollouts, Shorebird code push, secrets, speed and quality gates.
 level: senior
 tags: [flutter, ci-cd, github-actions, codemagic, fastlane, shorebird, release, monorepo]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Configuration, Secrets and Storage
 summary: "How settings, passwords and disks reach a pod: when a change arrives and when it never does, what a Secret protects and what not, and when a database belongs in the cluster."
 level: core
 tags: [kubernetes, configmap, secrets, storage, statefulset]
+checked: 2026-12-27
 ---
 
 ## Overview

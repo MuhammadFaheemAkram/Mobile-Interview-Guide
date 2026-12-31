@@ -3,6 +3,7 @@ title: Layered and Clean Architecture for Services
 summary: "How to split a service into routers, services, a domain and repositories with SQLAlchemy, who owns the transaction, which way imports point, and when all of this is too much."
 level: senior
 tags: [python, architecture, clean-architecture, repository, unit-of-work, sqlalchemy, fastapi]
+checked: 2026-12-23
 ---
 
 ## Overview

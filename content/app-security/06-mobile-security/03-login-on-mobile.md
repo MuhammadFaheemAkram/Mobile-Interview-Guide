@@ -3,6 +3,7 @@ title: Login on Mobile
 summary: "The system browser and the way back into the app, refresh without random sign-outs, what a fingerprint really proves, signed payments, passkeys in apps, and a sign-out that leaves nothing behind."
 level: senior
 tags: [mobile-security, oauth, pkce, biometrics, passkeys, refresh-tokens, sign-out]
+checked: 2026-12-27
 ---
 
 ## Overview

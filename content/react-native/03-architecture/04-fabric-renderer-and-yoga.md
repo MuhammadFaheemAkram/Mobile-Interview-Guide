@@ -3,6 +3,7 @@ title: The Fabric Renderer and Yoga
 summary: How Fabric turns React elements into immutable C++ shadow trees, lays them out with Yoga, diffs and flattens them, and mounts native views on the main thread; why immutability enables synchronous layout, concurrent rendering and multi-threaded commits; and how Yoga's Flexbox and the W3C event model work.
 level: senior
 tags: [react-native, fabric, yoga, rendering, shadow-tree, layout, view-flattening, events]
+checked: 2026-12-23
 ---
 
 ## Overview

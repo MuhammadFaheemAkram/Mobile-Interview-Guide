@@ -3,6 +3,7 @@ title: Design Zero Trust Access
 summary: "1,200 people, 40 internal apps and a VPN that opens 1,900 machines to everybody: one gate that asks who, from which device and for which app, a policy you can test, and an order for moving 40 apps with two people."
 level: senior
 tags: [security, architecture, zero-trust, identity, network]
+checked: 2026-12-30
 ---
 
 ## Overview

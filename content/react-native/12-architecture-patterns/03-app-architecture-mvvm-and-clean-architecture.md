@@ -3,6 +3,7 @@ title: App Architecture, MVVM & Clean Architecture
 summary: Feature-based structure, presentation, domain and data layers, hooks as view models, repositories and use cases, unidirectional data flow and where server-state libraries fit, with a complete ride-history feature built end to end and mapped to MVVM-C, VIPER, TCA and Bloc.
 level: senior
 tags: [architecture, mvvm, clean-architecture, view-model, repository, use-case, unidirectional-data-flow, feature-folders, tanstack-query]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: AI in the Company
 summary: "Blocking the chat site moved the traffic to the guest Wi-Fi: where company data really goes, which AI tools nobody listed, agents that act with somebody's rights, attackers with the same tools, and a policy of one page."
 level: advanced
 tags: [shadow-ai, ai-governance, data-protection, agents, security-policy]
+checked: 2026-12-30
 ---
 
 ## Overview

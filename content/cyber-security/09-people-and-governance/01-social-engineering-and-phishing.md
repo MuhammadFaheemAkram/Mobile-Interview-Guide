@@ -3,6 +3,7 @@ title: Social Engineering and Phishing
 summary: "Why a perfect imitation gets past careful people, which payment and help desk rules survive it anyway, and how to get the first report within minutes instead of days."
 level: core
 tags: [phishing, social-engineering, deepfake, payment-fraud, help-desk]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Databases and Caches on AWS
 summary: "RDS, Aurora, DynamoDB and ElastiCache: what a standby is good for, what your app must do in a failover, how DynamoDB keys and bills work, and how to choose."
 level: core
 tags: [aws, rds, aurora, dynamodb, elasticache, failover]
+checked: 2026-12-27
 ---
 
 ## Overview

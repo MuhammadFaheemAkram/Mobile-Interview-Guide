@@ -3,6 +3,7 @@ title: Releasing and Changing Models
 summary: "How to change a prompt or a model without surprises: one version for the whole package, flags, shadow and canary releases, a fast way back, a migration checklist, and old app versions that never update."
 level: senior
 tags: [ai, release, deployment, migration, feature-flags]
+checked: 2026-12-23
 ---
 
 ## Overview

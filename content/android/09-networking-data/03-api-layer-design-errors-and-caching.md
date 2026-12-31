@@ -3,6 +3,7 @@ title: API Layer Design, Errors & Caching
 summary: Designing the data layer behind a repository, DTO and domain models with mappers, modelling errors as sealed results, safe retries and idempotency keys, HTTP caching versus app caching with ETags, pagination contracts, GraphQL with Apollo Kotlin, WebSockets, SSE, gRPC and observing network state.
 level: senior
 tags: [android, kotlin, architecture, repository, networking, errors, caching, etag, graphql, websockets, grpc, retries]
+checked: 2026-12-23
 ---
 
 ## Overview

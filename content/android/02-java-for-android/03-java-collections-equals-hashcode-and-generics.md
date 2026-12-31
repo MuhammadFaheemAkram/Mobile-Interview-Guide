@@ -3,6 +3,7 @@ title: Java Collections, equals/hashCode & Generics
 summary: "The Java collections framework as Android and Kotlin use it: ArrayList and LinkedList, HashMap internals, LinkedHashMap LRU, TreeMap, ConcurrentHashMap, the equals/hashCode contract, Comparable and Comparator, fail-fast iterators, wildcards and PECS, type erasure, and SparseArray and ArrayMap."
 level: advanced
 tags: [android, java, kotlin, collections, hashmap, equals, hashcode, generics, type-erasure, sparsearray]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Delegation & Delegated Properties
 summary: Class delegation with by, property delegates and the getValue/setValue convention, lazy and its thread-safety modes, observable, vetoable, notNull and map delegates, custom delegates and provideDelegate, how delegates compile, and the Android delegates you use daily (viewModels, remember, mutableStateOf, DataStore, SavedStateHandle).
 level: advanced
 tags: [android, kotlin, delegation, delegated-properties, lazy, compose, viewmodel, datastore]
+checked: 2026-12-23
 ---
 
 ## Overview

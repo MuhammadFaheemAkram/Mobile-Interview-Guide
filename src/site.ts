@@ -3,6 +3,8 @@ export const SITE_NAME = 'Dev Guide';
 /** Title of the home page, where the name alone would say too little. */
 export const HOME_TITLE = 'Dev Guide: interview plans and career paths';
 export const SITE_URL = 'https://devguide.vercel.app';
+/** Where readers report a mistake: a new issue in the guide's public repository. */
+export const REPORT_URL = 'https://github.com/MuhammadFaheemAkram/Mobile-Interview-Guide/issues/new';
 export const DEFAULT_DESCRIPTION =
   'Prepare for a senior interview in the days you have, or follow a career path over the next months. Daily plans, must-know topics and a quick drill for iOS, Android, Flutter, React Native, system design, Python, SQL and data, DevOps, security and AI engineering.';
 
@@ -22,7 +24,15 @@ export const pageText = {
   },
   progress: {
     title: 'Your progress',
-    description: 'See your readiness, stars and weak spots in every track you have started. Save your finished topics, quiz and drill answers, plan and career path to a file, and restore them on another phone or computer.',
+    description: 'See your readiness, stars and weak spots in every track you have started. Save your finished topics, answers, saved pages, notes, stories, plan and career path to a file, and restore them on another phone or computer.',
+  },
+  saved: {
+    title: 'Saved for later',
+    description: 'The pages and questions you saved in the guide, with your notes. They stay on this device.',
+  },
+  stories: {
+    title: 'Your own stories for the interview',
+    description: 'Write six true stories from your work in short notes, and see which behavioural questions each one answers. It tells you how long a story takes out loud and what is still missing. Your stories stay on your device.',
   },
   compare: {
     title: 'One question, four platforms',

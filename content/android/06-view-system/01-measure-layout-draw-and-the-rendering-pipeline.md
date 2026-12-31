@@ -3,6 +3,7 @@ title: Measure, Layout, Draw & the Rendering Pipeline
 summary: How a View tree becomes pixels, from MeasureSpec and the three traversal passes to Choreographer, RenderThread, display lists and SurfaceFlinger, and how to reason about frame budgets.
 level: advanced
 tags: [android, kotlin, views, rendering, measurespec, choreographer, renderthread, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

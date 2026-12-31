@@ -16,6 +16,7 @@ from:
   react-native:
     - concurrency-threading/offloading-work-worklets-and-background-tasks: "How does `expo-background-task` work, and what are its limits?"
     - concurrency-threading/offloading-work-worklets-and-background-tasks: "iOS users say \"offline changes only sync when I open the app\". Is that a bug?"
+checked: 2026-12-24
 ---
 
 First I save the work, so that nothing is lost if the process dies in the next second. Then I ask what kind of work it is: a few seconds to finish, something that can wait, or a large transfer. Each has its own tool. Android promises to run saved work at some point. iOS promises very little, so the next launch must always be able to finish the job.

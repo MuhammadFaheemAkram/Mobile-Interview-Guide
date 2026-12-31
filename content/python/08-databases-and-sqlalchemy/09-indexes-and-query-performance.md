@@ -3,6 +3,7 @@ title: Indexes and Query Performance
 summary: "How a B-tree index works, how to read EXPLAIN ANALYZE, why Postgres ignores an index, and how to find and fix the slow queries your ORM sends."
 level: senior
 tags: [postgres, sqlalchemy, indexes, performance, explain]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Firewalls, Segmentation and Remote Access
 summary: "How a rule set is really read, why a new block can leave the attacker connected, how to cut a flat network into pieces, what servers may send out, and when a VPN should give way to zero trust access."
 level: core
 tags: [firewall, segmentation, nftables, vpn, zero-trust, egress]
+checked: 2026-12-30
 ---
 
 ## Overview

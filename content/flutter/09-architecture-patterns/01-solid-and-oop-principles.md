@@ -3,6 +3,7 @@ title: SOLID & Core Design Principles
 summary: SOLID with violating and fixed Flutter examples, plus DRY, KISS, YAGNI, composition over inheritance, Law of Demeter, coupling, cohesion, purity and immutability.
 level: core
 tags: [architecture, solid, oop, design-principles, dart]
+checked: 2026-12-23
 ---
 
 ## Overview

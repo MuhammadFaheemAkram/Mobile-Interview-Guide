@@ -3,6 +3,7 @@ title: JSI and Hermes
 summary: How JSI lets JavaScript hold and call C++ objects synchronously (host functions, host objects, native state, threading and lifetimes), and how Hermes runs React Native code from precompiled bytecode with the Hades garbage collector, what Hermes V1 changed, and how it compares with JavaScriptCore, V8 and Dart AOT.
 level: senior
 tags: [react-native, jsi, hermes, cpp, javascript-engine, garbage-collection, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

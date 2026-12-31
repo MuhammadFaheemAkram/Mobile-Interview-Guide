@@ -3,6 +3,7 @@ title: Build the Building Blocks
 summary: "Ten small pieces behind every AI feature, built by hand and tested: sampling, vector search, BPE, chunking, BM25, rank fusion, attention, trimming, nDCG and a bootstrap interval."
 level: advanced
 tags: [ai, live-coding, numpy, retrieval, evals, interview-practice]
+checked: 2026-12-23
 ---
 
 ## Overview

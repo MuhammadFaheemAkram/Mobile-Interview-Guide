@@ -3,6 +3,7 @@ title: Reasoning Models and Thinking
 summary: "What a model does when it thinks before it answers, what those hidden tokens cost in money and time, and how to choose an effort level with evidence."
 level: advanced
 tags: [ai, reasoning, thinking, effort]
+checked: 2026-12-23
 ---
 
 ## Overview

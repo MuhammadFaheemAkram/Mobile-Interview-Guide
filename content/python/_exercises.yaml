@@ -6,6 +6,7 @@
   part: "The language"
   level: easy
   minutes: 6
+  checked: 2026-12-31
   ask: |
     A pool fills free places in a swimming class from the waiting list, first come, first served. The code works once. On the second call, names from another class turn up, and the caller's own lists have changed.
 
@@ -87,6 +88,7 @@
   part: "The language"
   level: easy
   minutes: 6
+  checked: 2026-12-31
   ask: |
     A climbing gym may hold only a certain number of people. Write `make_door(limit)`. It returns two functions, `enter` and `leave`, that share one count. The gym starts empty.
 
@@ -172,6 +174,7 @@
   part: "The language"
   level: easy
   minutes: 7
+  checked: 2026-12-31
   ask: |
     A café orders baked goods, one entry for each piece. The delivery arrives in any order. What is still missing?
 
@@ -244,6 +247,7 @@
   part: "The language"
   level: easy
   minutes: 7
+  checked: 2026-12-31
   ask: |
     A weather station in a harbour sends small messages, already read from JSON. Turn each one into a line for the display:
 
@@ -317,6 +321,7 @@
   part: "The language"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     A courier types labels by hand, so the same parcel shows up as `" ab1 "` and `"AB1"`. Turn `Parcel` into a proper value type:
 
@@ -423,6 +428,7 @@
   part: "The language"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     A theatre asks a partner system for free seats. `fetch(show)` returns a dict such as `{"seats": "14"}`. It raises `KeyError` if the show doesn't exist and `TimeoutError` if the partner doesn't answer. Today the code turns every problem into 0, so a broken partner looks like a full house.
 
@@ -540,6 +546,7 @@
   part: "The language"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     A campsite counts days as numbers. A guest with `Stay(3, 7)` arrives on day 3 and leaves on day 7. That's four nights: 3, 4, 5 and 6. The night of the leaving day is free for the next guest. `leave` is always larger than `arrive`.
 
@@ -641,6 +648,7 @@
   part: "Generators, decorators and contexts"
   level: easy
   minutes: 6
+  checked: 2026-12-31
   ask: |
     A sensor in a greenhouse reports the temperature every second, for months. Most reports repeat the one before. `None` means "no signal" and counts as a report like any other.
 
@@ -715,6 +723,7 @@
   part: "Generators, decorators and contexts"
   level: easy
   minutes: 7
+  checked: 2026-12-31
   ask: |
     Several parts of a museum's program call `open_museum()`, which switches on the lights and starts the lifts. It should happen only once.
 
@@ -829,6 +838,7 @@
   part: "Generators, decorators and contexts"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     A goods lift brings boxes up to a mountain hut. The boxes come one by one, and their order can't change. A box goes into the current trip if the total stays at or under `limit`. If not, the lift leaves and the box starts the next trip.
 
@@ -920,6 +930,7 @@
   part: "Generators, decorators and contexts"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     A wedding planner changes the seating plan in several steps: take a guest from one table, add a table, put the guest there. If a step fails in the middle, the plan must not stay half changed.
 
@@ -1058,6 +1069,7 @@
   part: "Arrays, strings and hash maps"
   level: easy
   minutes: 8
+  checked: 2026-12-31
   ask: |
     A customer received one bank credit. It is the sum of exactly two refunds. You have the refund amounts in cents, in no special order, and the credit.
 
@@ -1124,6 +1136,7 @@
   part: "Arrays, strings and hash maps"
   level: easy
   minutes: 8
+  checked: 2026-12-31
   ask: |
     A shop has orders. Each order is a list of product codes in any order, and a code can be there more than once. Which orders have the same basket: the same products in the same quantities?
 
@@ -1193,6 +1206,7 @@
   part: "Arrays, strings and hash maps"
   level: easy
   minutes: 8
+  checked: 2026-12-31
   ask: |
     Mobile clients send their version as text, such as `"4.10.2"`. The server has to know which of two versions is newer.
 
@@ -1258,6 +1272,7 @@
   part: "Arrays, strings and hash maps"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     A shop lets a customer pick two different products with one voucher. You have the prices in cents, sorted from low to high, one for each product.
 
@@ -1321,6 +1336,7 @@
   part: "Arrays, strings and hash maps"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     A health check runs once a minute. `checks` holds the results in time order: `True` for success, `False` for failure.
 
@@ -1385,6 +1401,7 @@
   part: "Arrays, strings and hash maps"
   level: medium
   minutes: 15
+  checked: 2026-12-31
   ask: |
     Your system and the payment provider each export transaction ids. Which ids exist on only one side?
 
@@ -1468,6 +1485,7 @@
   part: "Arrays, strings and hash maps"
   level: medium
   minutes: 15
+  checked: 2026-12-31
   ask: |
     You have the daily changes of an account balance in time order. A change can be positive, negative or zero.
 
@@ -1534,6 +1552,7 @@
   part: "Arrays, strings and hash maps"
   level: medium
   minutes: 15
+  checked: 2026-12-31
   ask: |
     Teams send maintenance windows for one day as `(start, end)`, in minutes from midnight. They come in any order, and they can overlap or touch. The operations team looks for free time.
 
@@ -1604,6 +1623,7 @@
   part: "Arrays, strings and hash maps"
   level: medium
   minutes: 15
+  checked: 2026-12-31
   ask: |
     Each session has a start second and an end second. The end always comes after the start. How many sessions were open at the same time at the peak, and when?
 
@@ -1675,6 +1695,7 @@
   part: "Arrays, strings and hash maps"
   level: medium
   minutes: 15
+  checked: 2026-12-31
   ask: |
     You have the price of one product for each day, in time order. A customer who sees a price wants to know how long to wait for a better one.
 
@@ -1737,6 +1758,7 @@
   part: "Arrays, strings and hash maps"
   level: hard
   minutes: 25
+  checked: 2026-12-31
   ask: |
     A log holds event names in time order. You need the shortest slice of it that contains all the given steps, in any order. A step that stands twice in `steps` must be there at least twice. Other events may stand between them.
 
@@ -1823,6 +1845,7 @@
   part: "Trees, graphs and dynamic programming"
   level: easy
   minutes: 8
+  checked: 2026-12-31
   ask: |
     Two employees swap teams, and the closest manager above both has to approve it. `manager` maps each employee to their one manager. The head of the company isn't a key.
 
@@ -1914,6 +1937,7 @@
   part: "Trees, graphs and dynamic programming"
   level: medium
   minutes: 8
+  checked: 2026-12-31
   ask: |
     A colleague wrote a binary search tree by hand. Check it.
 
@@ -2001,6 +2025,7 @@
   part: "Trees, graphs and dynamic programming"
   level: medium
   minutes: 10
+  checked: 2026-12-31
   ask: |
     Jobs arrive in a fixed order, each with a duration in whole minutes, 0 or more. There are `n` workers with the numbers 0 to `n - 1`, all free at minute 0. Each job goes to the worker who is free first. On a tie it goes to the lowest number.
 
@@ -2076,6 +2101,7 @@
   part: "Trees, graphs and dynamic programming"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     The database returns comments as flat rows, `(id, parent_id, text)`, sorted by creation time. A top-level comment has the `parent_id` `None`. Every other `parent_id` is in the list.
 
@@ -2164,6 +2190,7 @@
   part: "Trees, graphs and dynamic programming"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     A warehouse is a grid with at least one cell, given as a list of equally long strings: `.` is free, `#` is a shelf. A robot moves up, down, left or right, one cell per second. It can't enter a shelf or leave the grid.
 
@@ -2246,6 +2273,7 @@
   part: "Trees, graphs and dynamic programming"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     `files` holds the number of rows of each file in an import, 1 or more. One worker processes one file per hour, at most `speed` rows of it. A bigger file continues in the next hour. A file that finishes early still uses its whole hour.
 
@@ -2317,6 +2345,7 @@
   part: "Trees, graphs and dynamic programming"
   level: hard
   minutes: 15
+  checked: 2026-12-31
   ask: |
     A product is sold in packs, for example of 1, 6 and 10 pieces. `packs` holds the sizes, each 1 or more, in any order. There are enough packs of each size.
 
@@ -2399,6 +2428,7 @@
   part: "Trees, graphs and dynamic programming"
   level: hard
   minutes: 20
+  checked: 2026-12-31
   ask: |
     Support wants to merge duplicate accounts. You get a dictionary from account id to a set of e-mail addresses. Two accounts belong to the same person if they share an address, directly or through other accounts.
 
@@ -2503,6 +2533,7 @@
   part: "Trees, graphs and dynamic programming"
   level: hard
   minutes: 20
+  checked: 2026-12-31
   ask: |
     `needs` maps each service to the set of services that it needs. A service starts in the first wave after everything it needs has started. Services that need nothing form the first wave.
 
@@ -2597,6 +2628,7 @@
   part: "Trees, graphs and dynamic programming"
   level: hard
   minutes: 20
+  checked: 2026-12-31
   ask: |
     A user types a city name with mistakes. Write two functions.
 
@@ -2690,6 +2722,7 @@
   part: "Trees, graphs and dynamic programming"
   level: hard
   minutes: 20
+  checked: 2026-12-31
   ask: |
     A studio with one room receives booking requests as `(start, end, price)`, in any order. All three are whole numbers, the start is before the end, and the price is above 0.
 
@@ -2761,6 +2794,7 @@
   part: "Classes and tools to build"
   level: medium
   minutes: 15
+  checked: 2026-12-31
   ask: |
     Each user may make at most `limit` requests in any period of `window` seconds. The limit is exact: no double burst at the edge of a minute.
 
@@ -2876,6 +2910,7 @@
   part: "Classes and tools to build"
   level: hard
   minutes: 20
+  checked: 2026-12-31
   ask: |
     A log file may be larger than memory. A good line looks like `2026-12-01T10:00:00Z GET /orders/17 200 35ms`: a time, a method in capital letters, a path that starts with `/`, a status of three digits, and a whole number with `ms`. One space stands between them. Any other line is broken, an empty one too.
 
@@ -3029,6 +3064,7 @@
   part: "Classes and tools to build"
   level: hard
   minutes: 20
+  checked: 2026-12-31
   ask: |
     `needs` maps each service to the set of services it needs. Return the start order as groups. Each service stands in the earliest group possible: right after everything it needs has started. Names in a group are sorted from a to z. Don't change `needs`.
 
@@ -3176,6 +3212,7 @@
   part: "Classes and tools to build"
   level: hard
   minutes: 25
+  checked: 2026-12-31
   ask: |
     Build a cache with a maximum size. When it's full and a new key comes in, remove the key that nobody has used for the longest time.
 
@@ -3341,6 +3378,7 @@
   part: "Classes and tools to build"
   level: hard
   minutes: 25
+  checked: 2026-12-31
   ask: |
     Part 1 is done: a store where a key can have a time to live (`ttl`, in seconds). Now part 2: add transactions.
 
@@ -3578,6 +3616,7 @@
   part: "Async"
   level: medium
   minutes: 12
+  checked: 2026-12-31
   ask: |
     In a lab, blood tubes arrive on an `asyncio.Queue`. A machine tests a whole rack at once, so it pays to wait a little for more tubes. But the first tube in the rack mustn't wait for long.
 
@@ -3692,6 +3731,7 @@
   part: "Async"
   level: hard
   minutes: 20
+  checked: 2026-12-31
   ask: |
     Write `@retry(ConnectionError, attempts=3)` for normal functions and for `async def` functions.
 
@@ -3888,6 +3928,7 @@
   part: "Async"
   level: hard
   minutes: 20
+  checked: 2026-12-31
   ask: |
     Write a small event emitter.
 
@@ -4065,6 +4106,7 @@
   part: "Async"
   level: hard
   minutes: 20
+  checked: 2026-12-31
   ask: |
     A travel agency books the parts of a trip with different partners: a boat, a hotel, a guide. Half a trip is worth nothing.
 
@@ -4262,6 +4304,7 @@
   part: "Async"
   level: hard
   minutes: 25
+  checked: 2026-12-31
   ask: |
     Write a pool that runs at most `size` async jobs at the same time, in the order they were submitted.
 

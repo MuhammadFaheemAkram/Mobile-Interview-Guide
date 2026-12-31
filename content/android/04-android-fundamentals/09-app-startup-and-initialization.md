@@ -3,6 +3,7 @@ title: App Startup & Initialization
 summary: Cold, warm and hot starts, everything that happens from a launcher tap to the first frame, the cost of Application.onCreate and content providers, the App Startup library, lazy initialisation with DI, the SplashScreen API, TTID and TTFD, and how to measure startup in the lab and in production.
 level: advanced
 tags: [android, kotlin, startup, app-startup, splash-screen, ttid, ttfd, performance, initialization]
+checked: 2026-12-23
 ---
 
 ## Overview

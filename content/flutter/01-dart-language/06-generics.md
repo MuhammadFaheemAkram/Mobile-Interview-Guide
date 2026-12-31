@@ -3,6 +3,7 @@ title: Generics
 summary: Generic classes and methods, bounds and F-bounds, reified type arguments, covariance and its runtime checks, inference, and practical generic building blocks like Result, Repository and caches.
 level: advanced
 tags: [dart, generics, variance, reified, type-inference, result-type]
+checked: 2026-12-23
 ---
 
 ## Overview

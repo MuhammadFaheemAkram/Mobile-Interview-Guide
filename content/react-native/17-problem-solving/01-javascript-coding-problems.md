@@ -3,6 +3,7 @@ title: JavaScript Coding Problems
 summary: Twenty-nine coding problems solved in TypeScript, from the utility functions React Native interviews love (debounce, throttle, deep clone, promise pool, retry, LRU cache, event emitter) to the classic algorithm set, with the JavaScript cost model that decides whether an answer is O(n) or quietly O(n²).
 level: core
 tags: [javascript, typescript, coding, algorithms, data-structures, async, promises, live-coding]
+checked: 2026-12-23
 ---
 
 ## Overview

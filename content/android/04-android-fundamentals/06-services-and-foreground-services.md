@@ -3,6 +3,7 @@ title: Services & Foreground Services
 summary: Started and bound services, their lifecycle and onStartCommand contract, foreground service types, background start restrictions, while-in-use access, dataSync and mediaProcessing timeouts, Binder, Messenger and AIDL, choosing WorkManager instead, and Android 17 background audio rules.
 level: advanced
 tags: [android, kotlin, services, foreground-service, binder, aidl, workmanager, background-work, media]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: SOLID & Design Principles
 summary: SOLID, DRY, KISS, YAGNI, composition, the Law of Demeter, cohesion and coupling and protocol-oriented design, each shown as a real Swift violation, its refactor and what it does for your tests.
 level: advanced
 tags: [architecture, solid, design-principles, protocol-oriented, swift, code-review]
+checked: 2026-12-23
 ---
 
 ## Overview

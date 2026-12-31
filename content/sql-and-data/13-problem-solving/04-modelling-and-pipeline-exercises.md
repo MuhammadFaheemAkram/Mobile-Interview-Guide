@@ -3,6 +3,7 @@ title: Modelling and Pipeline Exercises
 summary: "Four tasks to model (car sharing, a school timetable, subscriptions, hospital beds) and four pipeline problems (double files, moving pages, last March again, no updated_at), each with a model answer and what weak answers miss."
 level: senior
 tags: [data-modelling, pipelines, exercises, constraints, interview-practice]
+checked: 2026-12-30
 ---
 
 ## Overview

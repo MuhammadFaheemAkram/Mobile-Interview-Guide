@@ -3,6 +3,7 @@ title: Java Threads, Executors & the Memory Model
 summary: Threads and their states on ART, thread pools and rejection, Future and CompletableFuture, synchronized, volatile, happens-before, atomics, locks and synchronisers, liveness failures, double-checked locking, ThreadLocal, and how all of it maps onto Kotlin coroutines.
 level: advanced
 tags: [android, java, concurrency, threads, executors, jmm, volatile, synchronized, atomics, coroutines]
+checked: 2026-12-23
 ---
 
 ## Overview

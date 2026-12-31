@@ -3,6 +3,7 @@ title: Debugging and Improving Prompts
 summary: "A repeatable way to fix prompts: reproduce, group failures, change one thing, compare on a test set, use optimisers with care, and move a prompt to a new model without surprises."
 level: senior
 tags: [ai, prompting, debugging, evals, optimisation]
+checked: 2026-12-23
 ---
 
 ## Overview

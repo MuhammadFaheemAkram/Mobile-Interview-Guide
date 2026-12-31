@@ -3,6 +3,7 @@ title: React Native for iOS and Flutter Engineers
 summary: A precise concept map from SwiftUI, UIKit and Flutter to React and React Native, covering the UI model, rendering pipeline, state, lifecycle, threading, navigation, native interop, tooling and release, plus the mental-model shifts and traps native engineers fall into.
 level: core
 tags: [react-native, concept-map, swiftui, uikit, flutter, mental-model, onboarding]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Privacy and Access in Data
 summary: "Delete one person from raw files, tables and an Iceberg copy, and see what survives each step. Then masking, hashing, access by role, and a design in which deletion is one row."
 level: advanced
 tags: [privacy, gdpr, deletion, iceberg, masking, access-control]
+checked: 2026-12-30
 ---
 
 ## Overview

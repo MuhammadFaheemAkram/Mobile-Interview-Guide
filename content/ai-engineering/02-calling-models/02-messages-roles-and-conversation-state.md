@@ -3,6 +3,7 @@ title: Messages, Roles and Conversation State
 summary: "Who says what in a model request, why the model forgets everything between calls, and how to store, trim, summarise and isolate chat history in your own database."
 level: core
 tags: [ai, chat, conversation-state, postgres, sqlalchemy]
+checked: 2026-12-23
 ---
 
 ## Overview

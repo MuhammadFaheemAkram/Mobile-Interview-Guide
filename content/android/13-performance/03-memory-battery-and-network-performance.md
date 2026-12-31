@@ -3,6 +3,7 @@ title: Memory, Battery & Network Performance
 summary: The resource side of performance on Android, covering memory budgets by device tier, Android 17 memory limits and trim signals as an engineering policy, when bitmap pools still pay, the battery cost model (wake locks, wake-ups, Doze, standby buckets, location and sensors), the excessive partial wake lock vital, network efficiency through batching, compression, caching and prefetch, and the real cost of background work.
 level: senior
 tags: [android, kotlin, performance, memory, battery, wake-locks, network, okhttp, workmanager, vitals]
+checked: 2026-12-23
 ---
 
 ## Overview

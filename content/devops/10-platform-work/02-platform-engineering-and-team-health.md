@@ -3,6 +3,7 @@ title: Platform Engineering and Team Health
 summary: "An internal platform is a product whose users can say no. Golden paths, self-service, Backstage, toil, team shapes, and DORA's five metrics with the ways people misuse them."
 level: senior
 tags: [platform-engineering, dora, golden-path, backstage, toil]
+checked: 2026-12-27
 ---
 
 ## Overview

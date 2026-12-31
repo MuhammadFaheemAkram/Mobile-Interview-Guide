@@ -3,6 +3,7 @@ title: Structural Patterns
 summary: Adapter, decorator, facade, proxy, composite, bridge and flyweight in Swift, shown on analytics SDKs, caching and retrying clients, media facades, weak timer proxies, the view hierarchy and cell reuse.
 level: advanced
 tags: [architecture, design-patterns, structural, adapter, decorator, facade, proxy, composite, flyweight, swift]
+checked: 2026-12-23
 ---
 
 ## Overview

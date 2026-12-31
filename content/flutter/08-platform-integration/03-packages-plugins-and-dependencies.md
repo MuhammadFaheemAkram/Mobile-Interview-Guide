@@ -3,6 +3,7 @@ title: Packages, Plugins & Dependencies
 summary: Packages vs plugins, federated plugins, pubspec and version solving, evaluating packages, monorepos with pub workspaces and melos, SwiftPM, Gradle and safe upgrades.
 level: advanced
 tags: [flutter, pub, plugins, federated-plugins, dependencies, monorepo, melos, swiftpm, gradle]
+checked: 2026-12-23
 ---
 
 ## Overview

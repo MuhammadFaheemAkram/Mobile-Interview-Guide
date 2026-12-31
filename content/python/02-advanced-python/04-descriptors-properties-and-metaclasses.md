@@ -3,6 +3,7 @@ title: Descriptors, Properties and Metaclasses
 summary: "What happens when you write obj.name, how property, methods and SQLAlchemy columns are built on descriptors, and why __init_subclass__ usually beats a metaclass."
 level: advanced
 tags: [python, descriptors, properties, metaclasses, sqlalchemy]
+checked: 2026-12-23
 ---
 
 ## Overview

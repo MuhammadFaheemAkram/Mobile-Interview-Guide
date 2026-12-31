@@ -3,6 +3,7 @@ title: Keys
 summary: Why keys exist, the stateful swap bug, LocalKey vs GlobalKey, PageStorageKey, and where a key must go to actually work.
 level: core
 tags: [flutter, keys, globalkey, elements, lists, state]
+checked: 2026-12-23
 ---
 
 ## Overview

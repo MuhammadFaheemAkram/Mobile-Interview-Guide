@@ -3,6 +3,7 @@ title: Hallucinations and Other Limits
 summary: "Why language models state false things with confidence, the other limits you must design around, and the engineering answer to each one."
 level: core
 tags: [ai, hallucinations, reliability, grounding]
+checked: 2026-12-23
 ---
 
 ## Overview

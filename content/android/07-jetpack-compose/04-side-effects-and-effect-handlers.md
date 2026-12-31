@@ -3,6 +3,7 @@ title: Side Effects & Effect Handlers
 summary: Why composition must be free of side effects, how LaunchedEffect, DisposableEffect, SideEffect (now keyed), rememberCoroutineScope, rememberUpdatedState and produceState work on top of RememberObserver, in what order they run, the lifecycle-aware effects, and the bugs interviewers expect you to spot.
 level: advanced
 tags: [android, kotlin, compose, side-effects, launchedeffect, disposableeffect, coroutines, lifecycle]
+checked: 2026-12-23
 ---
 
 ## Overview

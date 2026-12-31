@@ -2,6 +2,7 @@ title: "White screen, and nobody released anything"
 summary: "An Expo app goes white and closes for part of its users. The stores haven't changed for days."
 level: medium
 minutes: 10
+checked: 2026-12-31
 order: 7
 tracks: [react-native]
 topics:

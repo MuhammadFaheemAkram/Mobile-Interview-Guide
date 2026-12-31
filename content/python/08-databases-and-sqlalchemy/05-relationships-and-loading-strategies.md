@@ -3,6 +3,7 @@ title: Relationships and Loading Strategies
 summary: "How SQLAlchemy loads related objects, why N+1 happens, and how to choose between lazy, selectin, joined and raise for each shape of relationship."
 level: advanced
 tags: [sqlalchemy, relationships, n-plus-one, performance, asyncio]
+checked: 2026-12-23
 ---
 
 ## Overview

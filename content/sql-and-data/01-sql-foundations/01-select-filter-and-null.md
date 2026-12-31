@@ -3,6 +3,7 @@ title: Select, Filter and NULL
 summary: "How a query is built clause by clause, why a filter and its opposite don't add up to the whole table, and how to sort and page without surprises."
 level: core
 tags: [sql, postgres, null, where, order-by, distinct]
+checked: 2026-12-30
 ---
 
 ## Overview

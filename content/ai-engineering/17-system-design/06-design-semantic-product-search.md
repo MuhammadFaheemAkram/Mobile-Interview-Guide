@@ -3,6 +3,7 @@ title: Design Semantic Product Search and Recommendations
 summary: "Search two million products by meaning, by exact word and by hard limits such as price, rank them in 300 ms, and reuse the same vectors for 'similar items'."
 level: senior
 tags: [ai, system-design, search, embeddings, recommendations, pgvector]
+checked: 2026-12-23
 ---
 
 ## Overview

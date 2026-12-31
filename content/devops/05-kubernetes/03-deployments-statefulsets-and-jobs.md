@@ -3,6 +3,7 @@ title: Deployments, StatefulSets and Jobs
 summary: "What each controller promises and what it doesn't: the arithmetic of a rolling update, rollback, fixed identities, retries that repeat side effects, cron traps and disruption budgets."
 level: core
 tags: [kubernetes, deployments, statefulsets, jobs, cronjobs, rollout]
+checked: 2026-12-27
 ---
 
 ## Overview

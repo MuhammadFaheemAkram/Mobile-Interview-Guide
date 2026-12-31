@@ -3,6 +3,7 @@ title: Databases & Offline-First Sync
 summary: Choosing and using an on-device database in React Native (expo-sqlite, op-sqlite, Drizzle, WatermelonDB, and why not Realm any more), and designing offline-first sync with an outbox, change cursors, conflict resolution and background triggers.
 level: senior
 tags: [react-native, sqlite, expo-sqlite, op-sqlite, drizzle, watermelondb, realm, offline-first, sync, conflict-resolution]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Find the Bug
 summary: "Fifteen short files with one real bug each: Dockerfiles, Compose, workflows, manifests, Helm, Terraform, IAM, Nginx, bash and an alert rule, each with its symptom and its fix."
 level: advanced
 tags: [debugging, code-review, puzzles, configuration, interview-practice]
+checked: 2026-12-27
 ---
 
 ## Overview

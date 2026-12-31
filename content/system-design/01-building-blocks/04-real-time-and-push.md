@@ -3,6 +3,7 @@ title: Real-Time and Push
 summary: "Polling, long polling, SSE, WebSocket and push: when each one fits, how a phone connects without missing anything, and what happens when 20,000 phones come back at once."
 level: senior
 tags: [system-design, realtime, websocket, sse, push]
+checked: 2026-12-23
 ---
 
 ## Overview

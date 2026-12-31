@@ -3,6 +3,7 @@ title: Queues
 summary: "A queue separates 'I have it' from 'it is done'. The server has one behind its API, the phone has one behind its button, and both have the same four problems."
 level: senior
 tags: [system-design, queues, outbox, background-jobs, offline]
+checked: 2026-12-23
 ---
 
 ## Overview

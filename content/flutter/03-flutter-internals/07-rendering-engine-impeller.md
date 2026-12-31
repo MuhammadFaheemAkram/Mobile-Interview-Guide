@@ -3,6 +3,7 @@ title: Rendering Engine and Impeller
 summary: Skia vs Impeller, why Impeller exists, backends and platform status, saveLayer costs, diagnosing raster jank, and custom fragment shaders.
 level: senior
 tags: [flutter, impeller, skia, rendering, raster, shaders, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

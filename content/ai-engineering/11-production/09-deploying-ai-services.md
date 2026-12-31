@@ -3,6 +3,7 @@ title: Deploying AI Services
 summary: "What changes when each request waits ten seconds for a model: concurrency maths, timeouts in the right order, long streams behind Nginx, clean shutdowns, health checks, scaling signals and a pipeline with an eval gate."
 level: senior
 tags: [ai, deployment, docker, nginx, ci-cd, scaling]
+checked: 2026-12-23
 ---
 
 ## Overview

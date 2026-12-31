@@ -3,6 +3,7 @@ title: Multi-Factor and Account Recovery
 summary: "Which second factors stop which attacks, how a relay page defeats a typed code, when to ask again, and why the reset path decides how safe an account is."
 level: advanced
 tags: [mfa, totp, phishing, step-up, account-recovery]
+checked: 2026-12-27
 ---
 
 ## Overview

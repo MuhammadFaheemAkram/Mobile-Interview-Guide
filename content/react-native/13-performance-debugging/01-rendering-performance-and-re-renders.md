@@ -3,6 +3,7 @@ title: Rendering Performance & Re-renders
 summary: Why React Native screens drop frames, how a state change travels from a re-render to native views, how to find wasted renders with React DevTools and the Performance panel, and a memoisation strategy that holds up with the React Compiler.
 level: senior
 tags: [react-native, performance, re-renders, react-devtools, profiler, react-compiler, memoization, flashlist, fabric]
+checked: 2026-12-23
 ---
 
 ## Overview

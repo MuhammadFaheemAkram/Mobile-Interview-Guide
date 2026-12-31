@@ -3,6 +3,7 @@ title: Clean Architecture in Flutter
 summary: Layers, the dependency rule, entities, use cases, repositories, DTOs and mappers, Result types, a full "request a ride" walkthrough, folder structures and when it is overkill.
 level: senior
 tags: [architecture, clean-architecture, layers, repository, use-case, dart]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Suppliers and Third Parties
 summary: "Who has your data, who can log in, who can stop you: sorting suppliers by the damage they can do, asking for facts in place of yes and no, and the first hour after a supplier says that it was hacked."
 level: senior
 tags: [third-party-risk, suppliers, oauth, contracts, incident-response]
+checked: 2026-12-30
 ---
 
 ## Overview

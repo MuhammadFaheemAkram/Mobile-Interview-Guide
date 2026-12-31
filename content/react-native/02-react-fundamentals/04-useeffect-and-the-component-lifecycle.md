@@ -3,6 +3,7 @@ title: useEffect & the Component Lifecycle
 summary: What effects are for, exactly when setup and cleanup run relative to render, commit and the native mount, how dependencies are compared, effect ordering puzzles, Strict Mode double effects, useLayoutEffect, races in data fetching, and when you do not need an effect at all.
 level: core
 tags: [react, react-native, useeffect, uselayouteffect, lifecycle, cleanup, strict-mode, useeffectevent]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: RecyclerView, DiffUtil & Lists
 summary: How RecyclerView recycles views through scrap, cache and pool, how LayoutManagers, prefetch and item animations work, how DiffUtil computes updates, and how to make lists fast and correct at scale.
 level: advanced
 tags: [android, kotlin, views, recyclerview, diffutil, listadapter, performance, lists]
+checked: 2026-12-23
 ---
 
 ## Overview

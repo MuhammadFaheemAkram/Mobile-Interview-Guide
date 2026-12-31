@@ -3,6 +3,7 @@ title: Unit Testing with XCTest & Swift Testing
 summary: How XCTest and Swift Testing discover and run tests, assertions, expectations and confirmations, traits and parameterized tests, migrating between them, and what makes a unit test worth keeping.
 level: core
 tags: [ios, testing, xctest, swift-testing, unit-tests, test-plans, coverage]
+checked: 2026-12-23
 ---
 
 ## Overview

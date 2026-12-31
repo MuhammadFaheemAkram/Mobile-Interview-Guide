@@ -3,6 +3,7 @@ title: From URL to Response
 summary: "What happens between a tap and the first byte: DNS, TCP, TLS 1.3 and HTTP, how many round trips each one costs, how curl shows where the time went, and which timeout belongs to which step."
 level: core
 tags: [networking, dns, tcp, tls, http, latency]
+checked: 2026-12-27
 ---
 
 ## Overview

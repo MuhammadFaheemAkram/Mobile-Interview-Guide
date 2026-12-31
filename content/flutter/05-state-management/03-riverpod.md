@@ -3,6 +3,7 @@ title: Riverpod 3
 summary: Compile-safe providers without BuildContext, Notifier and AsyncNotifier, AsyncValue, families, auto-dispose, overrides, and what changed in Riverpod 3.
 level: advanced
 tags: [flutter, state-management, riverpod, dependency-injection, async, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

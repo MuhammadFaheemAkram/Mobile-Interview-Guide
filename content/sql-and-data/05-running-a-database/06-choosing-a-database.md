@@ -3,6 +3,7 @@ title: Choosing a Database
 summary: "Which kind of database fits which question, what one Postgres can carry when you measure it, what a second store really costs, and how to defend a boring choice."
 level: senior
 tags: [architecture, postgres, mysql, sqlite, nosql, trade-offs]
+checked: 2026-12-30
 ---
 
 ## Overview

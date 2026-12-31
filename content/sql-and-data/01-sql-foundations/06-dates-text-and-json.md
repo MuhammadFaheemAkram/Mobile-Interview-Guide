@@ -3,6 +3,7 @@ title: Dates, Text and JSON
 summary: "Months that lose their last day, days that depend on a time zone, text that looks equal and isn't, and JSONB read with SQL: the three column types where correct-looking queries go wrong."
 level: core
 tags: [sql, dates, time-zones, intervals, text-search, jsonb, postgres]
+checked: 2026-12-30
 ---
 
 ## Overview

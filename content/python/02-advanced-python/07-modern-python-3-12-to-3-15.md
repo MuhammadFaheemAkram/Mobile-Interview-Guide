@@ -3,6 +3,7 @@ title: "Modern Python: 3.12 to 3.15"
 summary: "What each version from 3.12 to 3.15 added that interviewers mention, which changes can break a service, and how a team plans the upgrade."
 level: advanced
 tags: [python, versions, upgrade, deprecation, free-threading]
+checked: 2026-12-23
 ---
 
 ## Overview

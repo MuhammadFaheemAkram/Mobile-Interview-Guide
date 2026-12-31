@@ -3,6 +3,7 @@ title: Warehouse Engines
 summary: "How Snowflake, BigQuery, Redshift, Databricks and ClickHouse store data, scale and bill, what they have in common, and how to choose one without a feature list."
 level: core
 tags: [snowflake, bigquery, redshift, databricks, clickhouse]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: What a Container Is
 summary: "A container is an ordinary Linux process with a limited view, a limited budget and its own files. See each part from the host, build one by hand, and know what the walls don't stop."
 level: core
 tags: [containers, linux, namespaces, cgroups, isolation]
+checked: 2026-12-27
 ---
 
 ## Overview

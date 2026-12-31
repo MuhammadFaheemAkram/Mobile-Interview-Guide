@@ -3,6 +3,7 @@ title: Data Words in Plain English
 summary: "About 110 words from databases, warehouses and pipelines in one or two plain sentences each, seven words that mean different things in the same team, and 14 questions about terms that interviewers ask you to tell apart."
 level: core
 tags: [sql, data-engineering, glossary, vocabulary, communication]
+checked: 2026-12-30
 ---
 
 ## Overview

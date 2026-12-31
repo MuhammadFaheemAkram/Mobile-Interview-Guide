@@ -3,6 +3,7 @@ title: How a Query Runs
 summary: "What Postgres does between your SQL and the first row: parsing, planning from statistics, reading 8 kB pages, three ways to join, and why one query can have two very different plans."
 level: core
 tags: [postgres, planner, statistics, joins, buffers]
+checked: 2026-12-30
 ---
 
 ## Overview

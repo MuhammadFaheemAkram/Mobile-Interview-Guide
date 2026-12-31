@@ -3,6 +3,7 @@ title: Connecting Old Company Systems
 summary: "How an agent works with an order system from 2004, a nightly file or a mainframe: one service in between that knows the unwritten rules, reads before it writes, and never believes a success message without looking."
 level: senior
 tags: [ai, agents, integration, legacy, idempotency, reconciliation]
+checked: 2026-12-31
 ---
 
 ## Overview

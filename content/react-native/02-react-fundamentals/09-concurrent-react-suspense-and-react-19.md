@@ -3,6 +3,7 @@ title: Concurrent React, Suspense & React 19
 summary: How interruptible rendering and priorities work, transitions with useTransition and useDeferredValue, Suspense for code and data with use, React 19 Actions with useActionState and useOptimistic, Activity and useEffectEvent from React 19.2, and exactly which of these work in React Native and which are DOM-only.
 level: senior
 tags: [react, concurrent, transitions, suspense, react-19, actions, activity, react-native]
+checked: 2026-12-23
 ---
 
 ## Overview

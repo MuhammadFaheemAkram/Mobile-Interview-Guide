@@ -3,6 +3,7 @@ title: Containers, Serverless and Kubernetes
 summary: "Where a containerised Python API can run, from a simple platform to Lambda and Kubernetes, and how to scale it, release it and pay for it sensibly."
 level: senior
 tags: [kubernetes, serverless, lambda, cloud-run, fargate, deployment]
+checked: 2026-12-23
 ---
 
 ## Overview

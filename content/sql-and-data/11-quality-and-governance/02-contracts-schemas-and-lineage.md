@@ -3,6 +3,7 @@ title: Contracts, Schemas and Lineage
 summary: "Why a harmless change in the app breaks a report without any error, how a contract check in the pull request catches it, how to change a table that others read, and how to find out who they are."
 level: advanced
 tags: [data-contracts, schema-evolution, lineage, ownership, ci]
+checked: 2026-12-30
 ---
 
 ## Overview

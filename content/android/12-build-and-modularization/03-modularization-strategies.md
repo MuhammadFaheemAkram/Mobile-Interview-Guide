@@ -3,6 +3,7 @@ title: Modularization Strategies
 summary: "Why and how to split an Android app into Gradle modules: build speed mechanics, feature versus layer slicing, api and impl modules, dependency graph rules, navigation and DI across modules, dynamic feature modules, measuring build time and migrating a monolith."
 level: senior
 tags: [android, gradle, modularization, architecture, feature-modules, dynamic-features, build-performance, navigation]
+checked: 2026-12-23
 ---
 
 ## Overview

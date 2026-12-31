@@ -3,6 +3,7 @@ title: Find the Bug
 summary: "Twenty short pieces of AI code, each with one real fault: broken prompts, lost tool results, wrong search order, misleading evals and limits that limit nothing."
 level: advanced
 tags: [ai, debugging, code-review, puzzles, interview-practice]
+checked: 2026-12-23
 ---
 
 ## Overview

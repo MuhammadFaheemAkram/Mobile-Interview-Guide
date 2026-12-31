@@ -3,6 +3,7 @@ title: Structural Patterns
 summary: Adapter, Facade, Decorator, Proxy, Composite, Bridge and Flyweight with realistic Flutter examples, from wrapping analytics and map SDKs to const widget canonicalisation.
 level: advanced
 tags: [architecture, design-patterns, structural, adapter, facade, decorator, proxy, flyweight]
+checked: 2026-12-23
 ---
 
 ## Overview

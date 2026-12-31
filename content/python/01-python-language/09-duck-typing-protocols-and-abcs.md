@@ -3,6 +3,7 @@ title: Duck Typing, Protocols and ABCs
 summary: "Three ways to say 'this object can do X' in Python: just try it, inherit from an abstract base class, or describe the shape with a Protocol, and how to choose."
 level: core
 tags: [python, duck-typing, protocols, abc, interfaces]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Design an Evaluation System
 summary: "One system that tells four teams if their assistant is good: test sets, graders, honest comparison, a gate in CI, live samples, human review, and proof that the system itself is right."
 level: senior
 tags: [ai, system-design, evals, ci, statistics, llm-judge]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: "Pydantic: Validation and Serialisation"
 summary: "How Pydantic turns untrusted JSON into typed objects and back: conversion rules, validators, aliases, unions, PATCH models, settings and what it all costs."
 level: core
 tags: [pydantic, validation, serialisation, fastapi, settings]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Triaging an Alert
 summary: "What to do in the first five minutes of an alert, which questions to ask in which order, how to decide and hand over, with one real case followed line by line."
 level: core
 tags: [triage, soc, investigation, escalation, incident-response]
+checked: 2026-12-30
 ---
 
 ## Overview

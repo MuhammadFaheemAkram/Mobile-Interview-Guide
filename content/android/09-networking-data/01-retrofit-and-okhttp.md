@@ -3,6 +3,7 @@ title: Retrofit & OkHttp
 summary: "How Retrofit turns an annotated interface into HTTP calls with dynamic proxies, converters, call adapters and suspend support, and how OkHttp executes them: the interceptor chain, application vs network interceptors, dispatcher, connection pool, HTTP/2, caching and timeouts, plus token refresh with an Authenticator, pinning, logging, multipart and retries."
 level: advanced
 tags: [android, kotlin, networking, retrofit, okhttp, interceptors, http, coroutines]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: MVCC, Vacuum and Bloat
 summary: "Why an update writes a second row, who removes the first one, and what stops the cleaning: row versions, HOT updates, autovacuum, long transactions and wraparound."
 level: senior
 tags: [postgres, mvcc, vacuum, bloat, operations]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -9,6 +9,7 @@ joins:
   android: system-design/design-offline-first-notes-app
   flutter: system-design/design-offline-first-field-app
   react-native: system-design/design-offline-first-field-service-app
+checked: 2026-12-23
 ---
 
 ## Overview

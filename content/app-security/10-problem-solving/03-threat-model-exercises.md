@@ -3,6 +3,7 @@ title: Threat Model Exercises
 summary: "Six small systems to threat model in ten minutes each: a parcel locker, a class code, a lab result by SMS, a support console, gift cards and invoices by e-mail, with sample answers."
 level: senior
 tags: [threat-modelling, security, design, interview-practice, abuse-cases]
+checked: 2026-12-27
 ---
 
 ## Overview

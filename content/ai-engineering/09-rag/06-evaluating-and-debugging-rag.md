@@ -3,6 +3,7 @@ title: Evaluating and Debugging RAG
 summary: "How to measure search and answers separately with recall@k, MRR, nDCG and faithfulness, build a question set that survives changes, and find the exact step that broke a wrong answer."
 level: advanced
 tags: [ai, rag, evaluation, metrics, debugging]
+checked: 2026-12-23
 ---
 
 ## Overview

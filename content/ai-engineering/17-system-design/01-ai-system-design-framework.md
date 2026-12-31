@@ -3,6 +3,7 @@ title: The AI System Design Framework
 summary: "Nine steps with timing for the AI system design round: scope, quality target, tokens and money, shape, data, deep dives, evals, safety and rollout, with one example worked from start to end."
 level: senior
 tags: [ai, system-design, interview, estimation, evals, trade-offs]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Jotai & Atomic State
 summary: How Jotai builds state bottom-up from atoms, how the store tracks dependencies and mounts atoms, async and derived atoms, families, persistence on React Native, and how it maps to Riverpod providers.
 level: advanced
 tags: [react-native, state-management, jotai, atoms, recoil, riverpod, suspense]
+checked: 2026-12-23
 ---
 
 ## Overview

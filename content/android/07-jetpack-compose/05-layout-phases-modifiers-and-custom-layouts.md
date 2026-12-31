@@ -3,6 +3,7 @@ title: Layout, Modifiers & Custom Layouts
 summary: How Compose measures and places in a single pass, how constraints flow, why modifier order matters, intrinsics, Layout and SubcomposeLayout, the Modifier.Node API, deferring state reads to layout and draw, and the new Grid layout.
 level: advanced
 tags: [android, kotlin, compose, layout, modifiers, modifier-node, constraints, intrinsics, subcomposelayout, grid]
+checked: 2026-12-23
 ---
 
 ## Overview

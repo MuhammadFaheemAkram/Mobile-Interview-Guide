@@ -3,6 +3,7 @@ title: Red Teaming an AI Feature
 summary: "How to plan an attack test on your own chat feature, repeat each attempt and report a rate, rank findings by damage, and turn every finding into a fix in code and a test."
 level: senior
 tags: [ai, security, red-teaming, testing, agents]
+checked: 2026-12-27
 ---
 
 ## Overview

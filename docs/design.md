@@ -57,6 +57,16 @@ The microphone is an offer. The browser asks for it only when the reader switche
 
 A first visit sees what the site is for. After that the same place holds today: what is due, one button for a five-minute mix, the days practised this week, and where the reader stopped. It counts what was done and never what was missed: no streak to lose.
 
+## What the reader writes
+
+Notes and stories belong to the reader, so they look like paper to write on: a plain field, and the finished note on a grey panel in their own line breaks. Everything is kept while they type. There is no save button and no message about it, only a quiet line that says where it stays.
+
+"Save for later" is a small action beside the text, never a solid button. It turns blue with a filled mark when the page is kept. What is removed can be brought back in the same place. The page of stories gives hints and no marks: it counts words, and the reader judges the story.
+
+## The last line of a page
+
+Every page ends with when it was last checked and "Report a mistake", in the small text of the footer. A topic also shows the day beside its level. A page that leads to others says between which days they were checked. Pages that hold only the reader's own things have no day.
+
 ## Header
 
 The header follows the groups in `content/platforms.json`. A group with two or more tracks is one menu (Mobile, Security). A track alone in its group is a link. From 1280 pixels every field stands in the bar. Below that, one button names the open track and lists all of them by group. Short names and the few words under each track are in `src/content/nav.ts`. Light and dark have their own sun and moon button, next to the text size.

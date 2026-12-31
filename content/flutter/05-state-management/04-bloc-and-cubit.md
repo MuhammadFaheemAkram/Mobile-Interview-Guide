@@ -3,6 +3,7 @@ title: BLoC and Cubit
 summary: The BLoC pattern, Cubit vs Bloc, sealed states, the flutter_bloc widgets, event transformers, BlocObserver, hydrated_bloc, internals and testing with bloc_test.
 level: advanced
 tags: [flutter, state-management, bloc, cubit, streams, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

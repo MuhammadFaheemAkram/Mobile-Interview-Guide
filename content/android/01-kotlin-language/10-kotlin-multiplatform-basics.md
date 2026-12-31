@@ -3,6 +3,7 @@ title: Kotlin Multiplatform Basics
 summary: The KMP model (targets, source sets, expect/actual), what to share and what not to, how Kotlin runs on iOS, Swift interop through Objective-C export, SKIE, KMP-NativeCoroutines and Swift export, Compose Multiplatform, build and team trade-offs, and KMP vs Flutter vs React Native.
 level: advanced
 tags: [android, kotlin, kmp, multiplatform, ios, swift-export, ktor, sqldelight, room, compose-multiplatform]
+checked: 2026-12-23
 ---
 
 ## Overview

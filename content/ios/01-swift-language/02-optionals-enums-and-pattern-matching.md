@@ -3,6 +3,7 @@ title: Optionals, Enums and Pattern Matching
 summary: Optional as a plain enum, every way to unwrap it, enums with raw and associated values, frozen and non-frozen enums, the full pattern-matching toolbox, and modelling state with enums.
 level: core
 tags: [swift, optionals, enums, pattern-matching, switch, state-modelling]
+checked: 2026-12-23
 ---
 
 ## Overview

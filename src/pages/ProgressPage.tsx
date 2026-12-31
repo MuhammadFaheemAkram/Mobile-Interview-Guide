@@ -5,10 +5,13 @@ import { primaryButton, secondaryButton } from '../components/ui';
 import { Week } from '../components/Week';
 import { dayLabel, dayOf, isoDay, plural, today } from '../lib/day';
 import { usePageMeta } from '../lib/meta';
+import { Link } from '../lib/router';
+import { isStarted, isTold } from '../content/stories';
+import { ChevronRight } from '../components/Icons';
 import { pageText } from '../site';
-import { createBackup, readBackup, restoreBackup, useBuilds, useDone, useDrill, useMyPath, usePlan, useQuick, useMocks, useRounds, type Backup } from '../lib/storage';
+import { createBackup, readBackup, restoreBackup, useBuilds, useDone, useDrill, useMyPath, usePlan, useQuick, useMocks, useRounds, useSaved, useStories, type Backup } from '../lib/storage';
 
-function describe(backup: Pick<Backup, 'done' | 'drill' | 'quiz' | 'plan' | 'rounds' | 'mocks' | 'path' | 'builds'>): string {
+function describe(backup: Pick<Backup, 'done' | 'drill' | 'quiz' | 'plan' | 'rounds' | 'mocks' | 'path' | 'builds' | 'saved' | 'stories'>): string {
   const parts = [plural(Object.keys(backup.done).length, 'topic') + ' done', plural(Object.keys(backup.drill.cards).length, 'spoken answer')];
   const marked = Object.keys(backup.quiz?.cards ?? {}).length;
   if (marked) parts.push(plural(marked, 'quiz answer'));
@@ -18,6 +21,10 @@ function describe(backup: Pick<Backup, 'done' | 'drill' | 'quiz' | 'plan' | 'rou
   if (interviews) parts.push(plural(interviews, 'mock interview'));
   const projects = Object.keys(backup.builds ?? {}).length;
   if (projects) parts.push(plural(projects, 'project'));
+  const kept = Object.keys(backup.saved ?? {}).length;
+  if (kept) parts.push(`${kept.toLocaleString()} saved for later`);
+  const told = Object.values(backup.stories ?? {}).filter(isStarted).length;
+  if (told) parts.push(told === 1 ? 'one story of yours' : `${told} stories of yours`);
   const path = findPath(backup.path?.slug);
   if (path) parts.push(`the path "${path.title}"`);
   const track = backup.plan ? findPlatform(backup.plan.track)?.name : undefined;
@@ -36,10 +43,12 @@ export function ProgressPage() {
   const mocks = useMocks();
   const path = useMyPath();
   const builds = useBuilds();
+  const saved = useSaved();
+  const stories = useStories();
   const input = useRef<HTMLInputElement>(null);
   const [found, setFound] = useState<Backup | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const empty = Object.keys(done).length === 0 && Object.keys(drill.cards).length === 0 && Object.keys(quiz.cards).length === 0 && Object.keys(rounds).length === 0 && Object.keys(mocks).length === 0 && Object.keys(builds).length === 0 && !plan && !path;
+  const empty = Object.keys(done).length === 0 && Object.keys(drill.cards).length === 0 && Object.keys(quiz.cards).length === 0 && Object.keys(rounds).length === 0 && Object.keys(mocks).length === 0 && Object.keys(builds).length === 0 && Object.keys(saved).length === 0 && !Object.values(stories).some(isStarted) && !plan && !path;
 
   const save = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(createBackup())], { type: 'application/json' }));
@@ -69,25 +78,43 @@ export function ProgressPage() {
       {empty ? <p className="mt-3 lede">Answer a few questions or finish a topic, and your stars, readiness and weak spots show here.</p> : <Week className="mt-6" />}
       <TrackProgress />
 
+      <h2 className="mt-14 text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">Written by you</h2>
+      <ul className="mt-3 border-b border-slate-200 dark:border-slate-800">
+        {[
+          ['/saved', pageText.saved.title, Object.keys(saved).length ? `${plural(Object.keys(saved).length, 'page or question', 'pages and questions')}, with your notes` : 'Pages and questions to come back to, with a note'],
+          ['/stories', 'Your own stories', Object.values(stories).some(isTold) ? `${Object.values(stories).filter(isTold).length} of 6 written` : 'Six true stories for the behavioural round'],
+        ].map(([to, title, note]) => (
+          <li key={to} className="border-t border-slate-200 dark:border-slate-800">
+            <Link to={to} className="group flex min-h-14 items-center gap-4 py-3.5">
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">{title}</span>
+                <span className="mt-0.5 block text-sm text-slate-600 dark:text-slate-400">{note}</span>
+              </span>
+              <ChevronRight className="shrink-0 text-slate-400" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+
       <h2 className="mt-14 text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">Keep it safe</h2>
       <p className="mt-2 leading-relaxed text-slate-600 dark:text-slate-300">
         There is no account. Your progress stays in this browser, so a new phone or a cleared browser starts empty. Save a copy now and then, and restore it anywhere.
       </p>
       <p className="mt-4 font-semibold text-slate-900 dark:text-slate-100">
-        {empty ? 'Nothing to save on this device yet.' : `On this device: ${describe({ done, drill, quiz, plan, rounds, mocks, path, builds })}.`}
+        {empty ? 'Nothing to save on this device yet.' : `On this device: ${describe({ done, drill, quiz, plan, rounds, mocks, path, builds, saved, stories })}.`}
       </p>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <section className="card flex flex-col p-5">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Save a copy</h3>
-          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Downloads one small file with your finished topics, quiz and drill answers, design rounds, mock interview scores, plan, career path and reading settings.</p>
+          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Downloads one small file with your finished topics, quiz and drill answers, design rounds, mock interview scores, saved pages, notes, stories, plan, career path and reading settings.</p>
           <button type="button" className={`${primaryButton} mt-auto`} disabled={empty} onClick={save}>
             Save progress
           </button>
         </section>
         <section className="card flex flex-col p-5">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Restore a copy</h3>
-          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Adds a saved file to what is here. Finished topics and answers from both are kept. There is one plan and one career path at a time, so the newer one stays.</p>
+          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Adds a saved file to what is here. Finished topics and answers from both are kept. Of a note or story that is in both, the newer one stays. There is one plan and one career path at a time, so the newer one stays.</p>
           <input ref={input} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(event) => {
             void choose(event.target.files?.[0]);
             // So picking the same file again still counts as a change.

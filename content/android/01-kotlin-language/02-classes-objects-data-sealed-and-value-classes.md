@@ -3,6 +3,7 @@ title: Classes, Objects, Data, Sealed & Value Classes
 summary: Constructors and initialisation order, final by default, abstract classes vs interfaces, object and companion objects, data classes and their generated members, sealed classes vs sealed interfaces vs enums, value classes and their boxing rules, visibility, and nested vs inner classes.
 level: core
 tags: [android, kotlin, classes, data-class, sealed, value-class, enum, companion-object, visibility]
+checked: 2026-12-23
 ---
 
 ## Overview

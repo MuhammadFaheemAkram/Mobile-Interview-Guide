@@ -3,6 +3,7 @@ title: Migrations with Alembic
 summary: "How Alembic versions a Postgres schema, what autogenerate gets wrong, and how to change a large live table without stopping the service."
 level: advanced
 tags: [alembic, migrations, postgres, sqlalchemy, deployment]
+checked: 2026-12-23
 ---
 
 ## Overview

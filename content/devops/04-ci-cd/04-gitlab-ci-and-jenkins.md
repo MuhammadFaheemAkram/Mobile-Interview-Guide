@@ -3,6 +3,7 @@ title: GitLab CI and Jenkins
 summary: "One pipeline written for GitLab and for Jenkins: how each decides what runs, where they differ from GitHub Actions, the traps in both, and how to leave Jenkins without stopping releases."
 level: core
 tags: [gitlab-ci, jenkins, ci-cd, migration, runners]
+checked: 2026-12-27
 ---
 
 ## Overview

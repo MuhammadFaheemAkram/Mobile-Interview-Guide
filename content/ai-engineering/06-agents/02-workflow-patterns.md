@@ -3,6 +3,7 @@ title: Workflow Patterns
 summary: "The five standard ways to combine model calls (chaining, routing, parallel work, orchestrator-workers, evaluator-optimiser), each with short async Python and its typical failures."
 level: advanced
 tags: [ai, workflows, patterns, asyncio, architecture]
+checked: 2026-12-23
 ---
 
 ## Overview

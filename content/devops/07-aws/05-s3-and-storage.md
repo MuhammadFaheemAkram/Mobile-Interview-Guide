@@ -3,6 +3,7 @@ title: S3 and Storage
 summary: "What S3 promises and what it doesn't, why deleted files stay on the bill, how to share one file safely, when cheap storage costs more, and which disk belongs under a server."
 level: core
 tags: [aws, s3, ebs, efs, storage, lifecycle]
+checked: 2026-12-27
 ---
 
 ## Overview

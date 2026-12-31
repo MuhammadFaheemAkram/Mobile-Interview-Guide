@@ -3,6 +3,7 @@ title: Find the Bug in SQL
 summary: "Twelve short queries, upserts and migrations that run without an error and give a wrong number: for each one the rows, the wrong output, the cause, the fix and the check that finds the next one."
 level: advanced
 tags: [sql, debugging, code-review, puzzles, interview-practice]
+checked: 2026-12-30
 ---
 
 ## Overview

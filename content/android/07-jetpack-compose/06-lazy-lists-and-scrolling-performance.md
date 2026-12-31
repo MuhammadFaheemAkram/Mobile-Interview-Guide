@@ -3,6 +3,7 @@ title: Lazy Lists & Scrolling Performance
 summary: How LazyColumn, lazy grids and staggered grids compose only what is visible, why keys and contentType matter, composition reuse, prefetch, the cache window and pausable composition, nested scrolling, sticky headers, Paging integration and how to measure scroll jank.
 level: advanced
 tags: [android, kotlin, compose, lazycolumn, lazy-grid, performance, prefetch, nested-scroll, paging, jank]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Output Prediction Puzzles
 summary: Over forty "what does this print" and "does it compile" Swift puzzles on value semantics, copy-on-write, closures, defer, dispatch, inheritance, optionals, ARC, property observers, GCD, Swift concurrency and errors.
 level: advanced
 tags: [swift, puzzles, value-semantics, closures, arc, dispatch, gcd, concurrency, actors]
+checked: 2026-12-23
 ---
 
 ## Overview

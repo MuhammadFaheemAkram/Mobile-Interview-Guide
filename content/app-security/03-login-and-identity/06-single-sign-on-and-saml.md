@@ -3,6 +3,7 @@ title: Single Sign-On and SAML
 summary: "Login through a customer's own identity system: what you may believe, why XML signatures keep failing, how accounts are linked safely, and how a leaver really loses access."
 level: advanced
 tags: [sso, saml, oidc, scim, multi-tenant]
+checked: 2026-12-27
 ---
 
 ## Overview

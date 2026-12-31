@@ -3,6 +3,7 @@ title: Startup Time, Bundle Size & Memory
 summary: What happens between the icon tap and an interactive React Native screen, how Hermes bytecode, inline requires and lazy loading cut startup, how to find bundle bloat with Expo Atlas and source maps, and how to find and fix memory leaks on the JS heap and in native code.
 level: senior
 tags: [react-native, performance, startup, tti, hermes, bundle-size, metro, inline-requires, expo-atlas, memory, leaks]
+checked: 2026-12-23
 ---
 
 ## Overview

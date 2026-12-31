@@ -3,6 +3,7 @@ title: iOS Security
 summary: The iOS security model, Keychain and CryptoKit, Secure Enclave keys, App Transport Security, certificate and public-key pinning, Data Protection, jailbreak detection, App Attest, logging hygiene, screen privacy, passkeys and privacy manifests.
 level: senior
 tags: [ios, security, keychain, cryptokit, secure-enclave, ats, pinning, data-protection, app-attest, masvs, privacy-manifest]
+checked: 2026-12-23
 ---
 
 ## Overview

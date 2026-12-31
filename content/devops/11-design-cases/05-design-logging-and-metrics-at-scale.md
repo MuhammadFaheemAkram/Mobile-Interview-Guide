@@ -3,6 +3,7 @@ title: Design Logging and Metrics at Scale
 summary: "60,000 log lines a second, two million series, and one rule: the system that explains an outage must not fail during it. Buffers, limits, what to index, what to drop, and the bill."
 level: senior
 tags: [observability, system-design, logging, metrics, cost]
+checked: 2026-12-27
 ---
 
 ## Overview

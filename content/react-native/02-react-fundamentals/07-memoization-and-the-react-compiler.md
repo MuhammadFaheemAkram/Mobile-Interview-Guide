@@ -3,6 +3,7 @@ title: Memoisation & the React Compiler
 summary: Why React re-renders whole subtrees by default, how memo, useMemo and useCallback let it skip work through referential equality, when manual memoisation helps or hurts, and what React Compiler 1.0 does automatically and how to enable it in React Native and Expo.
 level: advanced
 tags: [react, memo, usememo, usecallback, react-compiler, performance, react-native, expo]
+checked: 2026-12-23
 ---
 
 ## Overview

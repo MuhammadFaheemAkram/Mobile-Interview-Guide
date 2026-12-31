@@ -3,6 +3,7 @@ title: Incidents and Postmortems
 summary: "How a calm team handles an outage: who leads, what happens in the first fifteen minutes, why the cause can wait, what to tell customers, and a review that changes something."
 level: senior
 tags: [reliability, incidents, postmortem, on-call, communication]
+checked: 2026-12-27
 ---
 
 ## Overview

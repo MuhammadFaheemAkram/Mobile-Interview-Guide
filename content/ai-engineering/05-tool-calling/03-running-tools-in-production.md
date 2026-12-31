@@ -3,6 +3,7 @@ title: Running Tools in Production
 summary: "The executor between the model and your systems: validation, authorisation, timeouts, retries, idempotency, confirmation, audit log and circuit breaker."
 level: senior
 tags: [ai, tools, reliability, idempotency, security]
+checked: 2026-12-23
 ---
 
 ## Overview

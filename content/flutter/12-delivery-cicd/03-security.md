@@ -3,6 +3,7 @@ title: Mobile Security
 summary: Threat modelling, secure storage, why nothing in the binary is secret, API key protection, pinning, attestation, OAuth with PKCE, biometrics, screenshots, deep links, logging and OWASP MASVS.
 level: senior
 tags: [flutter, security, secure-storage, oauth, pkce, certificate-pinning, app-attest, play-integrity, masvs]
+checked: 2026-12-23
 ---
 
 ## Overview

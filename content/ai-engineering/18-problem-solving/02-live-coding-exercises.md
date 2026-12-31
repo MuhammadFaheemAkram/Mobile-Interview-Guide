@@ -3,6 +3,7 @@ title: Live Coding Exercises
 summary: "Nine build-it-now tasks from AI engineering rounds, from the tool loop and stream accumulator to a fallback chain and an eval runner, each with tests and what interviewers check."
 level: senior
 tags: [ai, live-coding, exercises, agents, evals, interview-practice]
+checked: 2026-12-23
 ---
 
 ## Overview

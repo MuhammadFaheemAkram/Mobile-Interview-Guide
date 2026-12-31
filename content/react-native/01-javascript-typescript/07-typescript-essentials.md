@@ -3,6 +3,7 @@ title: TypeScript Essentials
 summary: What TypeScript checks and what it erases, structural typing versus Swift and Dart nominal types, inference and literal widening, unions and narrowing, interfaces versus type aliases, generics basics, strict mode, unknown versus any, never and exhaustiveness, and where the type system is deliberately unsound.
 level: core
 tags: [typescript, types, structural-typing, narrowing, generics, strict-mode, unknown, never]
+checked: 2026-12-23
 ---
 
 ## Overview

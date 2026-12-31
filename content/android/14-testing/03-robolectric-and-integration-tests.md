@@ -3,6 +3,7 @@ title: Robolectric & Integration Tests
 summary: How Robolectric runs the real Android framework on the JVM, when to choose it over device tests, and how to write integration tests for Room, networking, WorkManager and Hilt, then run device tests at scale with Gradle Managed Devices and sharding.
 level: advanced
 tags: [android, kotlin, testing, robolectric, room, mockwebserver, workmanager, hilt, gradle-managed-devices]
+checked: 2026-12-23
 ---
 
 ## Overview

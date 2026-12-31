@@ -3,6 +3,7 @@ title: Keyword and Hybrid Search
 summary: "Why vector search misses codes and names, how BM25 and Postgres full-text search work, and how to combine both with reciprocal rank fusion and prove that it helped."
 level: advanced
 tags: [ai, search, bm25, full-text-search, hybrid-search, postgres]
+checked: 2026-12-23
 ---
 
 ## Overview

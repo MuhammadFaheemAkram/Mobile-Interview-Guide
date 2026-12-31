@@ -3,6 +3,7 @@ title: The Legacy Bridge and the New Architecture
 summary: How the old asynchronous bridge worked and why it limited React Native, what the New Architecture replaced it with, the timeline from 0.68 to New-Architecture-only 0.82 and legacy code removal, the interop layer, and how to plan a migration.
 level: advanced
 tags: [react-native, architecture, bridge, new-architecture, jsi, fabric, turbomodules, migration]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Design an Employee Onboarding Agent
 summary: "60 starters a month, five systems of which one has no API, runs that last two weeks, approvals that people really read, and rights that the agent may never grant by itself."
 level: senior
 tags: [ai, system-design, agents, permissions, long-running, approvals]
+checked: 2026-12-31
 ---
 
 ## Overview

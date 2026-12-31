@@ -3,6 +3,7 @@ title: JWT in Depth
 summary: "What a signature proves and what it doesn't, the exact order of checks, key rotation that logs nobody out, and the cases where a random string is the better token."
 level: advanced
 tags: [jwt, jwks, tokens, key-rotation, api-security]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Output Prediction Puzzles
 summary: "Twenty-eight short programs whose output surprises people, with the real result and the one rule behind each: names, closures, classes, generators, exceptions and asyncio."
 level: advanced
 tags: [python, puzzles, output, interview-practice]
+checked: 2026-12-23
 ---
 
 ## Overview

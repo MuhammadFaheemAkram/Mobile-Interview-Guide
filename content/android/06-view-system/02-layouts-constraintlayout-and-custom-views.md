@@ -3,6 +3,7 @@ title: Layouts, ConstraintLayout & Custom Views
 summary: The classic layout containers and their costs, ConstraintLayout's solver and tools, include, merge and ViewStub, writing custom and compound views properly, and the history from findViewById to ViewBinding.
 level: core
 tags: [android, kotlin, views, layouts, constraintlayout, custom-views, viewbinding, databinding]
+checked: 2026-12-23
 ---
 
 ## Overview

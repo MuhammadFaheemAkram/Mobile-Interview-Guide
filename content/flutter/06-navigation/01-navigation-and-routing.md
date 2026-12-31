@@ -3,6 +3,7 @@ title: Navigation and Routing
 summary: Navigator 1.0 and the Router API, go_router in depth with shells, guards and typed routes, deep links on both platforms, predictive back, Add-to-App navigation, restoration, testing and modular route architecture.
 level: senior
 tags: [flutter, navigation, go_router, deep-links, router, add-to-app]
+checked: 2026-12-23
 ---
 
 ## Overview

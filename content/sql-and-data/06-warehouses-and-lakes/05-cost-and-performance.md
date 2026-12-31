@@ -3,6 +3,7 @@ title: Cost and Performance
 summary: "A warehouse bill read line by line, where the waste hides, and the tools that cut both time and money: pruning, clustering, summary tables, materialised views, caches and hard limits."
 level: advanced
 tags: [cost, warehouse, clustering, materialized-views, performance]
+checked: 2026-12-30
 ---
 
 ## Overview

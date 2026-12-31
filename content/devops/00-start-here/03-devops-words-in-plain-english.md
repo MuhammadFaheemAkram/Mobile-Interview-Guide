@@ -3,6 +3,7 @@ title: DevOps Words in Plain English
 summary: "About 100 DevOps and cloud terms in one or two plain sentences each, grouped by theme with the topic that explains them, plus the pairs that interviewers ask you to tell apart."
 level: core
 tags: [devops, glossary, vocabulary, communication]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: MVC, MVP & MVVM
 summary: How Android presentation architecture moved from god Activities through MVP to MVVM with Jetpack ViewModel and StateFlow, one feature built in each pattern, testability, UI state modelling with one state or several flows, events, and the mistakes that make ViewModels fat or Android-dependent.
 level: advanced
 tags: [android, kotlin, architecture, mvc, mvp, mvvm, viewmodel, stateflow, compose, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

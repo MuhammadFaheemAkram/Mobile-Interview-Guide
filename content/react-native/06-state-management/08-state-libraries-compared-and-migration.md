@@ -3,6 +3,7 @@ title: State Libraries Compared & Migration
 summary: The same cart feature in Context with useReducer, Redux Toolkit, Zustand, Jotai and MobX side by side, how each decides what re-renders, a comparison table, how to choose for a team, and how to migrate a legacy Redux app safely.
 level: senior
 tags: [react-native, state-management, redux-toolkit, zustand, jotai, mobx, context, migration, architecture]
+checked: 2026-12-23
 ---
 
 ## Overview

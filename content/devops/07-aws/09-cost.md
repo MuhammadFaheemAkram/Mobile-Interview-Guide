@@ -3,6 +3,7 @@ title: Cost
 summary: "How an AWS bill is made, where the surprises hide (logs, NAT, traffic, idle things), how to tag, warn and commit, and one bill worked through line by line down to the cost of an order."
 level: core
 tags: [aws, cost, finops, nat-gateway, savings-plans, tagging]
+checked: 2026-12-27
 ---
 
 ## Overview

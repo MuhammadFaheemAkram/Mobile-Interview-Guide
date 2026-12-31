@@ -3,6 +3,7 @@ title: Output Prediction Puzzles
 summary: Over thirty "what does this print" and "does it compile" Dart puzzles on the event loop, closures, const, equality, null safety, mixins, generics, records, streams and numbers.
 level: advanced
 tags: [dart, puzzles, event-loop, async, const, generics, records]
+checked: 2026-12-23
 ---
 
 ## Overview

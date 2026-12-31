@@ -3,6 +3,7 @@ title: Shuffles, Joins and Skew
 summary: "Why one task out of 200 can hold up a whole Spark job, how Spark picks a join method, what adaptive execution repairs by itself, and the three repairs that are left to you."
 level: advanced
 tags: [spark, shuffle, joins, data-skew, performance]
+checked: 2026-12-30
 ---
 
 ## Overview

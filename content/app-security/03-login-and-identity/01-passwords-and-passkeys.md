@@ -3,6 +3,7 @@ title: Passwords and Passkeys
 summary: "How to store passwords so that a stolen table is worth little, why stolen lists beat most logins, and how a passkey removes the shared secret altogether."
 level: core
 tags: [passwords, argon2id, passkeys, webauthn, credential-stuffing]
+checked: 2026-12-27
 ---
 
 ## Overview

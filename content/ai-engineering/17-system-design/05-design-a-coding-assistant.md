@@ -3,6 +3,7 @@ title: Design a Code Review Assistant
 summary: "Design a bot that reviews pull requests: which code the model must see, how to keep false alarms rare, why the reader has no keys, and how to prove that developers are better off with it."
 level: senior
 tags: [ai, system-design, code-review, sandbox, security, evals]
+checked: 2026-12-23
 ---
 
 ## Overview

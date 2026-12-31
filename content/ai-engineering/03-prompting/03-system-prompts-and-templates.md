@@ -3,6 +3,7 @@ title: System Prompts and Templates
 summary: "How to structure, template, version and review a production system prompt, keep user data out of the instructions, and keep the prefix stable for caching."
 level: advanced
 tags: [ai, prompting, system-prompt, templates, versioning]
+checked: 2026-12-23
 ---
 
 ## Overview

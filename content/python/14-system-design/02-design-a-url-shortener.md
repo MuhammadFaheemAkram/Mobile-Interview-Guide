@@ -3,6 +3,7 @@ title: Design a URL Shortener
 summary: "A complete case study: short code generation and collisions, a fast redirect path with Redis, click counting that survives a crash, abuse, deep links, failure modes and scaling."
 level: senior
 tags: [system-design, sqlalchemy, redis, caching, fastapi, analytics]
+checked: 2026-12-23
 ---
 
 ## Overview

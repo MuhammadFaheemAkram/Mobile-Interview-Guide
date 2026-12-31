@@ -3,6 +3,7 @@ title: Rapid-Fire Revision
 summary: "116 short questions with answers you can say in ten seconds, in the order of the track, plus the defaults and numbers to have ready before a DevOps interview."
 level: core
 tags: [devops, revision, flashcards, kubernetes, aws, linux]
+checked: 2026-12-27
 ---
 
 ## Overview

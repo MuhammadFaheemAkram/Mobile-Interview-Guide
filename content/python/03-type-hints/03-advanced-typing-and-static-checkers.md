@@ -3,6 +3,7 @@ title: Advanced Typing and Static Checkers
 summary: "TypedDict, NewType, overloads, type guards and exhaustiveness, how mypy, pyright and ty differ, and how to bring types to a large untyped codebase."
 level: senior
 tags: [python, typing, mypy, pyright, ty, code-quality]
+checked: 2026-12-23
 ---
 
 ## Overview

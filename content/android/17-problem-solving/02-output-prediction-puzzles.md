@@ -3,6 +3,7 @@ title: Output Prediction Puzzles
 summary: Over fifty "what does this print" and "does it compile" puzzles in Kotlin, Java and coroutines on initialisation order, data classes, equality and caches, smart casts, null safety, lazy, scope functions, extensions, inline returns, sequences, generics, delegation, coroutine ordering, cancellation and flows.
 level: advanced
 tags: [android, kotlin, java, puzzles, equality, initialisation, coroutines, flow, generics]
+checked: 2026-12-23
 ---
 
 ## Overview

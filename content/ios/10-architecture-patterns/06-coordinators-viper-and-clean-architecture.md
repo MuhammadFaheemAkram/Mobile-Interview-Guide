@@ -3,6 +3,7 @@ title: Coordinators, VIPER & Clean Architecture
 summary: MVVM-C with app and child coordinators, a full ride booking flow, SwiftUI routers with NavigationPath, VIPER's roles and cost, and Clean Architecture layers, use cases, repositories, mapping and the dependency rule.
 level: senior
 tags: [architecture, coordinator, mvvm-c, router, navigationstack, viper, clean-architecture, use-cases, repositories]
+checked: 2026-12-23
 ---
 
 ## Overview

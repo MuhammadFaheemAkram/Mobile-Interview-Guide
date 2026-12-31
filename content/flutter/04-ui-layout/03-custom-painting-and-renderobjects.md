@@ -3,6 +3,7 @@ title: Custom Painting and RenderObjects
 summary: CustomPainter and the Canvas API for charts and rings, and when and how to write your own RenderBox with layout, paint, hit testing and semantics.
 level: senior
 tags: [flutter, custompainter, canvas, renderobject, renderbox, shaders]
+checked: 2026-12-23
 ---
 
 ## Overview

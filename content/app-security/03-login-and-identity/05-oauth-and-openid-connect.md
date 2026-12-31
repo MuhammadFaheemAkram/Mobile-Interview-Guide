@@ -3,6 +3,7 @@ title: OAuth and OpenID Connect
 summary: "The code flow with every random value explained, why an access token is no proof of login, which flow fits which caller, and how a stolen token becomes useless."
 level: senior
 tags: [oauth, openid-connect, pkce, dpop, login, api-security]
+checked: 2026-12-27
 ---
 
 ## Overview

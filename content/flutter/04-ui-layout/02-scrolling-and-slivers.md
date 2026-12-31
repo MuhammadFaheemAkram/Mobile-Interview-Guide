@@ -3,6 +3,7 @@ title: Scrolling and Slivers
 summary: Scrollable, Viewport and ScrollPosition, why ListView.builder is lazy, sliver constraints and geometry, nested scrolling, pagination and restoring scroll position.
 level: advanced
 tags: [flutter, scrolling, slivers, listview, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

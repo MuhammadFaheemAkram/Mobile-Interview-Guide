@@ -3,6 +3,7 @@ title: Freelance and Portfolio Projects
 summary: "Small AI projects that clients ask for, the first call, scope with acceptance cases, prices and running costs, handover, work to refuse, portfolio pieces that prove skill and a proposal template."
 level: senior
 tags: [ai, freelance, portfolio, scoping, pricing, proposals, career]
+checked: 2026-12-23
 ---
 
 ## Overview

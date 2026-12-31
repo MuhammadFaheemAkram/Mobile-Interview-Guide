@@ -3,6 +3,7 @@ title: Windows and Active Directory
 summary: "For engineers who never ran Windows: what a domain is, how its tickets work, why one laptop can end in the whole company, and what stops it."
 level: core
 tags: [windows, active-directory, kerberos, identity, tiering]
+checked: 2026-12-30
 ---
 
 ## Overview

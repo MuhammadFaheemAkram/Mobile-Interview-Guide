@@ -3,6 +3,7 @@ title: From Models to SQL
 summary: "The SQL that ten everyday SQLAlchemy calls really send, how to read the log, one slow screen repaired in four steps with one wrong turn, and how to write your own SQL safely from Python."
 level: core
 tags: [sql, sqlalchemy, orm, postgres, performance]
+checked: 2026-12-30
 ---
 
 ## Overview

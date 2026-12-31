@@ -3,6 +3,7 @@ title: Loading and Chunking Documents
 summary: "How to turn PDFs, web pages, tables and scans into clean passages: loading, cleaning, splitting by structure, metadata, parent-child chunks and measuring which size works."
 level: advanced
 tags: [ai, rag, chunking, documents, pdf, metadata]
+checked: 2026-12-23
 ---
 
 ## Overview

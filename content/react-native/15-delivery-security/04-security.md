@@ -3,6 +3,7 @@ title: React Native Security
 summary: The React Native threat model from first principles, what is really inside a Hermes bundle, secure storage with Keychain and Keystore, secrets and API keys, certificate and public-key pinning, obfuscation limits, jailbreak and root detection, App Attest and Play Integrity, deep links, WebViews, OTA update signing, supply chain risk and the OWASP MASVS v2 mapping.
 level: senior
 tags: [react-native, security, keychain, keystore, secure-store, pinning, hermes, obfuscation, jailbreak, app-attest, play-integrity, deep-links, webview, masvs, supply-chain]
+checked: 2026-12-23
 ---
 
 ## Overview

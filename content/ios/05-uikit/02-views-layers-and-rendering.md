@@ -3,6 +3,7 @@ title: Views, Layers & the Render Loop
 summary: UIView versus CALayer, model and presentation layers, how a frame travels from your code to the display, the layout and display cycle, offscreen rendering, and hitches at 60 and 120 Hz.
 level: advanced
 tags: [uikit, core-animation, calayer, rendering, performance, hitches, promotion]
+checked: 2026-12-23
 ---
 
 ## Overview

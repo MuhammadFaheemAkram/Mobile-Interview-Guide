@@ -3,6 +3,7 @@ title: Dependency Injection Principles
 summary: What dependency injection really is, DI versus service locator, constructor versus field injection, manual DI with an AppContainer, scopes and lifetimes, testing benefits, DI across modules, and compile-time versus runtime DI.
 level: core
 tags: [android, kotlin, dependency-injection, architecture, testing, scopes, modularization, service-locator]
+checked: 2026-12-23
 ---
 
 ## Overview

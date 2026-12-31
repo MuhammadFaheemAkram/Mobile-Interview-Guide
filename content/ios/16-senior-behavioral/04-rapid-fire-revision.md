@@ -3,6 +3,7 @@ title: Rapid-Fire Revision
 summary: Over 150 short iOS questions with one-to-three sentence answers across Swift, memory, Objective-C, GCD, Swift concurrency, UIKit, SwiftUI, Combine, data, lifecycle, architecture, performance, testing, delivery, security and system design, plus the numbers to know and the red-flag answers to avoid.
 level: core
 tags: [revision, flashcards, swift, uikit, swiftui, concurrency, rapid-fire]
+checked: 2026-12-23
 ---
 
 ## Overview

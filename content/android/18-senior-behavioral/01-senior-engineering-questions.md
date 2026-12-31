@@ -3,6 +3,7 @@ title: Senior Engineering Questions
 summary: Technical leadership questions for senior and lead Android roles with model answers, from Views to Compose, RxJava to coroutines, kapt to KSP, monolith to modules and AGP 9, to build times, incidents, SDK levels, dependencies, code review, mentoring and cross-platform strategy.
 level: senior
 tags: [android, kotlin, leadership, architecture, migration, release, mentoring, senior]
+checked: 2026-12-23
 ---
 
 ## Overview

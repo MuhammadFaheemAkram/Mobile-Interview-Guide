@@ -3,6 +3,7 @@ title: Classes, Constructors & Class Modifiers
 summary: OOP in Dart, every constructor form including primary constructors, implicit interfaces, the Dart 3 class modifiers, equality, covariance, overloading and singletons.
 level: core
 tags: [dart, oop, constructors, class-modifiers, sealed, equality, singleton]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: "An Agent's Own Identity and Rights"
 summary: "Who opened the salary record, the person or the agent? Two names in one token, rights that shrink at every hop, an owner for each agent, and an off switch that works in minutes."
 level: senior
 tags: [ai, agents, identity, oauth, security, audit]
+checked: 2026-12-31
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Test Strategy, Mocking and CI
 summary: How to shape a React Native test suite (static checks, unit, component, native, contract, E2E, visual and production signals), what to mock and where, native module mocks, snapshot and visual regression trade-offs, coverage, and a CI pipeline that stays fast and trusted as the team grows.
 level: senior
 tags: [react-native, testing, strategy, mocking, snapshots, visual-regression, coverage, ci, flaky-tests, monorepo]
+checked: 2026-12-23
 ---
 
 ## Overview

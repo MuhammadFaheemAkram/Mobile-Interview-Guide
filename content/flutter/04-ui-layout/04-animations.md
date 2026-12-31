@@ -3,6 +3,7 @@ title: Animations
 summary: Implicit vs explicit animations, AnimationController and tickers, staggered and physics-based motion, Hero flights in the Overlay, page transitions and animation performance.
 level: advanced
 tags: [flutter, animation, ticker, hero, physics, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Background Execution
 summary: What suspension means, background modes, finishing work with background task assertions, BGTaskScheduler, continued processing on iOS 26, background URL sessions, silent push, location, and why background work does not run when you expect.
 level: advanced
 tags: [background, bgtaskscheduler, urlsession, silent-push, location, live-activities, lifecycle]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Evals in CI and Production
 summary: "Make quality checks run by themselves: a small gate on every pull request, a large set at night, sampled live traffic, honest A/B tests, and a loop that turns complaints into test cases."
 level: senior
 tags: [ai, evals, ci, monitoring, ab-testing]
+checked: 2026-12-23
 ---
 
 ## Overview

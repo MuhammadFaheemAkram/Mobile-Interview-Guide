@@ -3,6 +3,7 @@ title: CI/CD with Xcode Cloud, fastlane & GitHub Actions
 summary: Pipeline stages for iOS, Xcode Cloud workflows and scripts, fastlane lanes with match, gym, scan, pilot and deliver, GitHub Actions on macOS runners, TestFlight, App Review, phased release, versioning, linting, secrets and release trains.
 level: senior
 tags: [ios, ci-cd, xcode-cloud, fastlane, github-actions, testflight, app-store, release-train, swiftlint]
+checked: 2026-12-23
 ---
 
 ## Overview

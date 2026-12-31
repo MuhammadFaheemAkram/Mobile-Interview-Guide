@@ -3,6 +3,7 @@ title: Mocking, Dependency Injection & Async Tests
 summary: Designing iOS code for testability, choosing the right test double, stubbing the network with URLProtocol, and testing async, actor, Combine, time-based and persistence code without flakiness.
 level: advanced
 tags: [ios, testing, mocking, dependency-injection, async-await, actors, combine, clocks, core-data, swiftdata]
+checked: 2026-12-23
 ---
 
 ## Overview

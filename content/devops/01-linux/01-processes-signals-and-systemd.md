@@ -3,6 +3,7 @@ title: "Processes, Signals and systemd"
 summary: "How a program starts, stops and dies on Linux: parents and children, zombies, signals, exit codes, and how systemd decides that your service has failed."
 level: core
 tags: [linux, processes, signals, systemd, journald]
+checked: 2026-12-27
 ---
 
 ## Overview

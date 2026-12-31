@@ -3,6 +3,7 @@ title: What a Harness Is
 summary: "Why the same coding agent shines in one repository and fails in the next, and how rules, tools, checks and limits around the model make the difference."
 level: core
 tags: [ai, coding-agents, harness, reliability, developer-tools]
+checked: 2026-12-27
 ---
 
 ## Overview

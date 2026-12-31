@@ -3,6 +3,7 @@ title: Chat in Mobile Apps
 summary: "Build an AI chat that survives a locked phone: answers written by a worker, events with ids that the app can resume, optimistic messages, Markdown while it streams, a local cache, push and limits, with FastAPI, Flutter and SwiftUI code."
 level: advanced
 tags: [ai, chat, mobile, flutter, swiftui, streaming, fastapi]
+checked: 2026-12-23
 ---
 
 ## Overview

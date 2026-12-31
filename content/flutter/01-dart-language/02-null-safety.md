@@ -3,6 +3,7 @@ title: Sound Null Safety
 summary: Nullable and non-nullable types, Null and Never in the type hierarchy, flow analysis and promotion, late, the bang operator, and what soundness buys the compiler.
 level: core
 tags: [dart, null-safety, type-promotion, late, flow-analysis]
+checked: 2026-12-23
 ---
 
 ## Overview

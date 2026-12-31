@@ -3,6 +3,7 @@ title: Behavioural Questions with STAR
 summary: "How a mobile or backend engineer finds true operations stories in Git, chat and release notes, and 14 behavioural questions of DevOps and SRE rounds with invented sample answers to adapt."
 level: senior
 tags: [devops, behavioural, star, communication, career]
+checked: 2026-12-27
 ---
 
 ## Overview

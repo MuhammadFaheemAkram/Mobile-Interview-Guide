@@ -6,7 +6,7 @@ import type { Platform, TopicRef } from '../content/types';
 import type { QuickQuestion } from '../content/quiz';
 import { dayOf, today } from './day';
 import { pickQuick } from './quick';
-import { dueCards, getDrill, getLastRead, getMyPath, getPlan, getQuick, useAttempts, useCases, useDone, useDrill, useLastRead, useMyPath, usePlan, useQuick, useStepProgress, type DrillState, type MyPath, type StepProgress } from './storage';
+import { dueCards, getDrill, getLastRead, getMyPath, getPlan, getQuick, useAttempts, useCases, useDone, useDrill, useLastRead, useMyPath, usePlan, useQuick, useSaved, useStepProgress, useStories, type DrillState, type MyPath, type StepProgress } from './storage';
 import type { Plan } from './plan';
 
 /** About five minutes of quick questions. */
@@ -107,5 +107,7 @@ export function useReturning(): boolean {
   const path = useMyPath();
   const attempts = useAttempts();
   const ways = useCases();
-  return path !== null || [attempts, ways, done, drill.cards, quick.cards, lastRead].some((record) => Object.keys(record).length > 0);
+  const saved = useSaved();
+  const stories = useStories();
+  return path !== null || [attempts, ways, saved, stories, done, drill.cards, quick.cards, lastRead].some((record) => Object.keys(record).length > 0);
 }

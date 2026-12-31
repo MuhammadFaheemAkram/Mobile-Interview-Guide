@@ -3,6 +3,7 @@ title: Activity Lifecycle, Tasks & Back Stack
 summary: Every activity callback and what belongs in it, multi-window and PiP, saved state timing, tasks, launch modes and intent flags, predictive back and mandatory edge-to-edge.
 level: core
 tags: [android, kotlin, activity, lifecycle, tasks, back-stack, launch-modes, predictive-back, edge-to-edge]
+checked: 2026-12-23
 ---
 
 ## Overview

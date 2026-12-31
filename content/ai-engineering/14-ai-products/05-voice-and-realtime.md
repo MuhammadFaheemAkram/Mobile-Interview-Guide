@@ -3,6 +3,7 @@ title: Voice and Realtime Assistants
 summary: "How a spoken assistant works: a pipeline of three models or one speech model, the one-second budget, knowing when a person has finished, interruptions, WebRTC, WebSocket and phone lines, tools by voice, testing, cost and the privacy of recordings."
 level: advanced
 tags: [ai, voice, realtime, webrtc, telephony, latency]
+checked: 2026-12-23
 ---
 
 ## Overview

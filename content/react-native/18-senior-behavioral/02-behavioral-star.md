@@ -3,6 +3,7 @@ title: Behavioral Interviews and the STAR Method
 summary: STAR(R) in depth for a senior mobile lead interviewing for React Native roles, ten core stories as fill-in templates including cross-platform decisions and learning a new stack, how to tell native and Flutter stories in a React Native loop, a question bank, strong vs weak answers, questions to ask, offer basics, and 20 model answers.
 level: senior
 tags: [behavioral, star, leadership, cross-platform, communication, negotiation, senior]
+checked: 2026-12-23
 ---
 
 ## Overview

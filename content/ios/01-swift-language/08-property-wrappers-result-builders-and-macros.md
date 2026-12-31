@@ -3,6 +3,7 @@ title: Property Wrappers, Result Builders and Macros
 summary: The three Swift features that generate code for you, what each one expands to, how SwiftUI and Observation are built on them, and what they cost at compile time.
 level: advanced
 tags: [swift, property-wrappers, result-builders, macros, swiftui, observation, swift-syntax]
+checked: 2026-12-23
 ---
 
 ## Overview

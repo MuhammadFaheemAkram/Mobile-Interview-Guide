@@ -3,6 +3,7 @@ title: Mocks, Fakes and Test Doubles
 summary: "Mock, MagicMock and AsyncMock, why patch depends on where a name is used, autospec, when a small fake is better, testing HTTP clients and testing time."
 level: advanced
 tags: [testing, mock, fakes, httpx, time]
+checked: 2026-12-23
 ---
 
 ## Overview

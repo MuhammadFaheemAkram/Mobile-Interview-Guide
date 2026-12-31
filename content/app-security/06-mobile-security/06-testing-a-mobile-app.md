@@ -3,6 +3,7 @@ title: Testing a Mobile App
 summary: "How to check the security of your own app: the file, the running phone and the traffic, small scripts for the pipeline, what the OWASP mobile documents are for, and how to read a pentest report without fixing the wrong things."
 level: advanced
 tags: [mobile-security, masvs, mastg, security-testing, ci, pentest, privacy]
+checked: 2026-12-27
 ---
 
 ## Overview

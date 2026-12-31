@@ -4,6 +4,7 @@ summary: "One service that decides what is on, for whom, in every app and every 
 level: senior
 tags: [system-design, feature-flags, experiments, rollout, remote-config]
 question: "Design the feature flag and experiment service for our company. We have two mobile apps, forty backend services, and product managers who want to test everything."
+checked: 2026-12-23
 ---
 
 ## Overview

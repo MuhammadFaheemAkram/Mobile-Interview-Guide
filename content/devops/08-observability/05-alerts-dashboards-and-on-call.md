@@ -3,6 +3,7 @@ title: "Alerts, Dashboards and On-Call"
 summary: "Which problems may wake a person, how Alertmanager turns 41 alerts into one, what a runbook and a dashboard must answer, and how a rota stays healthy."
 level: senior
 tags: [alerting, alertmanager, on-call, runbooks, dashboards]
+checked: 2026-12-27
 ---
 
 ## Overview

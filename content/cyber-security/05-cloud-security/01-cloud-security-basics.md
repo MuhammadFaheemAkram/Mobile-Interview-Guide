@@ -3,6 +3,7 @@ title: Cloud Security Basics
 summary: "What the provider secures and what stays yours, the five mistakes to look for first, how to find what is public in your own account, and the guardrails that stop it from coming back."
 level: core
 tags: [cloud, aws, guardrails, cspm, public-access]
+checked: 2026-12-30
 ---
 
 ## Overview

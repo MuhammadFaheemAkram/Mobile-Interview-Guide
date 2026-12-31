@@ -3,6 +3,7 @@ title: Design a Move to the Cloud
 summary: "From 22 rented servers to AWS with minutes of downtime: what moves first, what can't be split, a database cutover with a way back, and the forgotten things that delay the end."
 level: senior
 tags: [migration, aws, postgres, system-design, rollback]
+checked: 2026-12-27
 ---
 
 ## Overview

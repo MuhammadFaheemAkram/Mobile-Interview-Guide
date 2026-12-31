@@ -26,6 +26,8 @@ export interface ComparisonMeta {
   summary: string;
   minutes: number;
   from: Record<ComparedId, SourceQuestion[]>;
+  /** The day of the last full check. */
+  checked: string;
 }
 
 export interface ComparisonParts {

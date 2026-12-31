@@ -3,6 +3,7 @@ title: Load Balancers, Proxies and CDNs
 summary: "What stands between the user and your code: balancing connections or requests, health checks that help or hurt, who really says 502, 503 and 504, client addresses you can trust, CDN cache keys, and WebSocket and gRPC on the way."
 level: core
 tags: [networking, load-balancing, nginx, cdn, health-checks, websocket]
+checked: 2026-12-27
 ---
 
 ## Overview

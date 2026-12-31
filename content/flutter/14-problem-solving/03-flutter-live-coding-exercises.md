@@ -3,6 +3,7 @@ title: Flutter Live Coding Exercises
 summary: Ten realistic Flutter live-coding tasks with complete solutions, from debounced search and pagination to a tested BLoC feature and an offline-aware retry button, plus what the interviewer is scoring.
 level: senior
 tags: [flutter, live-coding, widgets, state, testing, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

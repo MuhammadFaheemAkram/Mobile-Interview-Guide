@@ -3,6 +3,7 @@ title: Ktor Client & kotlinx.serialization
 summary: How the Ktor client is built from engines, pipelines and plugins, how it fits Kotlin Multiplatform, how kotlinx.serialization generates serializers at compile time, its handling of defaults, unknown keys and polymorphism, custom serializers, and why Gson and Kotlin nullability do not mix.
 level: advanced
 tags: [android, kotlin, ktor, kotlinx-serialization, json, moshi, gson, kmp, networking]
+checked: 2026-12-23
 ---
 
 ## Overview

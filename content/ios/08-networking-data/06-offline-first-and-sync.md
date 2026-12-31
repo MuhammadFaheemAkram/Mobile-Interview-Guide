@@ -3,6 +3,7 @@ title: Offline-First & Sync
 summary: Designing iOS apps where the local database is the source of truth, with an outbox for writes, delta-token pulls, idempotency, conflict resolution, optimistic UI, background sync triggers and a worked architecture.
 level: senior
 tags: [ios, offline-first, sync, outbox, conflict-resolution, idempotency, background-tasks, system-design]
+checked: 2026-12-23
 ---
 
 ## Overview

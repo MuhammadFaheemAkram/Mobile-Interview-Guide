@@ -3,6 +3,7 @@ title: Rapid-Fire Revision
 summary: Over 150 short React Native questions with one-to-three sentence answers across JavaScript, TypeScript, React and hooks, the New Architecture, UI and lists, navigation, state, data, native modules, Expo, animations, concurrency, patterns, performance, testing, release, security and system design, plus the numbers to know and the red-flag answers to avoid.
 level: core
 tags: [revision, flashcards, react-native, react, javascript, typescript, rapid-fire]
+checked: 2026-12-23
 ---
 
 ## Overview

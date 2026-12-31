@@ -3,6 +3,7 @@ title: Prompt Injection
 summary: "Why text can take control of a model, why nobody has fully solved it, and how to design a system where a fooled model can do little harm."
 level: senior
 tags: [ai, security, prompt-injection, agents]
+checked: 2026-12-23
 ---
 
 ## Overview

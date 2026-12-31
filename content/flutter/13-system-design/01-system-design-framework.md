@@ -3,6 +3,7 @@ title: The Mobile System Design Framework
 summary: How mobile design rounds differ from backend ones, a time-boxed framework for 45 to 60 minutes, what senior and staff candidates are scored on, and the API, versioning, flag and update decisions every answer needs.
 level: senior
 tags: [system-design, architecture, api-design, versioning, feature-flags, interviews]
+checked: 2026-12-23
 ---
 
 ## Overview

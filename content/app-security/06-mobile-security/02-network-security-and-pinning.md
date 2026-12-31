@@ -3,6 +3,7 @@ title: Network Security and Pinning
 summary: "What TLS really promises a mobile app, whose certificates iOS and Android trust, when pinning is worth its risk in 2026, and how to change keys without cutting off every installed app."
 level: senior
 tags: [mobile-security, tls, certificate-pinning, ats, network-security-config, certificate-transparency]
+checked: 2026-12-27
 ---
 
 ## Overview

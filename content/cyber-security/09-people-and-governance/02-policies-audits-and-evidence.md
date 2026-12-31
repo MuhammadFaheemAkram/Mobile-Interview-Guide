@@ -3,6 +3,7 @@ title: Policies, Audits and Evidence
 summary: "How a sentence in a policy becomes a control, how an auditor tests it, why a screenshot rarely convinces, and a script that turns raw exports into an answer you can defend."
 level: advanced
 tags: [audit, soc2, iso27001, evidence, policy, grc]
+checked: 2026-12-30
 ---
 
 ## Overview

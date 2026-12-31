@@ -2,6 +2,7 @@ title: "The API stops for 24 seconds"
 summary: "Every few minutes nothing answers, not even the health check. Then everything comes at once. A Python and Kubernetes case."
 level: medium
 minutes: 10
+checked: 2026-12-31
 order: 8
 tracks: [python, devops]
 topics:

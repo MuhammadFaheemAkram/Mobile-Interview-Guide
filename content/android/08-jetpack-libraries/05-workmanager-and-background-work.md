@@ -3,6 +3,7 @@ title: WorkManager & Background Work
 summary: "Android's background execution limits from Doze to Android 17, how to choose between coroutines, WorkManager, foreground services, jobs and alarms, and how WorkManager works inside: JobScheduler, its Room database, constraints, unique and chained work, periodic and expedited work, long-running workers and testing."
 level: advanced
 tags: [android, kotlin, workmanager, background-work, jobscheduler, doze, coroutines, foreground-service]
+checked: 2026-12-23
 ---
 
 ## Overview

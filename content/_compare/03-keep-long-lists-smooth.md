@@ -15,6 +15,7 @@ from:
   react-native:
     - core-ui/lists-flatlist-sectionlist-and-flashlist: "What causes blank areas during fast scrolling, and how do you reduce them?"
     - core-ui/lists-flatlist-sectionlist-and-flashlist: "Explain FlashList's recycling. How is it different from FlatList?"
+checked: 2026-12-24
 ---
 
 I measure before I change anything: an optimized build, a slow real device, and a recording of the scroll. It shows which thread is late and what it was doing. Then I check the usual four causes: too many rows alive, rows without a stable identity, images decoded larger than they are shown, and pages that load too late. I fix one, and measure again.

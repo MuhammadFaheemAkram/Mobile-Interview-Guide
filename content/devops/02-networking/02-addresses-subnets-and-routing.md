@@ -3,6 +3,7 @@ title: Addresses, Subnets and Routing
 summary: "Subnet sizes in your head, how a machine picks the next hop, what NAT remembers, why a firewall rule for one direction isn't enough, and why small requests can pass while uploads hang."
 level: core
 tags: [networking, cidr, routing, nat, firewall, mtu]
+checked: 2026-12-27
 ---
 
 ## Overview

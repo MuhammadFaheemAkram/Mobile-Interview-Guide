@@ -3,6 +3,7 @@ title: How to Use This Guide
 summary: What a senior Flutter interview loop looks like, how the guide is organised, a 4-week and a 1-week study plan, and a repeatable way to answer any question.
 level: core
 tags: [interview, study-plan, roadmap, flutter, senior]
+checked: 2026-12-23
 ---
 
 ## Overview

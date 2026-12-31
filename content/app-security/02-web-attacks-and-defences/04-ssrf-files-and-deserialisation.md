@@ -3,6 +3,7 @@ title: "SSRF, Files and Deserialisation"
 summary: "Links, file names, archives, XML, images and stored objects that make your server fetch, overwrite or run something, with fixes that hold and a sandbox for the parsers you can't trust."
 level: senior
 tags: [ssrf, path-traversal, file-upload, xxe, deserialisation, sandboxing]
+checked: 2026-12-27
 ---
 
 ## Overview

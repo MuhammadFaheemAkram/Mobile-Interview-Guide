@@ -3,6 +3,7 @@ title: Recursive Queries and Pivots
 summary: "Walk trees and graphs with one query and stop safely when the data has a circle, then turn rows into columns and add subtotals without mixing up two kinds of null."
 level: advanced
 tags: [sql, postgres, recursive-cte, trees, pivot, grouping-sets]
+checked: 2026-12-30
 ---
 
 ## Overview

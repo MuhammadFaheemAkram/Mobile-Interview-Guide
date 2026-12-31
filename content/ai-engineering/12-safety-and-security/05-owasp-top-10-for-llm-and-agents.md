@@ -3,6 +3,7 @@ title: OWASP Top 10 for LLM Applications and Agents
 summary: "The two 2026 OWASP lists in plain words: one example and one first defence for each risk, and how to use them in a real design review."
 level: advanced
 tags: [ai, security, owasp, review]
+checked: 2026-12-23
 ---
 
 ## Overview

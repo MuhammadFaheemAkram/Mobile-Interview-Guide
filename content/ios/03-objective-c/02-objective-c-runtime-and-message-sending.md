@@ -3,6 +3,7 @@ title: The Objective-C Runtime & Message Sending
 summary: How objc_msgSend finds a method, classes and metaclasses, forwarding, swizzling, associated objects, KVC and KVO internals, and why Swift is static by default.
 level: advanced
 tags: [objective-c, runtime, objc-msgsend, swizzling, kvo, kvc, associated-objects, dispatch]
+checked: 2026-12-23
 ---
 
 ## Overview

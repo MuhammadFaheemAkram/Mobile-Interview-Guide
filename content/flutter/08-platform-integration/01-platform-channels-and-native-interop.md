@@ -3,6 +3,7 @@ title: Platform Channels & Native Interop
 summary: MethodChannel, EventChannel and codecs, Pigeon, dart:ffi, FFIgen/JNIgen and platform views, with the threading and cost of each.
 level: advanced
 tags: [flutter, platform-channels, pigeon, ffi, ffigen, jnigen, platform-views]
+checked: 2026-12-23
 ---
 
 ## Overview

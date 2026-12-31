@@ -3,6 +3,7 @@ title: Structural Design Patterns
 summary: Adapter, decorator, facade, proxy, composite, bridge and flyweight in Kotlin, shown on RecyclerView and Retrofit call adapters, OkHttp interceptors and class delegation, repositories, dynamic proxies and AIDL, the View and Compose trees, Media3 and Drawable sharing.
 level: advanced
 tags: [android, kotlin, design-patterns, structural, adapter, decorator, facade, proxy, composite, bridge, flyweight]
+checked: 2026-12-23
 ---
 
 ## Overview

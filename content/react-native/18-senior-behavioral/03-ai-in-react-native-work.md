@@ -3,6 +3,7 @@ title: "AI in React Native Interviews"
 summary: "What a senior React Native interview asks about AI today: working with coding agents and proving their code is right, on-device models with expo-ai or a native module, and a hook for a streamed answer."
 level: senior
 tags: [react-native, ai, coding-agents, expo, streaming, hooks, senior]
+checked: 2026-12-27
 ---
 
 ## Overview

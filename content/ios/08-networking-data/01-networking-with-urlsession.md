@@ -3,6 +3,7 @@ title: Networking with URLSession
 summary: How URLSession is built (sessions, configurations, tasks, delegate queues), what happens on the wire when you send a request, and how caching, background transfers, WebSockets and metrics really work.
 level: core
 tags: [ios, networking, urlsession, http, caching, background-transfer, websocket, network-framework]
+checked: 2026-12-23
 ---
 
 ## Overview

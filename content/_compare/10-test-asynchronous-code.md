@@ -15,6 +15,7 @@ from:
   react-native:
     - testing/unit-testing-with-jest: "How do Jest fake timers work, and why do they interact badly with promises?"
     - testing/component-testing-with-react-native-testing-library: "How do fake timers interact with `userEvent` and `waitFor`?"
+checked: 2026-12-24
 ---
 
 I don't let a test wait for real time. A real wait is slow when it is long enough, and flaky when it isn't. So time becomes something the test controls: it types, moves the clock by 299 ms, checks that nothing happened, moves it by 1 ms more, and checks the result. The network is a fake that answers at once. The example is a search field that waits 300 ms after the last key.

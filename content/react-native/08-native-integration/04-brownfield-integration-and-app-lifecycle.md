@@ -3,6 +3,7 @@ title: Brownfield Integration & the App Lifecycle
 summary: Embedding React Native 0.89 in an existing Swift or Kotlin app with RCTReactNativeFactory, ReactHost and surfaces, packaging it for native teams, talking across the boundary, and handling AppState, background work, push notifications, permissions and links correctly.
 level: senior
 tags: [react-native, brownfield, add-to-app, appstate, push-notifications, permissions, linking, scenedelegate, lifecycle]
+checked: 2026-12-23
 ---
 
 ## Overview

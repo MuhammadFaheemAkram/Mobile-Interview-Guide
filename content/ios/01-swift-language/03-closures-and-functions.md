@@ -3,6 +3,7 @@ title: Closures and Functions
 summary: Closure syntax and capture semantics, capture lists, escaping and non-escaping closures, autoclosures, higher-order functions and lazy sequences, inout and exclusivity, and key paths as functions.
 level: core
 tags: [swift, closures, capture-lists, escaping, higher-order-functions, inout, exclusivity, key-paths]
+checked: 2026-12-23
 ---
 
 ## Overview

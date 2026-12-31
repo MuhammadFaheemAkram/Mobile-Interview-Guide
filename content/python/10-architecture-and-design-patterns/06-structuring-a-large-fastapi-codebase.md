@@ -3,6 +3,7 @@ title: Structuring a Large FastAPI Codebase
 summary: "How to organise a FastAPI project that many people change: packages by feature, public modules, import rules in CI, wiring by hand or with a container, settings, and the way out of one big main.py."
 level: senior
 tags: [python, fastapi, architecture, project-structure, import-linter, dependency-injection]
+checked: 2026-12-23
 ---
 
 ## Overview

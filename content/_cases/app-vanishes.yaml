@@ -2,6 +2,7 @@ title: "The app disappears, and there is no crash report"
 summary: "People say the app closes by itself. The crash tool says 99.9% are fine. An iOS memory case."
 level: hard
 minutes: 12
+checked: 2026-12-31
 order: 6
 tracks: [ios]
 topics:

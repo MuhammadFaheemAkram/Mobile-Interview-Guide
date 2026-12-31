@@ -3,6 +3,7 @@ title: How Kubernetes Works
 summary: "What really happens between kubectl apply and a running container: the API server, etcd, the controllers and the kubelet, and where to look when one of them stops."
 level: core
 tags: [kubernetes, control-plane, etcd, controllers, reconcile]
+checked: 2026-12-27
 ---
 
 ## Overview

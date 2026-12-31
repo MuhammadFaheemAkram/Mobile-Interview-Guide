@@ -3,6 +3,7 @@ title: Container and Kubernetes Security
 summary: "A cluster seen by its defender: where an intruder comes in, what a stolen service account token can do and for how long, which audit lines give it away, and what to block at the door."
 level: advanced
 tags: [kubernetes, containers, detection, audit-log, falco]
+checked: 2026-12-30
 ---
 
 ## Overview

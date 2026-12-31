@@ -3,6 +3,7 @@ title: Design a Payments and Wallet Service
 summary: "A complete case study: a double-entry ledger in SQLAlchemy, safe retries, card top-ups with webhooks, holds, hot accounts and the daily reconciliation that finds every lost cent."
 level: senior
 tags: [system-design, payments, ledger, idempotency, postgres, sqlalchemy]
+checked: 2026-12-23
 ---
 
 ## Overview

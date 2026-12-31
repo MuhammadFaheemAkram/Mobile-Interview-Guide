@@ -3,6 +3,7 @@ title: "Design a Payments and Wallet App"
 summary: A wallet with balance, P2P transfers and card payments, Apple Pay with PassKit, Keychain and Secure Enclave device binding, biometrics, App Attest, integrity signals and certificate pinning, idempotent exactly-once transfers, offline transaction history, fraud and step-up authentication, audit logging and the UX of errors that involve money.
 level: senior
 tags: [system-design, payments, wallet, security, apple-pay, passkit, keychain, secure-enclave, app-attest, idempotency]
+checked: 2026-12-23
 ---
 
 ## Overview

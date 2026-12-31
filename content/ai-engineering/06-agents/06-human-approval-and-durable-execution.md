@@ -3,6 +3,7 @@ title: Human Approval and Durable Execution
 summary: "How an agent run can pause for two days, survive a deployment, wake up after a tap on a phone, and still book the trip only once."
 level: senior
 tags: [ai, agents, approval, durable-execution, postgres, idempotency]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Threat Modelling
 summary: "Draw the system, question every arrow, and turn the answers into tests: threat modelling with four questions, STRIDE and a mobile checkout worked from start to end."
 level: core
 tags: [security, threat-modelling, stride, design-review, trust-boundaries]
+checked: 2026-12-27
 ---
 
 ## Overview

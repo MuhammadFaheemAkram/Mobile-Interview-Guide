@@ -3,6 +3,7 @@ title: Table & Collection Views
 summary: Cell reuse and its traps, diffable data sources with identifiers, reconfigure versus reload, compositional layout, cell registrations and content configurations, SwiftUI cells, prefetching, smooth scrolling and pagination.
 level: advanced
 tags: [uikit, uicollectionview, uitableview, diffable, compositional-layout, performance, pagination]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Coroutines on Android
 summary: How coroutines plug into the Android lifecycle (viewModelScope, lifecycleScope, repeatOnLifecycle, flowWithLifecycle, collectAsStateWithLifecycle), why launchWhenStarted was deprecated, main-safety, coroutines in Room, Retrofit, WorkManager, services and receivers, choosing the right scope for work that outlives a screen, and the layering that keeps it all leak-free.
 level: advanced
 tags: [android, kotlin, coroutines, lifecycle, viewmodelscope, repeatonlifecycle, workmanager, room, retrofit]
+checked: 2026-12-23
 ---
 
 ## Overview

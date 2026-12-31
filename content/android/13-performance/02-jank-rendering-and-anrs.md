@@ -3,6 +3,7 @@ title: Jank, Rendering & ANRs
 summary: How to measure, read and fix dropped frames and ANRs on Android, from frame timing, FrameTimeline jank types and JankStats in production, through reading Perfetto traces and the common jank causes in Views and Compose, to every ANR type, how the system detects them, reading ANR traces, Play vitals thresholds and StrictMode as a team guardrail.
 level: senior
 tags: [android, kotlin, performance, jank, perfetto, jankstats, anr, strictmode, rendering]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Threat Hunting and Intelligence
 summary: "How to look for an intruder that no alert has reported, why most of what you find is harmless, and how to use a list of bad addresses without fooling yourself."
 level: advanced
 tags: [threat-hunting, threat-intelligence, beaconing, duckdb, pyramid-of-pain]
+checked: 2026-12-30
 ---
 
 ## Overview

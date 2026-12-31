@@ -3,6 +3,7 @@ title: Refs & Imperative APIs
 summary: useRef as a mutable box that survives renders, refs versus state, when React attaches and detaches refs, callback refs and React 19 ref cleanup, ref as a prop, useImperativeHandle, and React Native native refs with DOM-like node APIs and layout measurement.
 level: core
 tags: [react, react-native, useref, refs, useimperativehandle, measure, layout, textinput]
+checked: 2026-12-23
 ---
 
 ## Overview

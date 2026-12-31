@@ -3,6 +3,7 @@ title: ARC & Reference Counting
 summary: How the compiler and runtime count references, what strong, weak and unowned really do in memory, and why object lifetime is not the same as lexical scope.
 level: core
 tags: [swift, arc, memory, weak, unowned, side-table, objective-c, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

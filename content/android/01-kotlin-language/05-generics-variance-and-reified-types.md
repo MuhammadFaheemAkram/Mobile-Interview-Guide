@@ -3,6 +3,7 @@ title: Generics, Variance & Reified Types
 summary: Type parameters and bounds, declaration-site and use-site variance, star projections, how Kotlin maps to Java wildcards, type erasure on the JVM, reified type parameters, definitely non-nullable types and generic API design for Android data layers.
 level: advanced
 tags: [android, kotlin, generics, variance, reified, type-erasure, java-interop]
+checked: 2026-12-23
 ---
 
 ## Overview

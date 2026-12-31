@@ -3,6 +3,7 @@ title: Secure a Startup of Fifty
 summary: "Fifty people, thirty-five tools, no security team and a customer who asks for proof: one login, company laptops for the things that matter, a narrow road to production, about 64 dollars a person and month."
 level: senior
 tags: [security, architecture, startup, identity, devices]
+checked: 2026-12-30
 ---
 
 ## Overview

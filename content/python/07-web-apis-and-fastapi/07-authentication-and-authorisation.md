@@ -3,6 +3,7 @@ title: Authentication and Authorisation
 summary: "Sessions, JWTs, OAuth2 and OIDC in plain words, refresh tokens that detect theft, Argon2 password hashing, and permission checks that hold for every object."
 level: senior
 tags: [security, jwt, oauth2, fastapi, argon2]
+checked: 2026-12-23
 ---
 
 ## Overview

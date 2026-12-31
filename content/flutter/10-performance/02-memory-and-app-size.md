@@ -3,6 +3,7 @@ title: Memory & App Size
 summary: Finding and fixing memory leaks, image and list memory, bounded caches, and cutting download size with size analysis, split builds, tree shaking, deferred loading, obfuscation and proper iOS measurement.
 level: advanced
 tags: [flutter, memory, leaks, devtools, app-size, release]
+checked: 2026-12-23
 ---
 
 ## Overview

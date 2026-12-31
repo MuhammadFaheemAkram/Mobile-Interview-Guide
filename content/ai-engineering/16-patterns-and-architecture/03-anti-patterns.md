@@ -3,6 +3,7 @@ title: Anti-Patterns
 summary: "Fifteen common mistakes in AI projects, each with the sign that gives it away, the harm it does and the fix, plus how to raise them in a review without a fight."
 level: senior
 tags: [ai, architecture, code-review, reliability, cost]
+checked: 2026-12-23
 ---
 
 ## Overview

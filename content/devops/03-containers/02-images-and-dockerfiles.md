@@ -3,6 +3,7 @@ title: Images and Dockerfiles
 summary: "What an image is made of, why one chown can add 114 MB, and Dockerfiles for Node, Go and Java that build fast, stay small, stop cleanly and leak nothing."
 level: core
 tags: [docker, dockerfile, buildkit, images, multi-stage]
+checked: 2026-12-27
 ---
 
 ## Overview

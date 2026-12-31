@@ -3,6 +3,7 @@ title: Bridgeless Mode & the Event Loop
 summary: What bridgeless mode removed and what replaced it, how a React Native app initialises without the bridge, and how the web-aligned event loop orders tasks, microtasks and rendering updates so that state changes, layout effects and paint behave predictably.
 level: advanced
 tags: [react-native, new-architecture, bridgeless, event-loop, microtasks, runtime-scheduler, uselayouteffect, batching]
+checked: 2026-12-23
 ---
 
 ## Overview

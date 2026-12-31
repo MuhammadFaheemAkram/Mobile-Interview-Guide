@@ -15,6 +15,7 @@ from:
   react-native:
     - performance-debugging/startup-time-bundle-size-and-memory: "A cold start takes 3.5 seconds on a mid-range Android phone. How do you bring it down?"
     - architecture/metro-bundler-and-the-build-pipeline: "What are inline requires and why do they help startup?"
+checked: 2026-12-24
 ---
 
 I don't change anything before I have a number I trust: a cold start, in a release build, on a real mid-range or older phone, repeated enough times to give a median. Then I split it into phases: before my code runs, my own setup, the first frame, and real content on screen. Each phase has a different fix. The most common cause is the same everywhere, which is setup work that the first screen doesn't need.

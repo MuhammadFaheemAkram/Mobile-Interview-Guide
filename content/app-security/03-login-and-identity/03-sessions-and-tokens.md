@@ -3,6 +3,7 @@ title: Sessions and Tokens
 summary: "How a server remembers who you are, how to end that on every device, and how refresh tokens can be rotated so that a thief is noticed and a bad network isn't."
 level: core
 tags: [sessions, cookies, refresh-tokens, logout, session-fixation]
+checked: 2026-12-27
 ---
 
 ## Overview

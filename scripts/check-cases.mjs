@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readCaseFile, toCase } from '../plugins/cases.ts';
+import { checkDay } from './check-day.mjs';
 import { directWay } from '../src/content/cases.ts';
 
 const LIMITS = { title: 50, summary: 130, opening: 900, say: 700, ask: 130, do: 150, why: 480, cause: 420, tell: 900, keep: 160, lesson: 130 };
@@ -44,6 +45,7 @@ export function checkCases(contentDir, topics, tracks, report) {
     for (const key of ['title', 'summary', 'opening']) long(key, item[key], LIMITS[key]);
     if (!LEVELS.includes(item.level)) say('level has to be easy, medium or hard');
     if (!(item.minutes > 0)) say('minutes are missing');
+    checkDay(item.checked, say);
     if (!item.tracks?.length) say('needs at least one track');
     for (const track of item.tracks ?? []) if (!tracks.has(track)) say(`no track "${track}"`);
     if (!(item.topics?.length >= 2 && item.topics.length <= 5)) say('needs two to five topics to read next');

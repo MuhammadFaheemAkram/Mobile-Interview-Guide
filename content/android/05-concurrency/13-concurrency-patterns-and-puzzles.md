@@ -3,6 +3,7 @@ title: Concurrency Patterns & Puzzles
 summary: The coroutine patterns interviewers ask you to write live (debounced search, retry with backoff, timeout races, parallel requests with partial failure, single-flight caching of in-flight requests, rate limiting, polling with cancellation) and 22 "what prints, in which order, does it crash" puzzles on launch and async ordering, start modes, dispatchers, cancellation, exceptions, timeouts and flows.
 level: senior
 tags: [android, kotlin, coroutines, patterns, puzzles, live-coding, flow, cancellation]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Intents, Deep Links & App Links
 summary: How intents are resolved, PendingIntent identity and mutability, deep links versus verified Android App Links, routing links into Compose navigation, intent redirection and other intent attacks, package visibility and the Activity Result APIs.
 level: advanced
 tags: [android, kotlin, intents, pendingintent, deep-links, app-links, navigation, security, activity-result]
+checked: 2026-12-23
 ---
 
 ## Overview

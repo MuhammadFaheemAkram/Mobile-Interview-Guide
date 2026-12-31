@@ -3,6 +3,7 @@ title: Streams
 summary: Single-subscription and broadcast streams, controllers, subscriptions, async generators, transformations, backpressure, RxDart and streams inside BLoC.
 level: core
 tags: [dart, streams, async, rxdart, bloc]
+checked: 2026-12-23
 ---
 
 ## Overview

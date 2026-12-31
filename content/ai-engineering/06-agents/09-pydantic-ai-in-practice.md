@@ -3,6 +3,7 @@ title: Pydantic AI in Practice
 summary: "Typed agents in Python: dependencies, tools, validated output, retries, limits, approvals, streaming through FastAPI, and tests that never call a model."
 level: advanced
 tags: [ai, agents, pydantic-ai, fastapi, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

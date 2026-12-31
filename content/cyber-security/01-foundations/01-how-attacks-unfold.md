@@ -3,6 +3,7 @@ title: How Attacks Unfold
 summary: "The phases between the first login and the damage, the kill chain and MITRE ATT&CK in plain words, what attackers want, and how to turn the map into a list of gaps you can close."
 level: core
 tags: [cyber-security, mitre-attack, kill-chain, dwell-time, detection]
+checked: 2026-12-30
 ---
 
 ## Overview

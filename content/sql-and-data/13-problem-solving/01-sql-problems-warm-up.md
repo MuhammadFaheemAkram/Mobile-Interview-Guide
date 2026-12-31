@@ -3,6 +3,7 @@ title: "SQL Problems: Warm-Up"
 summary: "Fourteen short SQL problems from easy to medium, each with rows to paste, the query in steps, its real output and the extra row that breaks a careless answer."
 level: core
 tags: [sql, postgres, puzzles, interview-practice, joins, window-functions]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Storing Data on the Phone
 summary: "What really stays on a phone after sign-out, which lock protects it in each situation, and how Keychain, Keystore, backups and database files behave when something goes wrong."
 level: core
 tags: [mobile-security, keychain, keystore, backups, encryption, storage]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Dependency Injection & Modularisation
 summary: DI forms, composition roots, containers vs manual DI, SwiftUI environment and swift-dependencies, protocols vs structs of closures, and modularising a large app with Swift Package Manager, interface modules, linking choices and mergeable libraries.
 level: senior
 tags: [architecture, dependency-injection, composition-root, swift-dependencies, spm, modularization, build-times, linking]
+checked: 2026-12-23
 ---
 
 ## Overview

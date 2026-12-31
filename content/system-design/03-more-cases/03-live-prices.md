@@ -4,6 +4,7 @@ summary: "A watchlist whose prices change many times a second. The newest price 
 level: senior
 tags: [system-design, realtime, websocket, backpressure, trading]
 question: "Design a watchlist for stocks and crypto with live prices, where people can also place an order."
+checked: 2026-12-23
 ---
 
 ## Overview

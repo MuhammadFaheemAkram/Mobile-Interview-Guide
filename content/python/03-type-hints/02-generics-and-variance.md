@@ -3,6 +3,7 @@ title: Generics and Variance
 summary: "Type parameters with the modern syntax, bounds and constraints, a typed repository, why list[Dog] is not a list[Animal], and ParamSpec for decorators."
 level: advanced
 tags: [python, typing, generics, variance, paramspec]
+checked: 2026-12-23
 ---
 
 ## Overview

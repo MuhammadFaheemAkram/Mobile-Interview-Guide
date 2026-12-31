@@ -3,6 +3,7 @@ title: The Broken Cluster
 summary: "Twelve Kubernetes faults, each reproduced on a real cluster: what the interviewer says, what you type, the real output, the cause, the fix, and how it stays away."
 level: advanced
 tags: [kubernetes, troubleshooting, kubectl, incidents, interview-practice]
+checked: 2026-12-27
 ---
 
 ## Overview

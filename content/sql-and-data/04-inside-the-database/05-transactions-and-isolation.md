@@ -3,6 +3,7 @@ title: Transactions and Isolation
 summary: "What a transaction sees while others write: snapshots, the five anomalies run in two sessions, serializable with retries, and where MySQL gives another answer."
 level: senior
 tags: [postgres, mysql, transactions, isolation, concurrency]
+checked: 2026-12-30
 ---
 
 ## Overview

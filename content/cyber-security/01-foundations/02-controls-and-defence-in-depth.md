@@ -3,6 +3,7 @@ title: Controls and Defence in Depth
 summary: "What a control really promises, why five layers can be one, how least privilege and zero trust look across a whole company, and what changes once you assume that somebody is already inside."
 level: core
 tags: [cyber-security, controls, defence-in-depth, zero-trust, least-privilege]
+checked: 2026-12-30
 ---
 
 ## Overview

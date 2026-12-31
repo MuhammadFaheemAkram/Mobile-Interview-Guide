@@ -3,6 +3,7 @@ title: Testing Code That Calls Models
 summary: "Most of an AI feature is ordinary code and can be tested in milliseconds: scripted fake models, fake HTTP answers, recordings, prompt tests, a few live checks, and where evals take over."
 level: advanced
 tags: [ai, testing, pytest, fakes, ci]
+checked: 2026-12-23
 ---
 
 ## Overview

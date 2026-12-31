@@ -3,6 +3,7 @@ title: The Event Loop, Microtasks & Timers
 summary: How one JavaScript thread runs everything through tasks and microtasks, how React Native's bridgeless event loop and Hermes schedule promises, timers, setImmediate, requestAnimationFrame and idle callbacks in 0.89, and a dozen print-order puzzles with the reasoning interviewers expect.
 level: advanced
 tags: [javascript, event-loop, microtasks, timers, hermes, setimmediate, requestanimationframe, react-native, concurrency]
+checked: 2026-12-23
 ---
 
 ## Overview

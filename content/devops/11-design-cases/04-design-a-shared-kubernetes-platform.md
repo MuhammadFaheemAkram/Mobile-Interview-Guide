@@ -3,6 +3,7 @@ title: Design a Shared Kubernetes Platform
 summary: "Forty teams, 300 services and six people to run it: how many clusters, what each team gets, what neighbours still share, and how 12 upgrades a year happen without 40 meetings."
 level: senior
 tags: [kubernetes, system-design, multi-tenancy, platform-engineering, cost]
+checked: 2026-12-27
 ---
 
 ## Overview

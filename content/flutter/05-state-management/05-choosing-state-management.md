@@ -3,6 +3,7 @@ title: Choosing State Management
 summary: GetX, MobX, signals and the official MVVM guide, a detailed comparison, a decision framework by team and app, and how to migrate or mix solutions in a large codebase.
 level: senior
 tags: [flutter, state-management, architecture, getx, mobx, signals, mvvm, migration]
+checked: 2026-12-23
 ---
 
 ## Overview

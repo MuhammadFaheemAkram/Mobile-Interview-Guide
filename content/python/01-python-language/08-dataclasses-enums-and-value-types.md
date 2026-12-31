@@ -3,6 +3,7 @@ title: Dataclasses, Enums and Value Types
 summary: "What @dataclass generates and what it does not check, how Enum members behave, and how to choose between dataclass, NamedTuple, TypedDict, attrs and Pydantic."
 level: core
 tags: [python, dataclasses, enum, value-objects]
+checked: 2026-12-23
 ---
 
 ## Overview

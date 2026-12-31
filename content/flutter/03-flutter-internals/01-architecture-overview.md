@@ -3,6 +3,7 @@ title: Architecture Overview
 summary: Why Flutter draws every pixel itself, the framework, engine and embedder layers, the threads, and how one frame travels from vsync to the GPU.
 level: core
 tags: [flutter, architecture, engine, embedder, threads, rendering]
+checked: 2026-12-23
 ---
 
 ## Overview

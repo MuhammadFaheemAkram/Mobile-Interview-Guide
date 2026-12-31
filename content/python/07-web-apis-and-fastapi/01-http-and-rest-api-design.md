@@ -3,6 +3,7 @@ title: HTTP and REST API Design
 summary: "What HTTP methods, status codes, headers and ETags promise, and how to design an API that mobile clients can use, cache and retry safely."
 level: core
 tags: [http, rest, api-design, caching, etag, graphql, grpc]
+checked: 2026-12-23
 ---
 
 ## Overview

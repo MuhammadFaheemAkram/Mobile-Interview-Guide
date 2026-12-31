@@ -15,6 +15,7 @@ from:
   react-native:
     - architecture/how-react-native-works: "What happens to the app when the JS thread is blocked for two seconds?"
     - concurrency-threading/offloading-work-worklets-and-background-tasks: "What is a worklet, and what are the runtimes it can run on?"
+checked: 2026-12-24
 ---
 
 One thread owns the screen, and it has about 8 ms per frame at 120 Hz for everything. So I split the work in two. Waiting, such as network and disk, is asynchronous already and needs no thread of mine. Computing, such as parsing a large file, has to run somewhere else, and only the finished result comes back to the UI.

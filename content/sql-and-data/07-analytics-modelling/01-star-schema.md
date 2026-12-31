@@ -3,6 +3,7 @@ title: The Star Schema
 summary: "Facts, dimensions and grain, built step by step from an online shop's tables: which row means what, how two facts meet without doubling money, and when one wide table is enough."
 level: core
 tags: [star-schema, dimensional-modelling, facts, dimensions, grain, warehouse]
+checked: 2026-12-30
 ---
 
 ## Overview

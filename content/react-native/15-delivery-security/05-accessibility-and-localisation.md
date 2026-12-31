@@ -3,6 +3,7 @@ title: Accessibility & Localisation
 summary: How React Native maps accessibility props to VoiceOver and TalkBack, role and aria-* props versus the older accessibility* props, grouping, state, actions, focus and announcements with AccessibilityInfo, font scaling, reduce motion, testing, and localisation with i18next, Lingui and expo-localization, including plurals, Hermes Intl gaps, right-to-left layout and per-app languages.
 level: advanced
 tags: [react-native, accessibility, a11y, voiceover, talkback, aria, accessibilityinfo, font-scaling, i18n, localisation, i18next, lingui, expo-localization, rtl, intl]
+checked: 2026-12-23
 ---
 
 ## Overview

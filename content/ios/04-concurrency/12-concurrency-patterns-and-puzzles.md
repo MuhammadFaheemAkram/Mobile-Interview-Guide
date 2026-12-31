@@ -3,6 +3,7 @@ title: Concurrency Patterns & Puzzles
 summary: The patterns interviewers ask you to write live (debounce, throttle, single-flight token refresh, de-duplication, retry, timeout, bounded parallelism, producer and consumer, cancellable loading, polling) and the output-order puzzles that test GCD and Swift concurrency semantics.
 level: senior
 tags: [swift, concurrency, patterns, puzzles, live-coding, gcd, actors, cancellation]
+checked: 2026-12-23
 ---
 
 ## Overview

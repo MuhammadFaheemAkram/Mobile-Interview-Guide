@@ -3,6 +3,7 @@ title: Transactions, Isolation and Locking
 summary: "What Postgres guarantees when two requests change the same data, and how to prevent lost updates, deadlocks and double bookings from SQLAlchemy."
 level: senior
 tags: [postgres, sqlalchemy, transactions, locking, concurrency]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: TurboModules & Codegen
 summary: How the New Architecture finds, loads and calls native modules through JSI, what Codegen generates from a typed TypeScript spec, how C++ TurboModules share one implementation across platforms, and how old modules keep working through the interop layer.
 level: advanced
 tags: [react-native, new-architecture, turbomodules, codegen, jsi, native-modules, cpp, interop]
+checked: 2026-12-23
 ---
 
 ## Overview

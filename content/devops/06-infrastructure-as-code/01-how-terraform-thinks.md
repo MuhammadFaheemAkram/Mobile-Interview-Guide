@@ -3,6 +3,7 @@ title: How Terraform Thinks
 summary: "How a plan is made from three sources, what decides the order and the word destroy, and why count and for_each behave so differently."
 level: core
 tags: [terraform, iac, plan, state, for-each]
+checked: 2026-12-27
 ---
 
 ## Overview

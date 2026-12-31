@@ -3,6 +3,7 @@ title: The Data Model and Dunder Methods
 summary: "How len(), ==, in, + and dict lookups call methods on your class, and the contracts you must keep when you write those methods."
 level: core
 tags: [python, data-model, dunder, hashing]
+checked: 2026-12-23
 ---
 
 ## Overview

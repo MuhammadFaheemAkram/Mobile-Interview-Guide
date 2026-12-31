@@ -3,6 +3,7 @@ title: GCD Groups, Barriers, Semaphores, Work Items & Sources
 summary: Coordinating work with DispatchGroup, reader-writer access with barriers, semaphores and their dangers, cancellable work items and debouncing, dispatch sources, asyncAfter, concurrentPerform and DispatchIO.
 level: advanced
 tags: [ios, gcd, dispatch-group, barrier, semaphore, dispatch-work-item, dispatch-source, concurrency]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: "Design a Video Streaming App: Catalogue, HLS Playback and Downloads"
 summary: Catalogue browsing, HLS playback with AVPlayer and adaptive bitrate, offline downloads with AVAssetDownloadURLSession, FairPlay DRM, picture in picture and AirPlay, resume position sync, quality-of-experience analytics, CDN behaviour seen from the client, and memory and thermal limits.
 level: senior
 tags: [system-design, video, hls, avfoundation, avplayer, fairplay, downloads, picture-in-picture, airplay]
+checked: 2026-12-23
 ---
 
 ## Overview

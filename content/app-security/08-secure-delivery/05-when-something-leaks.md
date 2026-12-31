@@ -3,6 +3,7 @@ title: When Something Leaks
 summary: "The first hours for a product team: a key in a public repository, a report that customers can see each other's data, a hole in a library on Friday. What to stop, what to save, whom to tell."
 level: senior
 tags: [incident, leaked-key, evidence, gdpr, response]
+checked: 2026-12-27
 ---
 
 ## Overview

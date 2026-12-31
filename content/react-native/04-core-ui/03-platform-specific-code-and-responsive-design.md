@@ -3,6 +3,7 @@ title: Platform-Specific Code and Responsive Design
 summary: Platform.OS and Platform.select, platform file extensions and how Metro and TypeScript resolve them, window dimensions versus screen, PixelRatio and font scaling, platform font differences, orientation and Android 17's large-screen rules, tablets and foldables with breakpoints, safe areas in landscape, and right-to-left layout.
 level: core
 tags: [react-native, platform, responsive, dimensions, pixelratio, fonts, orientation, tablets, foldables, rtl]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: The SQL Behind the ORM
 summary: "Enough SQL to read what SQLAlchemy sends and to pass the SQL round: joins, grouping, NULL logic, CTEs, window functions and upserts, with the ORM version first."
 level: core
 tags: [sql, sqlalchemy, postgres, joins, window-functions, cte]
+checked: 2026-12-23
 ---
 
 ## Overview

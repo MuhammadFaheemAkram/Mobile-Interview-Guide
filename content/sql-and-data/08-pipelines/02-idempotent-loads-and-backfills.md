@@ -3,6 +3,7 @@ title: Idempotent Loads and Backfills
 summary: "How to write a load that can run twice, late or beside itself without wrong numbers, what to do with rows that arrive days later, and how to rebuild history without harm."
 level: core
 tags: [idempotency, backfill, late-data, merge, partitions, pipelines]
+checked: 2026-12-30
 ---
 
 ## Overview

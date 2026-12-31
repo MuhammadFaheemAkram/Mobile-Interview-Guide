@@ -3,6 +3,7 @@ title: The Customer Case Round
 summary: "A vague client problem, a person who plays the client, and 45 to 60 minutes: what is scored, a method with a clock, a full worked dialogue, and how to deliver bad news."
 level: senior
 tags: [ai, interview, career, forward-deployed, clients, communication]
+checked: 2026-12-27
 ---
 
 ## Overview

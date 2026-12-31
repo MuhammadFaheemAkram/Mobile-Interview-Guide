@@ -3,6 +3,7 @@ title: "Logs, Metrics and Traces"
 summary: "What each signal can and can't answer, why one label can sink a metrics server, which fields a log line needs, and how to keep the bill in hand."
 level: core
 tags: [observability, logs, metrics, tracing, cardinality]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Scripting and Take-Home Projects
 summary: "Six scripting tasks as interviewers grow them step by step, with tested bash and Python, and three take-home projects with what a reviewer opens first, what costs points and how to use four hours."
 level: advanced
 tags: [scripting, bash, python, take-home, interview-practice]
+checked: 2026-12-27
 ---
 
 ## Overview

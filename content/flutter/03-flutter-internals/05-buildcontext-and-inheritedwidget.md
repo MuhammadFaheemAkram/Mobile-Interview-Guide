@@ -3,6 +3,7 @@ title: BuildContext and InheritedWidget
 summary: What a context really is, how of(context) lookups work in O(1), dependency registration, InheritedModel aspects, and using context safely across async gaps.
 level: advanced
 tags: [flutter, buildcontext, inheritedwidget, inheritedmodel, provider, riverpod]
+checked: 2026-12-23
 ---
 
 ## Overview

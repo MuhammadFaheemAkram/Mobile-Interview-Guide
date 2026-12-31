@@ -3,6 +3,7 @@ title: Scaling Postgres
 summary: "The order in which to scale a Postgres database, from fixing queries to replicas, partitions and shards, and how to survive a lost server or a wrong DELETE."
 level: senior
 tags: [postgres, scaling, replication, partitioning, backups, sqlalchemy]
+checked: 2026-12-23
 ---
 
 ## Overview

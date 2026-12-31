@@ -3,6 +3,7 @@ title: Theming, Responsive and Adaptive UI
 summary: Material 3 theming with ColorScheme and ThemeExtension, the material_ui and cupertino_ui packages, design systems and white-label brands, breakpoints, foldables, text scaling and insets.
 level: advanced
 tags: [flutter, theming, material3, design-system, responsive, adaptive]
+checked: 2026-12-23
 ---
 
 ## Overview

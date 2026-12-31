@@ -3,6 +3,7 @@ title: How to Use This Guide
 summary: "Four jobs around data and what their interviews ask, a small shop database to practise on, plans for 1 day, 1, 4 and 8 weeks, and one way to solve an SQL question aloud."
 level: core
 tags: [sql, data-engineering, interview, study-plan, career]
+checked: 2026-12-30
 ---
 
 ## Overview

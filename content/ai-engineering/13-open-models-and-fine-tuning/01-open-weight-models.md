@@ -3,6 +3,7 @@ title: Open-Weight Models
 summary: "What you get when you download a model, how licences differ, how to calculate the memory it needs, and the sum that shows when running it yourself pays."
 level: core
 tags: [ai, open-weights, licences, ollama, llama-cpp, self-hosting]
+checked: 2026-12-23
 ---
 
 ## Overview

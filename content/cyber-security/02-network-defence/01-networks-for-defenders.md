@@ -3,6 +3,7 @@ title: Networks for Defenders
 summary: "What a network looks like to the person who must find the intruder in it: who normally talks to whom, which ports matter, what a flow record says, and why the place where you listen decides what you can see."
 level: core
 tags: [network-security, flow-logs, monitoring, zeek, ids, nat]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Agents That Talk to Other Agents
 summary: "Your agent needs an answer from another company's agent: what the A2A protocol settles, and the parts it leaves to you, from lost answers and circles to trust, contracts and the bill."
 level: advanced
 tags: [ai, agents, a2a, protocols, contracts, tracing]
+checked: 2026-12-31
 ---
 
 ## Overview

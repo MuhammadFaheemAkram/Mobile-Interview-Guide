@@ -3,6 +3,7 @@ title: Structural Patterns
 summary: "Seven ways to put objects together: adapter, decorator, facade, proxy, composite, bridge and flyweight, each with the short Python form, a backend example and the moment to leave it out."
 level: advanced
 tags: [python, design-patterns, adapter, decorator, facade, proxy, composition]
+checked: 2026-12-23
 ---
 
 ## Overview

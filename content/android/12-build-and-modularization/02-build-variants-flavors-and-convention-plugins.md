@@ -3,6 +3,7 @@ title: Build Variants, Flavors & Convention Plugins
 summary: Build types, product flavors and dimensions, source set merging, BuildConfig and resValues under AGP 9, manifest placeholders, the androidComponents variant API, and convention plugins in an included build-logic.
 level: advanced
 tags: [android, gradle, agp, build-variants, product-flavors, convention-plugins, build-logic, variant-api]
+checked: 2026-12-23
 ---
 
 ## Overview

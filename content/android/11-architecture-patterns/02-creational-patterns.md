@@ -3,6 +3,7 @@ title: Creational Design Patterns
 summary: Singleton (Kotlin object, thread safety and why DI is better), factory method, abstract factory, builder and why named arguments often replace it, prototype, object pool, and static factory functions, each with practical Android examples.
 level: advanced
 tags: [android, kotlin, design-patterns, creational, singleton, factory, builder, prototype, object-pool]
+checked: 2026-12-23
 ---
 
 ## Overview

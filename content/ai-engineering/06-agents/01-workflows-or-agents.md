@@ -3,6 +3,7 @@ title: Workflows or Agents
 summary: "The difference between a fixed workflow and an agent, how to choose with four questions, and the reliability, cost and speed maths behind the choice."
 level: core
 tags: [ai, agents, workflows, architecture, cost]
+checked: 2026-12-23
 ---
 
 ## Overview

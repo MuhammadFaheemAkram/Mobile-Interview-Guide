@@ -9,6 +9,7 @@ joins:
   android: system-design/design-video-streaming-app
   react-native: system-design/design-video-streaming-app
   python: system-design/design-a-media-upload-and-processing-pipeline
+checked: 2026-12-23
 ---
 
 ## Overview

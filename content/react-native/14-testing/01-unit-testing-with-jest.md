@@ -3,6 +3,7 @@ title: Unit Testing with Jest
 summary: How Jest runs React Native code in Node with the @react-native/jest-preset (0.85+), how module mocking, fake timers and async tests really work, and how to unit test pure logic, hooks, stores and native module boundaries.
 level: core
 tags: [react-native, testing, jest, unit-tests, mocking, fake-timers, hooks, typescript]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Rapid-Fire Revision
 summary: "About 120 short questions with answers of one to three sentences, in the order of the track, plus the defaults, numbers and small snippets to have ready before a call."
 level: core
 tags: [revision, flashcards, python, fastapi, sqlalchemy, postgres]
+checked: 2026-12-23
 ---
 
 ## Overview

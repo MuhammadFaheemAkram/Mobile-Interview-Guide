@@ -3,6 +3,7 @@ title: pytest Fundamentals
 summary: "How pytest finds and runs tests: assert rewriting, fixtures and their scopes, conftest, parametrize, markers, the built-in fixtures and a strict configuration."
 level: core
 tags: [testing, pytest, fixtures, parametrize]
+checked: 2026-12-23
 ---
 
 ## Overview

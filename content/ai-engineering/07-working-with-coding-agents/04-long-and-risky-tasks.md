@@ -3,6 +3,7 @@ title: Long and Risky Tasks
 summary: "How to let a coding agent work for an hour or a night: permission modes, sandboxes, worktrees, progress notes, stop conditions, the keys it must never hold, and recovery after a bad run."
 level: senior
 tags: [ai, coding-agents, security, sandbox, git, ci-cd, signing]
+checked: 2026-12-27
 ---
 
 ## Overview

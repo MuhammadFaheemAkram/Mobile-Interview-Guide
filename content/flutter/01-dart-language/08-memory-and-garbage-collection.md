@@ -3,6 +3,7 @@ title: Memory Management & Garbage Collection
 summary: The Dart VM heap per isolate, the generational scavenger and mark-sweep/compact collectors, why widgets are cheap, real Flutter leak patterns, weak references and finalizers, tooling, and how it compares to ARC and ART.
 level: senior
 tags: [dart, memory, garbage-collection, isolates, leaks, devtools, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

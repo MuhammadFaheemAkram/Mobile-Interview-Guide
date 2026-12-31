@@ -3,6 +3,7 @@ title: Streaming Responses
 summary: "Show the answer while the model writes it: provider events, SSE through FastAPI to Flutter and iOS, stopping when the user leaves, errors in mid-stream and saving the result."
 level: advanced
 tags: [ai, streaming, sse, fastapi, flutter, ios]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Design a Mobile Personal Assistant
 summary: "A phone assistant for calendar, mail and reminders: what runs on the device, what runs on the server, which actions need a yes, and what happens offline."
 level: senior
 tags: [ai, system-design, mobile, agents, memory, approvals, on-device]
+checked: 2026-12-23
 ---
 
 ## Overview

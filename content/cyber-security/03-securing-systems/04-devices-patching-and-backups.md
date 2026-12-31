@@ -3,6 +3,7 @@ title: "Devices, Patching and Backups"
 summary: "Knowing every machine you own, updating it before somebody uses the hole, and keeping one copy of the data that an attacker with admin rights can't delete."
 level: core
 tags: [inventory, mdm, patching, backup, ransomware]
+checked: 2026-12-30
 ---
 
 ## Overview

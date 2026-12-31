@@ -3,6 +3,7 @@ title: Retain Cycles & Leak Debugging
 summary: The cycles that leak real iOS apps, how to choose between weak and unowned, and how to find leaks with the Memory Graph, Instruments and automated tests.
 level: advanced
 tags: [swift, arc, retain-cycle, memory-leak, closures, combine, instruments, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

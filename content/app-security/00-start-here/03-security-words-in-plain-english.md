@@ -3,6 +3,7 @@ title: Security Words in Plain English
 summary: "About 100 application security terms in one or two plain sentences each, grouped by theme with the topic that explains them, and 14 questions about words that interviewers ask you to tell apart."
 level: core
 tags: [application-security, glossary, vocabulary, communication]
+checked: 2026-12-27
 ---
 
 ## Overview

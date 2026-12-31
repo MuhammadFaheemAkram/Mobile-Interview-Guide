@@ -3,6 +3,7 @@ title: Forms, TextInput & the Keyboard
 summary: How TextInput synchronises native text with React state, controlled versus uncontrolled inputs, building validated forms with react-hook-form and zod, focus chains and submitBehavior, and handling the keyboard on both platforms with react-native-keyboard-controller.
 level: advanced
 tags: [react-native, forms, textinput, keyboard, react-hook-form, zod, accessibility]
+checked: 2026-12-23
 ---
 
 ## Overview

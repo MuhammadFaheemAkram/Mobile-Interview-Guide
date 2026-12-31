@@ -3,6 +3,7 @@ title: Testing Strategy & Unit Tests
 summary: The Flutter test pyramid, testing async code, mocks vs fakes, testing Bloc and Riverpod, coverage and TDD in practice.
 level: core
 tags: [flutter, testing, unit-tests, mocktail, bloc-test, riverpod, coverage, tdd]
+checked: 2026-12-23
 ---
 
 ## Overview

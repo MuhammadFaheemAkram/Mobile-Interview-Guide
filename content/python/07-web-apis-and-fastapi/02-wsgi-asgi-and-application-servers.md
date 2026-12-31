@@ -3,6 +3,7 @@ title: WSGI, ASGI and Application Servers
 summary: "How a Python web app is called by its server, what workers, threads and the event loop each do, and how to size, proxy and stop them safely."
 level: advanced
 tags: [asgi, wsgi, uvicorn, gunicorn, deployment, workers]
+checked: 2026-12-23
 ---
 
 ## Overview

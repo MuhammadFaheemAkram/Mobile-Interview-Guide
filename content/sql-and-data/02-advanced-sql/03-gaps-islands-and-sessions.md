@@ -3,6 +3,7 @@ title: Gaps, Islands and Sessions
 summary: "How SQL finds what belongs together in time: streaks, sessions from events, missing days, status periods, retention and funnels, all from one idea: mark the start, then count the marks."
 level: advanced
 tags: [sql, postgres, window-functions, sessions, retention, funnel]
+checked: 2026-12-30
 ---
 
 ## Overview

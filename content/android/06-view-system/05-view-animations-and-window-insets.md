@@ -3,6 +3,7 @@ title: View Animations, Transitions & Window Insets
 summary: Legacy view animations versus property animators, ValueAnimator, ObjectAnimator, ViewPropertyAnimator, interpolators and springs, MotionLayout, the transitions framework, window insets and edge-to-edge with IME handling, and how themes, styles and dark theme resolve in Views.
 level: advanced
 tags: [android, kotlin, views, animation, valueanimator, motionlayout, transitions, window-insets, edge-to-edge, ime, themes, dark-theme]
+checked: 2026-12-23
 ---
 
 ## Overview

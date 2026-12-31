@@ -3,6 +3,7 @@ title: Behavioural Questions with STAR
 summary: "A story bank for AI work, 15 behavioural questions with invented sample answers to adapt, an honest answer to 'you have no AI title yet' and good questions to ask back."
 level: senior
 tags: [ai, behavioural, star, communication, career]
+checked: 2026-12-23
 ---
 
 ## Overview

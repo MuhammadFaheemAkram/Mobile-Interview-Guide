@@ -3,6 +3,7 @@ title: Profiling and Measuring
 summary: "How to find where Python time and memory go: clocks, timeit, cProfile, sampling profilers, flame graphs, safe profiling in production, and benchmarks that lie."
 level: advanced
 tags: [python, performance, profiling, benchmarking]
+checked: 2026-12-23
 ---
 
 ## Overview

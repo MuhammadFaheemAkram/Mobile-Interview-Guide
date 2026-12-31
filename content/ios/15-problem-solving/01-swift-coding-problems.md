@@ -3,6 +3,7 @@ title: Swift Coding Problems
 summary: Twenty-five classic algorithm and data-structure problems solved in idiomatic Swift, with the collection costs, String rules and talking points that a Swift coding round tests.
 level: core
 tags: [swift, coding, algorithms, data-structures, collections, strings, live-coding]
+checked: 2026-12-23
 ---
 
 ## Overview

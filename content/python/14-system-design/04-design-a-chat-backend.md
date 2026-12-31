@@ -3,6 +3,7 @@ title: Design a Chat Backend
 summary: "Design the server side of a messaging app: order numbers per conversation, retries without duplicates, WebSocket gateways and fan-out, receipts as watermarks, sync after offline time and push."
 level: senior
 tags: [system-design, chat, websocket, redis, sqlalchemy, realtime]
+checked: 2026-12-23
 ---
 
 ## Overview

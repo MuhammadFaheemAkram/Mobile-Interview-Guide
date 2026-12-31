@@ -3,6 +3,7 @@ title: Initialisation, Access Control and Extensions
 summary: Two-phase class initialisation, initialiser inheritance, lazy and observed properties, static versus class members, access levels including package, what extensions cannot do, and synthesised conformances.
 level: core
 tags: [swift, initializers, access-control, extensions, lazy, property-observers, codable, modules]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Relational Modelling and Postgres Types
 summary: "How to turn a business into tables, keys and constraints, which Postgres type to pick for each column, and how to say it all as SQLAlchemy models."
 level: core
 tags: [postgres, sqlalchemy, data-modelling, constraints, uuid, jsonb]
+checked: 2026-12-23
 ---
 
 ## Overview

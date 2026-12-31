@@ -3,6 +3,7 @@ title: Rapid-Fire Revision
 summary: Over 110 short Flutter and Dart questions with one-to-three sentence answers, grouped by area, for the night before the interview.
 level: core
 tags: [revision, flashcards, dart, flutter, rapid-fire]
+checked: 2026-12-23
 ---
 
 ## Overview

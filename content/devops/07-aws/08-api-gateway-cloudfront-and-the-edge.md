@@ -3,6 +3,7 @@ title: "API Gateway, CloudFront and the Edge"
 summary: "The way of a request from the phone to your code on AWS: Route 53, certificates, CloudFront, the firewall, ALB or API Gateway, and the timeout that each of them brings."
 level: advanced
 tags: [aws, cloudfront, api-gateway, route53, alb, waf]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: "Design an Offline-First Field Service App in React Native"
 summary: A technician app that works for days without a network, built on a local SQLite database as the source of truth, a transactional outbox, delta sync with cursors and tombstones, field-level conflict rules, a resumable photo pipeline that runs natively in the background, server-defined forms that autosave, safe schema migrations under OTA, and the JS-thread limits that shape all of it.
 level: senior
 tags: [system-design, offline-first, sync, sqlite, outbox, conflict-resolution, attachments, background-tasks, forms, migrations, react-native]
+checked: 2026-12-23
 ---
 
 ## Overview

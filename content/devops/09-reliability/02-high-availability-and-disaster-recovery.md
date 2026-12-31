@@ -3,6 +3,7 @@ title: High Availability and Disaster Recovery
 summary: "What another nine really costs, why three copies don't replace a backup, how to choose between four recovery plans, and the failover steps that break the first time you try them."
 level: senior
 tags: [reliability, high-availability, disaster-recovery, backup, rto-rpo, failover]
+checked: 2026-12-27
 ---
 
 ## Overview

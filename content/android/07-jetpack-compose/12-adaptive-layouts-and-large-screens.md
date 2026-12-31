@@ -3,6 +3,7 @@ title: Adaptive Layouts, Large Screens & Edge-to-Edge
 summary: Window size classes, Material 3 adaptive scaffolds, foldable postures, the Android 17 rule that large-screen apps can no longer lock orientation or resizability, multi-window and desktop windowing, edge-to-edge and insets in Compose, and keyboard and mouse input.
 level: senior
 tags: [android, kotlin, compose, adaptive, large-screens, foldables, window-size-class, insets, edge-to-edge]
+checked: 2026-12-23
 ---
 
 ## Overview

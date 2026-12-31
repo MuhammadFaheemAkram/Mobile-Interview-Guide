@@ -3,6 +3,7 @@ title: StatefulWidget Lifecycle and setState
 summary: Every State lifecycle method in order, what setState really does, deactivate vs dispose, app lifecycle, state restoration and keep-alive.
 level: core
 tags: [flutter, stateful-widget, lifecycle, setstate, app-lifecycle, restoration]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Privileged Access and Secrets
 summary: "How to count everyone who can become an administrator, give strong rights for an hour instead of for ever, replace shared SSH keys with certificates that end by themselves, and keep the secrets of machines under control."
 level: advanced
 tags: [privileged-access, just-in-time, pam, ssh, secrets]
+checked: 2026-12-30
 ---
 
 ## Overview

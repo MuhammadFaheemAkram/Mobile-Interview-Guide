@@ -3,6 +3,7 @@ title: Rows, Columns and Analytics
 summary: "Why a report that is slow in Postgres can be thirty times faster in a column store with the same rows: what is read, how columns compress, what vectorised execution does, and what you give up."
 level: core
 tags: [olap, columnar, duckdb, compression, analytics]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: LoRA and Training Data
 summary: "How a small adapter changes a large model, built in numpy, then the part that decides success: dataset format, quality, splits, overfitting, a training config read line by line, and shipping."
 level: advanced
 tags: [ai, lora, qlora, training-data, overfitting, peft, trl]
+checked: 2026-12-23
 ---
 
 ## Overview

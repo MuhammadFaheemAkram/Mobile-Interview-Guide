@@ -3,6 +3,7 @@ title: Deployment Strategies and Rollback
 summary: "Rolling, blue-green, canary and shadow: what each protects you from, how a machine decides to go back, and why data is the part that never rolls back."
 level: senior
 tags: [ci-cd, deployment, canary, blue-green, rollback]
+checked: 2026-12-27
 ---
 
 ## Overview

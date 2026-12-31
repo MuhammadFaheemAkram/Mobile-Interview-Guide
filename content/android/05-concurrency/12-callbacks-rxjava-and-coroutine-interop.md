@@ -3,6 +3,7 @@ title: Callbacks, RxJava & Coroutine Interop
 summary: Wrapping one-shot callbacks with suspendCancellableCoroutine and listeners with callbackFlow, bridging futures and Play Services Tasks, exposing coroutines to Java, the RxJava essentials interviewers still ask (types, schedulers, subscribeOn versus observeOn, disposables, backpressure), mapping Rx operators to Flow, kotlinx-coroutines-rx3, and a migration strategy for a large Rx codebase.
 level: advanced
 tags: [android, kotlin, coroutines, callbackflow, rxjava, interop, migration, futures]
+checked: 2026-12-23
 ---
 
 ## Overview

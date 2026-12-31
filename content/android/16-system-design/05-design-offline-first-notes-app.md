@@ -3,6 +3,7 @@ title: Design an Offline-First Notes App
 summary: A Keep-style notes app on Android phones, tablets and ChromeOS that works offline for weeks and syncs across devices, with Room as the single source of truth, field-level change tracking with hybrid logical clocks, a WorkManager sync engine under Doze and job quotas, conflicts and tombstones, attachments, FTS search, reminders under exact-alarm rules, Glance widgets, encrypted notes and the Auto Backup trap.
 level: senior
 tags: [android, kotlin, system-design, offline-first, sync, room, workmanager, fcm, conflict-resolution, glance]
+checked: 2026-12-23
 ---
 
 ## Overview

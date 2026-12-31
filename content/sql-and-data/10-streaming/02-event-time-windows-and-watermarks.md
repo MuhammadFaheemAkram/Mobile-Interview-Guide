@@ -3,6 +3,7 @@ title: Event Time, Windows and Watermarks
 summary: "When may a program say 'this hour is finished' if phones send their events days later? Windows, watermarks, late events and state, run in Spark and Flink with the same twelve events."
 level: advanced
 tags: [streaming, event-time, windows, watermarks, spark, flink]
+checked: 2026-12-30
 ---
 
 ## Overview

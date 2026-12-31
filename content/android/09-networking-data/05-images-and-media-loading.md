@@ -3,6 +3,7 @@ title: Images & Media Loading
 summary: How image libraries fetch, decode, size and cache bitmaps (Coil 3 and Glide), the Bitmap memory maths, hardware bitmaps, image formats, list performance and prefetching, plus Media3 ExoPlayer and MediaSession basics.
 level: advanced
 tags: [android, kotlin, images, coil, glide, bitmap, compose, media3, exoplayer, mediasession, caching]
+checked: 2026-12-23
 ---
 
 ## Overview

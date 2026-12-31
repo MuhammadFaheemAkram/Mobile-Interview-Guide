@@ -3,6 +3,7 @@ title: The Observation Framework
 summary: What the @Observable macro generates, how per-property tracking works, @Bindable, withObservationTracking, the Observations sequence, UIKit tracking and migrating from ObservableObject.
 level: advanced
 tags: [swiftui, observation, observable, macros, bindable, uikit, performance, concurrency]
+checked: 2026-12-23
 ---
 
 ## Overview

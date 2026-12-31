@@ -747,6 +747,15 @@ function MockCheck({ platform, mock }: { platform: Platform; mock: Mock }) {
                   </div>
                 )}
                 <FullAnswer key={item.id} id={item.id} topic={item.topic} number={item.number} summary={item.kind === 'story' ? 'Show how to answer it' : 'Show the full answer'} />
+                {item.kind === 'story' && (
+                  <p className={muted}>
+                    A story you can use again?{' '}
+                    <Link to="/stories" className="text-link">
+                      Write it down in short notes
+                    </Link>
+                    . Your interview stays open.
+                  </p>
+                )}
               </>
             )}
           </div>

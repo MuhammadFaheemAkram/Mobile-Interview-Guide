@@ -3,6 +3,7 @@ title: App and Scene Lifecycle
 summary: What happens from a tap on the icon to the first frame, the app and scene states, app delegate versus scene delegate, SwiftUI scenePhase, termination, jetsam and state restoration.
 level: core
 tags: [lifecycle, uiscene, uiapplication, swiftui, launch, jetsam, state-restoration]
+checked: 2026-12-23
 ---
 
 ## Overview

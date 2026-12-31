@@ -3,6 +3,7 @@ title: NumPy and pandas for Backend Engineers
 summary: "Why arrays beat lists, how vectorisation, broadcasting, views and dtypes work, the pandas 3 basics a backend needs, and when the database should do the job instead."
 level: advanced
 tags: [python, numpy, pandas, data, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

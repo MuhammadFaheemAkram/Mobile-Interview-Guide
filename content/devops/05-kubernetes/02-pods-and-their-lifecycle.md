@@ -3,6 +3,7 @@ title: Pods and Their Lifecycle
 summary: "How a pod starts, proves that it works, stops without losing requests and dies: probes, sidecars, exit codes, graceful shutdown, eviction, and the order in which each happens."
 level: core
 tags: [kubernetes, pods, probes, graceful-shutdown, sidecars, eviction]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Pagination, Idempotency, Versioning and Rate Limits
 summary: "How to page large lists with a cursor, make a POST safe to retry, change an API without breaking old apps, and limit traffic fairly."
 level: advanced
 tags: [api-design, pagination, idempotency, versioning, rate-limiting, sqlalchemy]
+checked: 2026-12-23
 ---
 
 ## Overview

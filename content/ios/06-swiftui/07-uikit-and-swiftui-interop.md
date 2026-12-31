@@ -3,6 +3,7 @@ title: UIKit and SwiftUI Interop
 summary: Hosting SwiftUI in UIKit and UIKit in SwiftUI, the representable lifecycle and coordinators, sizing on both sides, shared state with Observation, and a migration strategy for a large UIKit app.
 level: senior
 tags: [swiftui, uikit, interop, uihostingcontroller, representable, migration, observation]
+checked: 2026-12-23
 ---
 
 ## Overview

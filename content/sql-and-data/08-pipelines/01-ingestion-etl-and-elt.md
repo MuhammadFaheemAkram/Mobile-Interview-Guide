@@ -3,6 +3,7 @@ title: "Ingestion, ETL and ELT"
 summary: "How data gets out of shops, APIs and files into a warehouse, why an incremental load quietly loses rows, and the overlap, upsert and count that repair it."
 level: core
 tags: [ingestion, etl, elt, incremental-load, watermark, apis, files]
+checked: 2026-12-30
 ---
 
 ## Overview

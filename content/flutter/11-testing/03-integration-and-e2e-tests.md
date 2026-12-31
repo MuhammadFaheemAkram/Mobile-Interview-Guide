@@ -3,6 +3,7 @@ title: Integration & End-to-End Tests
 summary: integration_test and Patrol on real devices, device farms, flakiness, test data control, performance tracing, API contract tests and running E2E at team scale.
 level: advanced
 tags: [flutter, testing, integration-test, e2e, patrol, firebase-test-lab, ci, flaky-tests]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: "Queues, Events and Workflows"
 summary: "SQS, SNS, EventBridge, Kinesis and Step Functions: which one for which sentence, what the visibility timeout really promises, and what to do with a message that never works."
 level: advanced
 tags: [aws, sqs, sns, eventbridge, kinesis, step-functions]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Compose UI Tests & Espresso
 summary: How Compose UI tests find, act on and wait for semantics nodes, the move to StandardTestDispatcher in the v2 test APIs, testing screens with fake state, and when to use Espresso, UI Automator, interop tests and accessibility checks.
 level: advanced
 tags: [android, kotlin, testing, compose, espresso, ui-automator, semantics, accessibility]
+checked: 2026-12-23
 ---
 
 ## Overview

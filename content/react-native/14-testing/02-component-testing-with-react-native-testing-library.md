@@ -3,6 +3,7 @@ title: Component Testing with React Native Testing Library
 summary: How React Native Testing Library 14 renders host-only trees in Node, why render, fireEvent and userEvent are async, how to query by role and label, wait for async UI, and test screens with navigation, state libraries and an MSW-mocked network.
 level: advanced
 tags: [react-native, testing, rntl, testing-library, user-event, msw, react-navigation, expo-router, accessibility]
+checked: 2026-12-23
 ---
 
 ## Overview

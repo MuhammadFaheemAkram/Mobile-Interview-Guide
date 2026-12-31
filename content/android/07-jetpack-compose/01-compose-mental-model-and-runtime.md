@@ -3,6 +3,7 @@ title: The Compose Mental Model & Runtime
 summary: What declarative UI means in Compose, what the compiler plugin does to a composable function, how the slot table, groups and positional memoization work, how the Recomposer turns state changes into frames, the three phases, the Applier and LayoutNode tree, and why the runtime is not tied to Android.
 level: advanced
 tags: [android, kotlin, compose, runtime, compiler-plugin, slot-table, recomposer, applier, layoutnode]
+checked: 2026-12-23
 ---
 
 ## Overview

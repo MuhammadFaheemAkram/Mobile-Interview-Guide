@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { cases as loaders } from 'virtual:cases';
 import { CheckIcon, ChevronLeft, ChevronRight, ClockIcon, CloseIcon } from '../components/Icons';
+import { SaveBar } from '../components/Save';
 import { InlineCode, primaryButton, secondaryButton } from '../components/ui';
 import { cases, findPlatform, findTopic } from '../content';
 import { CASE_LEVELS, casePath, directWay, replay, showClock, showTime, type Case, type CaseOption, type CaseRun, type CaseSummary, type CaseTurn } from '../content/cases';
@@ -38,6 +39,7 @@ export function CasePage({ summary }: { summary: CaseSummary }) {
       <p className="mt-3 text-[0.9375rem] text-slate-600 dark:text-slate-400">
         {summary.tracks.map((track) => findPlatform(track)?.name).join(', ')}. {CASE_LEVELS[summary.level]}, about {summary.minutes} min
       </p>
+      <SaveBar address={casePath(summary.id)} title={summary.title} className="mt-2" />
       {item ? (
         <Story item={item} />
       ) : failed ? (

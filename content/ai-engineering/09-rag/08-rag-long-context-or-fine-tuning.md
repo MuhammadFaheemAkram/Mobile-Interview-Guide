@@ -3,6 +3,7 @@ title: "RAG, Long Context or Fine-Tuning"
 summary: "Four ways to make a model work with your own knowledge, a decision guide with real sums, prompt caching for whole documents, text-to-SQL, combinations and the myths that interviewers test."
 level: senior
 tags: [ai, rag, long-context, fine-tuning, text-to-sql, cost]
+checked: 2026-12-23
 ---
 
 ## Overview

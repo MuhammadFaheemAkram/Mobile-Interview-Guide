@@ -3,6 +3,7 @@ title: The Other Tools Compared
 summary: "OpenTofu, CloudFormation, CDK, Pulumi, Ansible and Crossplane by the three questions that separate them, with Ansible in a page and an honest way to choose."
 level: advanced
 tags: [opentofu, cloudformation, cdk, pulumi, ansible, crossplane]
+checked: 2026-12-27
 ---
 
 ## Overview

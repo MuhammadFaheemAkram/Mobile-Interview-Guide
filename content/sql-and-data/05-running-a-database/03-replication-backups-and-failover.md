@@ -3,6 +3,7 @@ title: "Replication, Backups and Failover"
 summary: "Run a copy of Postgres and know how far behind it is, survive the loss of the primary without two of them, and bring back a dropped table with a clock running."
 level: senior
 tags: [postgres, replication, backups, point-in-time-recovery, failover]
+checked: 2026-12-30
 ---
 
 ## Overview

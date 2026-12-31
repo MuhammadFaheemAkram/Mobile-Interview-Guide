@@ -3,6 +3,7 @@ title: Navigation, Presentation & Animations
 summary: Navigation stacks, modal styles and sheets with detents, custom and interactive transitions, presentation controllers, iOS 18 zoom transitions, UIView and property animators, Core Animation basics, keyboard-synced motion, and programmatic UI versus storyboards.
 level: advanced
 tags: [uikit, navigation, presentation, transitions, animations, uiviewpropertyanimator, core-animation]
+checked: 2026-12-23
 ---
 
 ## Overview

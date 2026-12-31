@@ -3,6 +3,7 @@ title: React Navigation Fundamentals
 summary: How React Navigation models navigation as a state tree reduced by routers, native stack versus JS stack, tabs, drawers and nesting, params and options, focus-based screen lifecycle, the static and dynamic APIs with full typing, and what React Navigation 8 changes.
 level: core
 tags: [react-native, navigation, react-navigation, native-stack, tabs, typescript]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Subqueries, CTEs and Set Operations
 summary: "A query inside a query, step by step: names that look outward, exists against in, the not in trap, CTEs as named steps, lateral, and union with its relatives."
 level: core
 tags: [sql, subquery, cte, exists, lateral, union, postgres]
+checked: 2026-12-30
 ---
 
 ## Overview

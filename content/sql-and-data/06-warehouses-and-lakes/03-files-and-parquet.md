@@ -3,6 +3,7 @@ title: Files and Parquet
 summary: "CSV, JSON, Avro and Parquet compared on the same rows, a Parquet file opened down to its row groups and encodings, what a reader skips, and why a thousand small files are slower than one."
 level: core
 tags: [parquet, avro, csv, small-files, partitioning]
+checked: 2026-12-30
 ---
 
 ## Overview

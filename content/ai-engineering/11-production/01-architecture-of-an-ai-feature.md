@@ -3,6 +3,7 @@ title: Architecture of an AI Feature
 summary: "Follow one request from the app to the model and back: where the call lives, how it can be sync, streamed or in the background, what to store, and what happens when the model is not there."
 level: senior
 tags: [ai, architecture, reliability, fastapi, postgres]
+checked: 2026-12-23
 ---
 
 ## Overview

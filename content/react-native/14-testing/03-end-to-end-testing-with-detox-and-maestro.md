@@ -3,6 +3,7 @@ title: End-to-End Testing with Detox and Maestro
 summary: How gray-box Detox synchronises with the React Native app and black-box Maestro drives it from outside, how each handles waiting and flakiness, how to give tests a known state, and how to run them on simulators, emulators and device clouds in CI.
 level: advanced
 tags: [react-native, testing, e2e, detox, maestro, ci, flakiness, simulators, eas]
+checked: 2026-12-23
 ---
 
 ## Overview

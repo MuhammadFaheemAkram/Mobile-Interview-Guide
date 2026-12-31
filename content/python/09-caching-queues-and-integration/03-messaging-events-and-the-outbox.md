@@ -3,6 +3,7 @@ title: Messaging, Events and the Outbox
 summary: "How services tell each other what happened: queues and logs, ordering with partitions, duplicates, the dual-write problem and a working transactional outbox in SQLAlchemy."
 level: senior
 tags: [messaging, kafka, rabbitmq, sqs, outbox, saga, sqlalchemy]
+checked: 2026-12-23
 ---
 
 ## Overview

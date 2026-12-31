@@ -15,6 +15,7 @@ from:
   react-native:
     - navigation/deep-links-auth-flows-and-navigation-state: "Should you persist navigation state in production?"
     - networking-data/storage-asyncstorage-mmkv-and-secure-storage: "Where would you store a refresh token, user settings, a cached feed and downloaded images, and why?"
+checked: 2026-12-24
 ---
 
 Everything in memory is lost, on every platform: view models, stores, caches and running requests. The app gets no warning at that moment, so everything worth keeping must be saved earlier. I sort state into three groups. Data the user would be sad to lose, such as a draft or a cart, goes to storage while they edit. Small UI state, such as an open item's id or a search text, goes to restoration. Everything else is loaded again.

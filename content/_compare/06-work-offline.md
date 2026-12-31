@@ -15,6 +15,7 @@ from:
   react-native:
     - networking-data/databases-and-offline-first-sync: "What is the outbox pattern and what makes it reliable?"
     - networking-data/databases-and-offline-first-sync: "Two technicians edit the same job offline and both sync later. What happens?"
+checked: 2026-12-24
 ---
 
 The screen reads only from the local database, never from the network. An edit writes two things in one transaction: the changed record, and an outbox entry that says what to send. A sync engine sends the entries in order and deletes each one after the server confirms it. Every entry carries an idempotency key, so a retry can't apply the change twice, and the version it was based on, so the server can detect a conflict.

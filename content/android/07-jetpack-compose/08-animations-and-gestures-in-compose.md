@@ -3,6 +3,7 @@ title: Animations & Gestures in Compose
 summary: How Compose animations run on the frame clock as state, from animate*AsState to Animatable, transitions, shared elements and two-stage predictive back, and how pointer input, drag, anchored drag and nested scroll work underneath.
 level: advanced
 tags: [android, kotlin, compose, animation, gestures, pointer-input, nested-scroll, predictive-back, shared-elements]
+checked: 2026-12-23
 ---
 
 ## Overview

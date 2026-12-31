@@ -3,6 +3,7 @@ title: Multi-Tenant Isolation
 summary: "Many customers in one system: where the tenant comes from, row-level security in Postgres and how it silently stops working, and the caches, jobs, files and exports people forget."
 level: senior
 tags: [multi-tenancy, row-level-security, postgres, sqlalchemy, isolation]
+checked: 2026-12-27
 ---
 
 ## Overview

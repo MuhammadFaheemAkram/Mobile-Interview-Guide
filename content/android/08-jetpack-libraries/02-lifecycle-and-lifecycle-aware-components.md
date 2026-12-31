@@ -3,6 +3,7 @@ title: Lifecycle & Lifecycle-Aware Components
 summary: Lifecycle, LifecycleOwner and LifecycleRegistry internals, states versus events, observers, ProcessLifecycleOwner, LiveData semantics and its sticky-value trap, MediatorLiveData, LiveData versus Flow, lifecycle in Compose and how to write and test a lifecycle-aware component.
 level: core
 tags: [android, kotlin, jetpack, lifecycle, livedata, lifecycle-aware, processlifecycleowner, compose]
+checked: 2026-12-23
 ---
 
 ## Overview

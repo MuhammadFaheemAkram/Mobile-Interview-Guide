@@ -3,6 +3,7 @@ title: How to Use This Guide
 summary: "What application and product security engineers do, how security rounds run, which sections fit which job, plans for 1 day, 1, 4 and 8 weeks with legal practice at home, and one formula for any answer."
 level: core
 tags: [application-security, product-security, interview, study-plan, career]
+checked: 2026-12-27
 ---
 
 ## Overview

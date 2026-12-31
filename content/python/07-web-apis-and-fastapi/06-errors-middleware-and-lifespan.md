@@ -3,6 +3,7 @@ title: Errors, Middleware and Lifespan
 summary: "How an exception becomes a response, how to give every error one shape with a request id, how middleware wraps the app, and what belongs in start-up and shutdown."
 level: advanced
 tags: [fastapi, errors, middleware, cors, lifespan, logging]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Django, DRF and Flask Compared
 summary: "What Django, Django REST Framework and Flask give you compared with FastAPI, how the Django ORM differs from SQLAlchemy, and how to choose or migrate."
 level: core
 tags: [django, drf, flask, fastapi, orm, architecture]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: View Identity, Lifetime and Rendering
 summary: Views as values, the attribute graph, when body runs, structural and explicit identity, and the three lifetimes that decide whether your state survives.
 level: advanced
 tags: [swiftui, identity, lifetime, attribute-graph, rendering, state, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

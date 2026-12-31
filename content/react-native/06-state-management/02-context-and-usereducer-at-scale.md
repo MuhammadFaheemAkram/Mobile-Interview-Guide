@@ -3,6 +3,7 @@ title: Context & useReducer at Scale
 summary: Reducers, typed actions and discriminated unions, how useReducer and Context propagate updates inside React 19, the performance limits of context-based global state, and the splitting and store-in-context patterns that keep it fast.
 level: advanced
 tags: [react-native, react, state-management, context, usereducer, typescript, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

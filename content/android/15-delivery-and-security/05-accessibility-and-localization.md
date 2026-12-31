@@ -3,6 +3,7 @@ title: Accessibility & Localization
 summary: How TalkBack and other assistive services read your UI through the accessibility tree, semantics in Views and Compose (labels, roles, merging, traversal, actions), touch targets, font scaling to 200%, contrast, automated accessibility testing, and localization from resources and plurals to RTL, per-app languages and locale-aware formatting.
 level: advanced
 tags: [android, kotlin, accessibility, talkback, semantics, compose, font-scaling, localization, i18n, rtl, plurals, per-app-language]
+checked: 2026-12-23
 ---
 
 ## Overview

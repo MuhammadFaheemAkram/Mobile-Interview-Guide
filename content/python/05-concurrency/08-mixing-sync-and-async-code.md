@@ -3,6 +3,7 @@ title: Mixing Sync and Async Code
 summary: "How to call blocking code from the event loop and async code from threads, what FastAPI does with def and async def, and how to find a blocked loop."
 level: advanced
 tags: [python, asyncio, threads, fastapi, anyio]
+checked: 2026-12-23
 ---
 
 ## Overview

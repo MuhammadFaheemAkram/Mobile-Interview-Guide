@@ -3,6 +3,7 @@ title: "Grounding, Citations and Saying \"I Don't Know\""
 summary: "How to make a model answer only from your sources, verify its quotes in code, refuse well, handle contradicting documents, show sources in an app and measure faithfulness."
 level: advanced
 tags: [ai, rag, grounding, citations, abstaining, faithfulness]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Threads, Locks and Synchronisation
 summary: "How threads share memory in Python, why `+=` can lose updates even with a GIL, and which tool fixes which kind of race."
 level: advanced
 tags: [python, threads, locks, race-conditions, queue]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Dependency Injection & Modularization
 summary: DI principles, get_it and injectable vs Provider and Riverpod, scopes and lifetimes, flavors, testing with DI, and modularising a large Flutter app with packages, pub workspaces, Melos, Mason and CODEOWNERS.
 level: senior
 tags: [architecture, dependency-injection, get_it, injectable, riverpod, modularization, monorepo, melos]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Design a Notification Service
 summary: "One service that accepts an event once, decides who may be told and how, and delivers push, email and SMS through providers that are slow, limited and sometimes down."
 level: senior
 tags: [system-design, notifications, queues, sqlalchemy, redis, push]
+checked: 2026-12-23
 ---
 
 ## Overview

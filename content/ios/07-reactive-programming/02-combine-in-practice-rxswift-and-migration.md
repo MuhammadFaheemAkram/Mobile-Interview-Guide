@@ -3,6 +3,7 @@ title: Combine in Practice, RxSwift and Migration
 summary: MVVM bindings with Combine, the RxSwift equivalents, when to choose Combine, async/await or AsyncSequence, and a safe path from reactive pipelines to async sequences and Observation.
 level: senior
 tags: [combine, rxswift, mvvm, asyncsequence, observation, migration, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

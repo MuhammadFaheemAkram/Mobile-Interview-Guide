@@ -3,6 +3,7 @@ title: asyncio Queues, Locks and Context Variables
 summary: "How asyncio tasks work together safely: bounded queues and backpressure, semaphores, locks for races across await, and context variables for request ids."
 level: advanced
 tags: [python, asyncio, queue, backpressure, locks, contextvars]
+checked: 2026-12-23
 ---
 
 ## Overview

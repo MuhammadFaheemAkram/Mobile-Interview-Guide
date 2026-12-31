@@ -3,6 +3,7 @@ title: Android Live Coding Exercises
 summary: Six timed Android live-coding exercises (debounced search, a paginated list with retry, an offline cached detail screen with Room, a countdown that survives rotation and process death, an image grid with a memory cache, and a validated sign-up form with unidirectional data flow), each with requirements, scoring points, a full Compose and ViewModel solution, tests and follow-ups.
 level: senior
 tags: [android, kotlin, compose, viewmodel, live-coding, coroutines, flow, testing, room]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Running Clusters
 summary: "The work that starts after the cluster exists: three upgrades a year, nodes that must be emptied, sharing between teams, backups that restore, cost, and which add-ons are worth their upkeep."
 level: senior
 tags: [kubernetes, upgrades, operations, multi-tenancy, backup, cost]
+checked: 2026-12-27
 ---
 
 ## Overview

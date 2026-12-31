@@ -3,6 +3,7 @@ title: Rapid-Fire Revision
 summary: Over 200 short Android questions with one-to-three sentence answers across Kotlin, Java, ART and memory, Android fundamentals, coroutines and Flow, Views, Compose, Jetpack, networking, DI, architecture, build, performance, testing, delivery, security, system design and live coding, plus the numbers to know and the red-flag answers to avoid.
 level: core
 tags: [android, kotlin, revision, flashcards, coroutines, compose, rapid-fire]
+checked: 2026-12-23
 ---
 
 ## Overview

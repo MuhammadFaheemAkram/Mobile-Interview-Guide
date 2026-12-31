@@ -3,6 +3,7 @@ title: Linux Hardening
 summary: "How to close what a Linux server doesn't need, prove it with the settings that are really in force, and notice when somebody opens it again."
 level: core
 tags: [linux, ssh, sudo, hardening, auditd]
+checked: 2026-12-30
 ---
 
 ## Overview

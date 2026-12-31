@@ -3,6 +3,7 @@ title: Syntax, Numbers and Strings
 summary: "How Python code is laid out, how int, float, Decimal, bool and None behave, and why text and bytes are two different things."
 level: core
 tags: [python, syntax, numbers, strings, unicode]
+checked: 2026-12-23
 ---
 
 ## Overview

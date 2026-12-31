@@ -3,6 +3,7 @@ title: Futures & async/await
 summary: Future states, what async and await compile to, error handling that actually catches, Completer, parallel waits, cancellation, Zones and crash reporting.
 level: core
 tags: [dart, async, future, error-handling, zones, cancellation]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Why Evals and How to Start
 summary: "What an eval is, how it differs from a unit test, and how to go from reading real answers to a first working eval in about 40 lines of Python."
 level: core
 tags: [ai, evals, testing, quality, process]
+checked: 2026-12-23
 ---
 
 ## Overview

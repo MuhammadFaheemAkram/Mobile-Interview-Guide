@@ -3,6 +3,7 @@ title: Memory and Long Conversations
 summary: "How an assistant remembers: working, session and long-term memory, what to save and forget, corrections, retrieval, privacy per user, memory poisoning and provider compaction."
 level: advanced
 tags: [ai, agents, memory, postgres, privacy]
+checked: 2026-12-23
 ---
 
 ## Overview

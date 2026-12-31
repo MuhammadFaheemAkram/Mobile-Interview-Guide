@@ -3,6 +3,7 @@ title: Paging 3
 summary: "How Paging 3 loads large lists in pages: PagingSource and its keys, Pager and PagingConfig, the PagingData stream and cachedIn, LoadState, invalidation and refresh keys, RemoteMediator with Room, Compose and RecyclerView integration, transformations, testing, the 3.5 APIs and when not to use Paging."
 level: advanced
 tags: [android, kotlin, paging, room, compose, recyclerview, flow, offline-first]
+checked: 2026-12-23
 ---
 
 ## Overview

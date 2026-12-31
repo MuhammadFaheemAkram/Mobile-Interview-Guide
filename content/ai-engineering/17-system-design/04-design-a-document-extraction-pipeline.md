@@ -3,6 +3,7 @@ title: Design a Document Extraction Pipeline
 summary: "Design invoice reading for 5,000 business customers and two million documents a month: when to accept without a person, how to stop duplicates and fraud, month-end peaks and proof that it stays right."
 level: senior
 tags: [ai, system-design, extraction, human-review, pipelines, postgres]
+checked: 2026-12-23
 ---
 
 ## Overview

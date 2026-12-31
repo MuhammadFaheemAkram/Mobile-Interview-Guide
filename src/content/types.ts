@@ -26,6 +26,8 @@ export interface Topic {
   steps?: [count: number, minutes: number];
   /** Ids of the topics in other tracks that this page joins into one answer. */
   joins?: string[];
+  /** `2026-12-23`: the day of the last full check against the sources. */
+  checked: string;
 }
 
 export interface Section {

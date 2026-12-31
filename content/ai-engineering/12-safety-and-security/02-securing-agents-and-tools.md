@@ -3,6 +3,7 @@ title: Securing Agents and Tools
 summary: "Small rights, the user's own identity, sandboxes, closed networks, hidden secrets and checked suppliers: how to keep the worst day of an agent small."
 level: senior
 tags: [ai, security, agents, tools, sandbox]
+checked: 2026-12-23
 ---
 
 ## Overview

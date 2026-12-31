@@ -3,6 +3,7 @@ title: Benchmarking & Profiling Tools
 summary: Macrobenchmark and Microbenchmark from the inside, Android Studio profilers, Perfetto traces and custom sections, ProfilingManager and its triggers, production monitoring with Play vitals and Firebase Performance, and how to build a performance regression gate in CI.
 level: advanced
 tags: [android, performance, macrobenchmark, microbenchmark, perfetto, profiler, profilingmanager, ci]
+checked: 2026-12-23
 ---
 
 ## Overview

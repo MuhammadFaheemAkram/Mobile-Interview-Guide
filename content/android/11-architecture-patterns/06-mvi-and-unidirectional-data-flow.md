@@ -3,6 +3,7 @@ title: MVI & Unidirectional Data Flow
 summary: Unidirectional data flow from first principles, MVI as intents, a pure reducer, immutable state and side effects, one-off events done safely, Orbit, Mavericks, Circuit and Molecule, testing reducers, and an honest MVVM versus MVI comparison for Compose apps.
 level: senior
 tags: [android, kotlin, architecture, mvi, udf, compose, state-management, stateflow, testing]
+checked: 2026-12-23
 ---
 
 ## Overview

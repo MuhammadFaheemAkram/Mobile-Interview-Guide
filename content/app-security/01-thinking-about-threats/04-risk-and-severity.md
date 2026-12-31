@@ -3,6 +3,7 @@ title: Risk and Severity
 summary: "Why a 5.3 can be more urgent than a 9.3: CVSS 4 on one page, EPSS and KEV, an order for fixing that you can defend, and how to talk about it with a product owner."
 level: advanced
 tags: [security, risk, cvss, prioritisation, vulnerability-management]
+checked: 2026-12-27
 ---
 
 ## Overview

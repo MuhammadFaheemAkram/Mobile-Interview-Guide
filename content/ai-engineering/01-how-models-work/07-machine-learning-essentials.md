@@ -3,6 +3,7 @@ title: Machine Learning Essentials for AI Engineers
 summary: "The classic machine learning ideas that every AI interview expects: training and test data, leakage, overfitting, precision and recall, and when a tiny model beats an LLM."
 level: core
 tags: [ai, machine-learning, metrics, scikit-learn]
+checked: 2026-12-23
 ---
 
 ## Overview

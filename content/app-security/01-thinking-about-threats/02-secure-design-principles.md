@@ -3,6 +3,7 @@ title: Secure Design Principles
 summary: "Least privilege, deny by default, fail closed, complete mediation and the others, each as a real decision with its price: what you choose at 3 am when the permission service is down."
 level: core
 tags: [security, least-privilege, fail-closed, defence-in-depth, design]
+checked: 2026-12-27
 ---
 
 ## Overview

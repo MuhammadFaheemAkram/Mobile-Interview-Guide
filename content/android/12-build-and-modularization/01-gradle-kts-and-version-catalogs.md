@@ -3,6 +3,7 @@ title: Gradle, KTS & Version Catalogs
 summary: The Gradle lifecycle and task graph, lazy configuration, the Kotlin DSL, version catalogs, dependency configurations and resolution, BOMs, the build cache and configuration cache, what AGP 9 changed, and why KSP replaced kapt.
 level: advanced
 tags: [android, gradle, kotlin-dsl, version-catalogs, agp, build-performance, ksp, dependencies]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Cloud Identity and Privilege Paths
 summary: "How a harmless role ends as an administrator in two steps, how to find such paths in your own account with a small script, and how to close them without stopping the teams."
 level: advanced
 tags: [cloud, iam, privilege-escalation, roles, aws]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Functions, Arguments and Closures
 summary: "How Python matches arguments to parameters, when defaults run, where a name is looked up, and why closures in a loop surprise people."
 level: core
 tags: [python, functions, closures, scope]
+checked: 2026-12-23
 ---
 
 ## Overview

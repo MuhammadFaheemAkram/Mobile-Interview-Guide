@@ -3,6 +3,7 @@ title: Project Layout, Packaging and Publishing
 summary: "Where files go in a Python repository, what wheels and sdists contain, and how to version and publish shared packages safely from CI or a monorepo."
 level: advanced
 tags: [python, packaging, wheels, monorepo, publishing]
+checked: 2026-12-23
 ---
 
 ## Overview

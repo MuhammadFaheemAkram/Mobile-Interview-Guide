@@ -3,6 +3,7 @@ title: Security Testing Tools
 summary: "SAST, DAST, SCA, secret scanning and fuzzing: what each one can see, what it can't, and how to set them up so that people read the result instead of switching it off."
 level: senior
 tags: [sast, dast, fuzzing, secret-scanning, ci-cd]
+checked: 2026-12-27
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: React Native Live Coding Exercises
 summary: Nine timed React Native live-coding exercises with the prompt as an interviewer gives it, clarifying questions, a minute-by-minute plan, a complete TypeScript solution and what interviewers score, from a searchable paginated list and an image grid to a chat screen, an offline todo app and a bottom-sheet filter.
 level: senior
 tags: [react-native, live-coding, typescript, flatlist, flashlist, hooks, forms, offline, testing, interview]
+checked: 2026-12-23
 ---
 
 ## Overview

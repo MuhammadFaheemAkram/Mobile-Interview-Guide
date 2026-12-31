@@ -3,6 +3,7 @@ title: Extensions, Scope Functions & DSLs
 summary: How extension functions and properties compile and resolve, the five scope functions and when to use each, and how to build type-safe DSLs with lambdas with receivers and @DslMarker, with Gradle KTS and Compose as worked examples.
 level: core
 tags: [android, kotlin, extensions, scope-functions, dsl, dslmarker, gradle-kts, compose]
+checked: 2026-12-23
 ---
 
 ## Overview

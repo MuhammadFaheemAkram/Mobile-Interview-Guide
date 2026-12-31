@@ -3,6 +3,7 @@ title: Estimates
 summary: "Three minutes of arithmetic that decide the design. The server counts everybody in one second, the phone counts one person for a whole day."
 level: senior
 tags: [system-design, estimates, capacity, battery, interview]
+checked: 2026-12-23
 ---
 
 ## Overview

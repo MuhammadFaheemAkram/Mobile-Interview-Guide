@@ -3,6 +3,7 @@ title: How to Use This Guide
 summary: "Seven jobs in cyber security and how their interviews differ, which sections fit which job, a home lab that is legal, plans for 1 day, 1, 4 and 8 weeks, and one formula for an answer."
 level: core
 tags: [cyber-security, soc, interview, study-plan, career]
+checked: 2026-12-30
 ---
 
 ## Overview

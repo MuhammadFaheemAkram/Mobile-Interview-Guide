@@ -3,6 +3,7 @@ title: "Shell Scripts That Fail Safely"
 summary: "Why scripts report success after a failure, what set -euo pipefail really catches and misses, and how to write a script that can be stopped, repeated and trusted."
 level: core
 tags: [bash, shell, scripting, automation, shellcheck]
+checked: 2026-12-27
 ---
 
 ## Overview

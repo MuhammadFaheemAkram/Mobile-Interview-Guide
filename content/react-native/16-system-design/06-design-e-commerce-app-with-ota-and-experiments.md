@@ -3,6 +3,7 @@ title: "Design an E-Commerce App with OTA Updates and Experiments in React Nativ
 summary: A retailer's shopping app in React Native that changes daily without store releases, covering the spectrum from remote config to flags, experiments, server-driven UI, OTA bundles and binaries, plus experiment assignment without flicker, OTA runtime versions, rollouts and rollback, a fast catalogue with images and lists, a server-owned cart with optimistic updates, idempotent checkout, and how to survive peak sales events.
 level: senior
 tags: [system-design, e-commerce, ota, eas-update, experiments, feature-flags, server-driven-ui, remote-config, checkout, performance, react-native]
+checked: 2026-12-23
 ---
 
 ## Overview

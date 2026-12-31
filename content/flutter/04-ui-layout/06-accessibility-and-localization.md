@@ -3,6 +3,7 @@ title: Accessibility and Localisation
 summary: The semantics tree, labels and merging, tap targets and contrast, screen reader testing and guideline tests; gen-l10n with ARB, plurals, intl formatting, RTL and runtime locale switching.
 level: advanced
 tags: [flutter, accessibility, semantics, a11y, localization, l10n, rtl]
+checked: 2026-12-23
 ---
 
 ## Overview

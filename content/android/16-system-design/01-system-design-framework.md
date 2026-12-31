@@ -3,6 +3,7 @@ title: Mobile System Design Framework
 summary: A time-boxed framework for the 45 to 60 minute Android design round, the requirement questions and estimates that matter on Android, a reference client architecture with Hilt and Gradle modules, data and sync, background limits, team scaling, a worked short example and the rubric interviewers use.
 level: senior
 tags: [android, kotlin, system-design, architecture, workmanager, fcm, room, modularization, interviews]
+checked: 2026-12-23
 ---
 
 ## Overview

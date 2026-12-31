@@ -2,6 +2,7 @@ title: "The assistant got worse overnight"
 summary: "Nobody deployed anything, no error anywhere, and most answers are useless. An AI search case."
 level: hard
 minutes: 12
+checked: 2026-12-31
 order: 5
 tracks: [ai-engineering, python]
 topics:

@@ -3,6 +3,7 @@ title: The OWASP Lists
 summary: "Top 10 2025, API Top 10 2023, Mobile Top 10 2024, ASVS 5 and MASVS: which one to open for which question, what changed, and why a list of ten can't be a test plan."
 level: core
 tags: [security, owasp, asvs, masvs, standards]
+checked: 2026-12-27
 ---
 
 ## Overview

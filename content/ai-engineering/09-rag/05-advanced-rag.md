@@ -3,6 +3,7 @@ title: Advanced RAG
 summary: "Contextual chunks, parent-child, late chunking, multi-hop and agentic search, GraphRAG, tables and images: which failure each one repairs, what it costs and how to prove that it helped."
 level: advanced
 tags: [ai, rag, retrieval, agentic-rag, graphrag]
+checked: 2026-12-23
 ---
 
 ## Overview

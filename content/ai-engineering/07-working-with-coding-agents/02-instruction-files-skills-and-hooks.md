@@ -3,6 +3,7 @@ title: "What the Agent Reads: Instructions, Skills and Hooks"
 summary: "AGENTS.md, CLAUDE.md, skills and hooks: who reads what and when, why short files work better, what studies really show, and why a stranger's file is untrusted."
 level: core
 tags: [ai, coding-agents, agents-md, skills, hooks]
+checked: 2026-12-27
 ---
 
 ## Overview

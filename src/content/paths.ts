@@ -3,6 +3,8 @@
  * the site (src/), so the ready-made pages and the app always show the same path.
  */
 
+import type { Checked } from './checked';
+
 /** Where a reader starts from: id, name and the group that path files can use for several at once. */
 export const BACKGROUNDS = [
   { id: 'ios', name: 'iOS', group: 'mobile' },
@@ -67,6 +69,8 @@ export interface PathSummary extends Omit<CareerPath, 'stages' | 'outcome' | 'ga
   minutes: number;
   /** Tracks with a normal topic in it, the one with most of them first. */
   tracks: string[];
+  /** Between which days its topics were last checked. */
+  checked?: Checked;
 }
 
 export function fitsBackground(allowed: readonly string[] | undefined, from: Background): boolean {

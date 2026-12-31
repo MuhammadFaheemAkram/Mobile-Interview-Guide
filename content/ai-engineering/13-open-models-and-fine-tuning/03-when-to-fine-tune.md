@@ -3,6 +3,7 @@ title: When to Fine-Tune
 summary: "The ladder from prompt to tuning, good and bad reasons, SFT, DPO, RFT and distillation in plain words, who still offers it in December 2026, and what a tuned model really costs."
 level: senior
 tags: [ai, fine-tuning, distillation, sft, dpo, rft, decision]
+checked: 2026-12-23
 ---
 
 ## Overview

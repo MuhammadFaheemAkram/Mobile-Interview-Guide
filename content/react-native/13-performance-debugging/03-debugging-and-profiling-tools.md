@@ -3,6 +3,7 @@ title: Debugging & Profiling Tools
 summary: The React Native toolbox layer by layer, React Native DevTools and its Console, Sources, Network, Performance and Memory panels, the Hermes sampling profiler, native profilers and Perfetto, LogBox, release-build symbolication, and what replaced Flipper and Chrome remote debugging.
 level: advanced
 tags: [react-native, debugging, profiling, devtools, hermes, perfetto, instruments, android-studio, logbox, source-maps, symbolication, flipper]
+checked: 2026-12-23
 ---
 
 ## Overview

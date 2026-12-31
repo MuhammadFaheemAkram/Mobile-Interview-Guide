@@ -3,6 +3,7 @@ title: Change Data Capture
 summary: "Read every insert, update and delete from the database's own log: how slots and logical decoding work, how to apply changes in the right order, and how a forgotten reader fills the disk."
 level: senior
 tags: [cdc, debezium, logical-replication, postgres, wal, outbox]
+checked: 2026-12-30
 ---
 
 ## Overview

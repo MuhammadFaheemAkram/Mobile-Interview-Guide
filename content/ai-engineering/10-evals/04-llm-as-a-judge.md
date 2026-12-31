@@ -3,6 +3,7 @@ title: LLM as a Judge
 summary: "Letting a model grade what code can't: one clear yes or no question, evidence first, known biases, and measuring the judge against people before you trust it."
 level: advanced
 tags: [ai, evals, llm-judge, kappa, calibration]
+checked: 2026-12-23
 ---
 
 ## Overview

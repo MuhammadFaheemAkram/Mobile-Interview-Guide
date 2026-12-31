@@ -3,6 +3,7 @@ title: Tabletop Exercises
 summary: "Five incidents to play in rounds, alone or with your team, each with news that changes the picture and a model answer. And how to run such an exercise so that something gets repaired afterwards."
 level: senior
 tags: [incident-response, tabletop, exercise, ransomware, decision-making]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Indexes in Depth
 summary: "What a B-tree really stores, why the order of two columns can mean 23 pages or 3,850, when an index only scan isn't one, partial, expression, GIN and BRIN indexes, and what every index costs on writes."
 level: senior
 tags: [postgres, indexes, b-tree, covering-index, gin, brin]
+checked: 2026-12-30
 ---
 
 ## Overview

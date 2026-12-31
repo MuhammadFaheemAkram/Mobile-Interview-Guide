@@ -18,6 +18,12 @@ declare module 'virtual:paths' {
   export default paths;
 }
 
+declare module 'virtual:stories' {
+  /** Kinds of stories, an example, and the questions they answer. */
+  const book: unknown;
+  export default book;
+}
+
 declare module 'virtual:drill' {
   /** Critical questions with their answers, one lazy loader per platform. */
   export const critical: Record<string, () => Promise<{ default: unknown }>>;

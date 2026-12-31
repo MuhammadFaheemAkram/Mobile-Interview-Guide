@@ -3,6 +3,7 @@ title: Iterators and Generators
 summary: "How a for loop asks for values one at a time, how yield pauses a function, and how lazy pipelines process huge data in constant memory."
 level: core
 tags: [python, iterators, generators, memory]
+checked: 2026-12-23
 ---
 
 ## Overview

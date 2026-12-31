@@ -3,6 +3,7 @@ title: Network Attacks and DDoS
 summary: "How scans, false neighbours, fake Wi-Fi and floods look from the defender's chair, which resource each kind of DDoS uses up, and what to do in the first ten minutes when the site is gone."
 level: advanced
 tags: [ddos, network-attacks, arp, wifi, incident, nginx]
+checked: 2026-12-30
 ---
 
 ## Overview

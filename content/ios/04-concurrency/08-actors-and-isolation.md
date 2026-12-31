@@ -3,6 +3,7 @@ title: Actors & Isolation
 summary: How actors serialise access through executors, why cross-actor calls are async, reentrancy and the bugs it causes, nonisolated and isolated parameters, MainActor and global actors, custom executors, an image loader with in-flight de-duplication, and default MainActor isolation in Swift 6.2.
 level: senior
 tags: [swift, concurrency, actors, mainactor, isolation, reentrancy, swift6]
+checked: 2026-12-23
 ---
 
 ## Overview

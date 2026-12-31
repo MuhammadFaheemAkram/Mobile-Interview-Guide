@@ -3,6 +3,7 @@ title: Koin, Other Frameworks & Choosing DI
 summary: How Koin resolves dependencies at runtime, its scopes, annotations, compiler plugin and verification, the compile-time alternatives (Metro, kotlin-inject), and how to choose a DI approach for a team and a codebase.
 level: senior
 tags: [android, kotlin, dependency-injection, koin, metro, kotlin-inject, hilt, kmp, architecture]
+checked: 2026-12-23
 ---
 
 ## Overview

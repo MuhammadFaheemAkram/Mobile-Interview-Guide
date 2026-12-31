@@ -3,6 +3,7 @@ title: Accounts and Other Clouds
 summary: "Why companies use many AWS accounts and how they stay in control of them, what is really different in Google Cloud and Azure, and an honest answer to \"one cloud or several?\"."
 level: senior
 tags: [aws, organizations, scp, google-cloud, azure, multi-cloud]
+checked: 2026-12-27
 ---
 
 ## Overview

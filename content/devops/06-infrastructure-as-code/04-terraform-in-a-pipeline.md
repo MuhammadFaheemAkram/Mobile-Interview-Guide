@@ -3,6 +3,7 @@ title: Terraform in a Pipeline
 summary: "Plan on the pull request, apply after the merge, and what happens between the two: stale plans, dangerous lines, drift, tests, and an apply that stops halfway."
 level: core
 tags: [terraform, ci-cd, plan, drift, policy]
+checked: 2026-12-27
 ---
 
 ## Overview

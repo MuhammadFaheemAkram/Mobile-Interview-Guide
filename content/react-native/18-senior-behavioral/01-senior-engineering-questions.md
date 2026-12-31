@@ -3,6 +3,7 @@ title: Senior Engineering Questions
 summary: Technical leadership questions for senior and lead React Native roles with model answers, from React Native vs native vs Flutter and New Architecture migrations to upgrade cadence, library choice, OTA governance, monorepos, performance incidents, code review and mentoring.
 level: senior
 tags: [leadership, architecture, process, upgrades, new-architecture, ota, mentoring, senior]
+checked: 2026-12-23
 ---
 
 ## Overview

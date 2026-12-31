@@ -3,6 +3,7 @@ title: Scope, Closures & this
 summary: How var, let and const are scoped and hoisted, the temporal dead zone, how closures capture bindings and keep them alive, the stale closure bug every React developer meets, and the four rules that decide what this means at a call site.
 level: core
 tags: [javascript, scope, hoisting, tdz, closures, this, arrow-functions, bind]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -2,6 +2,7 @@ title: "Signed out every morning"
 summary: "A Flutter app throws some people out before breakfast, and each day a few more. A case about tokens."
 level: medium
 minutes: 10
+checked: 2026-12-31
 order: 3
 tracks: [flutter, app-security, ios, android]
 topics:

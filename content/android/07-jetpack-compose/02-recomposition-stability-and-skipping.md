@@ -3,6 +3,7 @@ title: Recomposition, Stability & Skipping
 summary: What triggers recomposition, how recompose scopes and the compiler's skipping logic work, what makes a type stable, how strong skipping and lambda memoization changed the rules, and how to measure and fix wasted recomposition.
 level: advanced
 tags: [android, kotlin, compose, recomposition, stability, strong-skipping, performance, compose-compiler]
+checked: 2026-12-23
 ---
 
 ## Overview

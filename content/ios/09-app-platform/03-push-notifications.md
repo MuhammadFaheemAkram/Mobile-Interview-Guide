@@ -3,6 +3,7 @@ title: Push Notifications
 summary: How APNs delivers a push from your server to the device, authentication, device tokens, payloads and headers, UNUserNotificationCenter, service and content extensions, Live Activity pushes, and how to design a reliable notification system.
 level: advanced
 tags: [apns, push-notifications, usernotifications, notification-service-extension, live-activities, system-design]
+checked: 2026-12-23
 ---
 
 ## Overview

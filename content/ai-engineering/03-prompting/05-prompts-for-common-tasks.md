@@ -3,6 +3,7 @@ title: Prompts for Common Tasks
 summary: "Template shapes for classification, extraction, summarising, rewriting, translation, question answering and chat, each with its output contract, typical failures and a way to grade it."
 level: core
 tags: [ai, prompting, summarisation, classification, translation]
+checked: 2026-12-23
 ---
 
 ## Overview

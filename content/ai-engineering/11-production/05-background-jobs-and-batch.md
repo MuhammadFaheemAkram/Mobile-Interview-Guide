@@ -3,6 +3,7 @@ title: Background Jobs and Batch Processing
 summary: "When not to let the user wait, how to run long AI work that survives crashes without paying twice, provider batch APIs at half price, progress in a mobile app, and jobs on a schedule."
 level: advanced
 tags: [ai, background-jobs, batch, queues, postgres]
+checked: 2026-12-23
 ---
 
 ## Overview

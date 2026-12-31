@@ -3,6 +3,7 @@ title: Design a Media Upload and Processing Pipeline
 summary: "Photos and videos from phones on bad networks: direct and resumable uploads to object storage, a worker pipeline that survives crashes, and the CDN bill that decides most choices."
 level: senior
 tags: [system-design, media, s3, workers, cdn, sqlalchemy]
+checked: 2026-12-23
 ---
 
 ## Overview

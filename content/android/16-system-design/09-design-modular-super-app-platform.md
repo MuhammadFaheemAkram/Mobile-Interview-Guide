@@ -3,6 +3,7 @@ title: Design a Modular Super-App Platform
 summary: How to structure an Android super app built by 100+ engineers in 15 teams with Gradle api and impl modules, convention plugins, enforced dependency rules, Navigation 3 and deep links across modules, Hilt at scale with session scopes, Play Feature Delivery, web mini-apps, a Compose design system, build and CI at scale, release trains on Play, ownership, size and startup budgets, and a migration path from a monolith.
 level: senior
 tags: [android, kotlin, system-design, modularization, gradle, hilt, navigation3, play-feature-delivery, ci, release-train, super-app]
+checked: 2026-12-23
 ---
 
 ## Overview

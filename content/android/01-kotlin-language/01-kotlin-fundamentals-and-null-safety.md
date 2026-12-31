@@ -3,6 +3,7 @@ title: Kotlin Fundamentals & Null Safety
 summary: val and var, inference, if, when and try as expressions, smart casts and when they fail, nullable types and the null-safety operators, lateinit vs lazy, Any, Unit and Nothing, equality, string templates, guard conditions, boxing on the JVM and const.
 level: core
 tags: [android, kotlin, null-safety, smart-casts, when, equality, boxing, lateinit, lazy]
+checked: 2026-12-23
 ---
 
 ## Overview

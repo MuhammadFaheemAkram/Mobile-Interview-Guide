@@ -3,6 +3,7 @@ title: Java Essentials for Kotlin Developers
 summary: "Reading and reasoning about legacy Java on Android: static and final, access modifiers, inner classes and the leaks they cause, interfaces, checked exceptions, try-with-resources, Object methods, Strings, boxing, pass-by-value, switch and the traps of converting Java to Kotlin."
 level: core
 tags: [android, java, kotlin, jvm, inner-classes, exceptions, strings, boxing, migration]
+checked: 2026-12-23
 ---
 
 ## Overview

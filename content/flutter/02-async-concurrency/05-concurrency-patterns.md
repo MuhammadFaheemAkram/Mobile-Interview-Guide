@@ -3,6 +3,7 @@ title: Concurrency Patterns
 summary: Single-threaded race conditions, stale responses, debounce, throttle, mutex, single-flight, token refresh, retry with backoff, rate limiting, producer and consumer, and the bloc_concurrency transformers, all with complete Dart code.
 level: senior
 tags: [dart, concurrency, patterns, networking, bloc]
+checked: 2026-12-23
 ---
 
 ## Overview

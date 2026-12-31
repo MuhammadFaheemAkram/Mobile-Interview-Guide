@@ -3,6 +3,7 @@ title: Senior DevOps Questions
 summary: "Judgement questions for infrastructure roles: build, buy or run it yourself, unfinished migrations, risk in words a manager can use, change freezes, one-person knowledge, AI agents with production rights, and trust without a long on-call history."
 level: senior
 tags: [devops, leadership, trade-offs, migration, risk, career]
+checked: 2026-12-27
 ---
 
 ## Overview

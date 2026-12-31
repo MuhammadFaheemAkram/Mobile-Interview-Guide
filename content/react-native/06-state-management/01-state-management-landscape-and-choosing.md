@@ -3,6 +3,7 @@ title: State Management Landscape & Choosing
 summary: The seven kinds of state in a React Native app, where each one should live, how React and external stores actually notify components, and a decision guide that maps cleanly onto Bloc, Riverpod and SwiftUI Observation.
 level: core
 tags: [react-native, react, state-management, architecture, zustand, redux, tanstack-query]
+checked: 2026-12-23
 ---
 
 ## Overview

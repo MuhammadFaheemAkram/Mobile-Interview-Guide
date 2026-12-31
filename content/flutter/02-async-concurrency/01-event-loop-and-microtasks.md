@@ -3,6 +3,7 @@ title: The Event Loop & Microtasks
 summary: How Dart schedules work on one thread per isolate, where Flutter frames fit, and why the order of prints surprises people.
 level: core
 tags: [dart, async, event-loop, microtasks, scheduler]
+checked: 2026-12-23
 ---
 
 ## Overview

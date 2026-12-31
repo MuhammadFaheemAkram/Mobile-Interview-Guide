@@ -3,6 +3,7 @@ title: Testing Strategy, JUnit & MockK
 summary: The Android test pyramid, local versus instrumented tests, JUnit 4 versus JUnit 5 and 6 on Android, test doubles and why fakes beat mocks, MockK from the inside, assertion libraries, testing ViewModels, naming and structure, and how to kill flaky tests.
 level: core
 tags: [android, kotlin, testing, junit, mockk, fakes, truth, assertk, viewmodel]
+checked: 2026-12-23
 ---
 
 ## Overview

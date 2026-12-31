@@ -3,6 +3,7 @@ title: Write the Detection
 summary: "Six exercises from a short story to a working rule in Sigma or SQL. Each comes with events that must match, events that must not, and the version that looks right and isn't."
 level: advanced
 tags: [detection-engineering, sigma, sql, puzzles, interview-practice]
+checked: 2026-12-30
 ---
 
 ## Overview

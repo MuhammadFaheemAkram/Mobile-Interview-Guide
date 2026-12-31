@@ -1772,3 +1772,80 @@ pre {
   @apply h-11 min-w-0 flex-1 cursor-pointer bg-transparent;
   accent-color: var(--accent);
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * What the reader writes: saved pages, notes and stories. And the last line of a page.
+ * ------------------------------------------------------------------------------------------- */
+
+.quiet-action {
+  @apply inline-flex min-h-11 items-center gap-2 font-sans text-[0.9375rem] font-medium transition-colors;
+  color: var(--ink-soft);
+}
+.quiet-action:hover {
+  color: var(--ink);
+}
+.quiet-action[aria-pressed='true'] {
+  color: var(--accent);
+}
+.save-bar {
+  @apply m-0 flex flex-wrap items-center gap-x-6;
+}
+.article .save-question {
+  @apply -mt-4 pb-5;
+}
+.article .save-question p {
+  margin-block: 0;
+}
+.note,
+.article .save-question .note {
+  @apply mt-1 whitespace-pre-wrap break-words rounded-xl px-4 py-3 font-sans text-base leading-relaxed;
+  background: var(--sunk);
+  color: var(--ink);
+}
+.note-editor {
+  @apply mt-2 font-sans;
+}
+.note-editor > label {
+  @apply mb-1.5 block text-[0.9375rem] font-medium;
+  color: var(--ink-soft);
+}
+.note-editor > p {
+  @apply m-0 flex flex-wrap items-center gap-x-5 text-sm;
+  color: var(--ink-faint);
+}
+.note-editor .quiet-action {
+  @apply font-semibold;
+  color: var(--accent);
+}
+.writing-field {
+  @apply block w-full resize-y rounded-xl border border-slate-300 bg-panel px-4 py-3 font-sans text-base leading-relaxed text-slate-900 placeholder:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400;
+}
+.story {
+  @apply mt-5 font-serif text-[1.125rem] leading-[1.7];
+  color: var(--ink-body);
+}
+.story__headline {
+  @apply text-xl font-semibold leading-snug;
+  color: var(--ink);
+}
+.story h3 {
+  @apply mt-6 font-sans text-[0.9375rem] font-semibold;
+  color: var(--ink-soft);
+}
+.story p {
+  @apply mt-1 whitespace-pre-wrap break-words;
+}
+.story-check {
+  @apply mt-8 rounded-2xl px-5 pb-3 pt-5;
+  background: var(--sunk);
+}
+.story-check ul {
+  @apply mt-3 list-disc space-y-2 pl-5 leading-relaxed;
+  color: var(--ink);
+}
+.story-choice {
+  @apply field min-h-11 max-w-full px-2.5 text-[0.9375rem] sm:max-w-[16rem];
+}
+.page-foot {
+  @apply mx-auto flex max-w-6xl flex-wrap items-center gap-x-7;
+}

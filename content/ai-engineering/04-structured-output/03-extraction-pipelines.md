@@ -3,6 +3,7 @@ title: Extraction Pipelines
 summary: "How to turn messages, PDFs and photos into database rows you can trust: extract, normalise, check, review, save once and measure field accuracy."
 level: advanced
 tags: [ai, extraction, structured-output, pipelines, postgres]
+checked: 2026-12-23
 ---
 
 ## Overview

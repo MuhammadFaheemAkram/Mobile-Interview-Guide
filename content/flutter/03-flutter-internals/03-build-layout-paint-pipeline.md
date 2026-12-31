@@ -3,6 +3,7 @@ title: Build, Layout and Paint Pipeline
 summary: Constraints down and sizes up, relayout and repaint boundaries, the dirty lists, layers, hit testing, intrinsics and the scheduler phases.
 level: advanced
 tags: [flutter, layout, constraints, painting, layers, scheduler, rendering]
+checked: 2026-12-23
 ---
 
 ## Overview

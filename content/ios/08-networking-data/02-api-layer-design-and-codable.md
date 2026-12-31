@@ -3,6 +3,7 @@ title: API Layer Design & Codable
 summary: Designing a testable, concurrency-safe API client with endpoints, middleware, token refresh and retries, plus Codable in depth for the payloads real servers send.
 level: advanced
 tags: [ios, networking, api-client, codable, json, token-refresh, pagination, testing, urlprotocol]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: Services, DNS and Traffic
 summary: "How a request finds a pod: what a Service really is, what DNS asks behind your back, how traffic enters the cluster, and why new pods sometimes get none of it."
 level: core
 tags: [kubernetes, networking, services, dns, gateway-api, grpc]
+checked: 2026-12-27
 ---
 
 ## Overview

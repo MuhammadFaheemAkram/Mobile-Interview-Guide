@@ -3,6 +3,7 @@ title: DataStore & Storage Options
 summary: Why SharedPreferences causes ANRs and data bugs, how DataStore works (Preferences versus typed DataStore, atomic updates, corruption handling, multi-process), migrating from SharedPreferences, synchronous access, and choosing between internal, cache, external, MediaStore and backup-aware storage for each kind of data.
 level: core
 tags: [android, kotlin, jetpack, datastore, sharedpreferences, storage, scoped-storage, mediastore, backup]
+checked: 2026-12-23
 ---
 
 ## Overview

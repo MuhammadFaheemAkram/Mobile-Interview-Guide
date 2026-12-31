@@ -3,6 +3,7 @@ title: Agent Frameworks Compared
 summary: "What an agent framework gives you, how Pydantic AI, LangGraph, the provider SDKs and others differ, and how to choose one or none without getting locked in."
 level: advanced
 tags: [ai, agents, frameworks, architecture]
+checked: 2026-12-23
 ---
 
 ## Overview

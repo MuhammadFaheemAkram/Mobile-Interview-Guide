@@ -3,6 +3,7 @@ title: The 45-Minute Method
 summary: "Six steps with a clock, one drawing that holds the app and its server, and what a mid-level, senior and staff answer sounds like."
 level: senior
 tags: [system-design, interview, framework, trade-offs]
+checked: 2026-12-23
 ---
 
 ## Overview

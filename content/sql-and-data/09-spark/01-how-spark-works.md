@@ -3,6 +3,7 @@ title: How Spark Works
 summary: "What a driver, an executor, a partition, a stage and a task are, why Spark does nothing until you ask for a result, and how to tell that your data doesn't need it."
 level: core
 tags: [spark, distributed-computing, dataframe, partitions, query-plan]
+checked: 2026-12-30
 ---
 
 ## Overview

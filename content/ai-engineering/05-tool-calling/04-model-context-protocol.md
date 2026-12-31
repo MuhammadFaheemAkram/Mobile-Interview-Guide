@@ -3,6 +3,7 @@ title: The Model Context Protocol
 summary: "What MCP is, who the host, client and server are, how the stateless 2026-07-28 version works on the wire, and when a plain function is the better choice."
 level: advanced
 tags: [ai, mcp, tools, protocol, security]
+checked: 2026-12-23
 ---
 
 ## Overview

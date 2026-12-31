@@ -3,6 +3,7 @@ title: Structured Concurrency & Task Groups
 summary: The task tree, async let, task groups, ordered results, limiting concurrency, error propagation and sibling cancellation, discarding groups, task-local values and timeouts.
 level: advanced
 tags: [swift, concurrency, structured-concurrency, task-group, async-let, task-local, cancellation]
+checked: 2026-12-23
 ---
 
 ## Overview

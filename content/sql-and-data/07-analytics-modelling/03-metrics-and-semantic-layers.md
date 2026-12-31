@@ -3,6 +3,7 @@ title: Metrics and Semantic Layers
 summary: "Why four careful people get four numbers for one question, how to write a metric so that it has one answer, which numbers may be added up, and what a semantic layer does about it."
 level: advanced
 tags: [metrics, semantic-layer, kpi, metricflow, analytics, governance]
+checked: 2026-12-30
 ---
 
 ## Overview

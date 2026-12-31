@@ -3,6 +3,7 @@ title: How to Use This Guide
 summary: What a senior Android interview loop looks like, how the 19 sections of the Android track are organised, a 4-week and a 1-week study plan, a repeatable answer structure, and the meta questions that open and close most rounds.
 level: core
 tags: [android, kotlin, interview, study-plan, roadmap, senior]
+checked: 2026-12-23
 ---
 
 ## Overview

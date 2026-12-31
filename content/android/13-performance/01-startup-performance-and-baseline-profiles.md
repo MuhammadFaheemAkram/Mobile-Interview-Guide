@@ -3,6 +3,7 @@ title: Startup Performance & Baseline Profiles
 summary: How to make and keep cold start fast as an engineering discipline, from startup budgets and where the milliseconds go, through generating Baseline and startup profiles with the Gradle plugin and BaselineProfileRule, to verifying them, measuring the gain honestly and cutting main-thread work.
 level: senior
 tags: [android, kotlin, performance, startup, baseline-profiles, macrobenchmark, art, r8, dex-layout]
+checked: 2026-12-23
 ---
 
 ## Overview

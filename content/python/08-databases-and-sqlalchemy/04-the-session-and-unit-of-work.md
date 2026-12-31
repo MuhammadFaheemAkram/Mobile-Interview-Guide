@@ -3,6 +3,7 @@ title: The Session and Unit of Work
 summary: "What the SQLAlchemy session does between your Python objects and Postgres: identity map, object states, flush and commit, expiry, rollback and session scope."
 level: core
 tags: [sqlalchemy, session, orm, transactions, fastapi]
+checked: 2026-12-23
 ---
 
 ## Overview

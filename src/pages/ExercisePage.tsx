@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CodeEditor } from '../components/CodeEditor';
 import { exercisePath } from '../components/ExerciseLinks';
+import { SaveBar } from '../components/Save';
 import { CheckIcon, ChevronLeft, ChevronRight } from '../components/Icons';
 import { RowsTable, TableOfRows } from '../components/RowsTable';
 import { RunOutput } from '../components/RunOutput';
@@ -52,6 +53,7 @@ export function ExercisePage({ platform, summary }: { platform: Platform; summar
           </span>
         )}
       </p>
+      <SaveBar address={exercisePath(platform.id, summary.id)} title={summary.title} className="mt-2" />
       {failed && <p className="mt-10 text-slate-700 dark:text-slate-300">This exercise could not load. Open it again once you are connected.</p>}
       {exercise ? <Workspace platform={platform} exercise={exercise} /> : <div className="min-h-[60vh]" />}
     </div>

@@ -3,6 +3,7 @@ title: Senior Data Questions
 summary: "Judgement for people who lead data work: real time or Monday morning, a wrong number that has already travelled, a bill that doubled, tables nobody owns, AI that writes SQL for managers, a migration and a small team with forty wishes."
 level: senior
 tags: [data-engineering, leadership, trade-offs, cost, governance]
+checked: 2026-12-30
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: The Incident Response Process
 summary: "What changes when the outage has an opponent: who decides, how far to look before you cut anything off, how to remove an attacker in one move, and how to prove that they're gone."
 level: senior
 tags: [incident-response, containment, nist, roles, decision-log]
+checked: 2026-12-30
 ---
 
 ## Overview

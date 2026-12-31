@@ -3,6 +3,7 @@ title: Designing Good Tools
 summary: "Tools are a user interface for a model: clear names and descriptions, few well-shaped functions, short results, errors that teach and rights from the session."
 level: advanced
 tags: [ai, tools, api-design, agents]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: SOLID in Python
 summary: "The five SOLID principles as before and after backend code, what duck typing changes about each one, and how to tell good design from ceremony."
 level: core
 tags: [python, solid, design, dependency-injection, architecture]
+checked: 2026-12-23
 ---
 
 ## Overview

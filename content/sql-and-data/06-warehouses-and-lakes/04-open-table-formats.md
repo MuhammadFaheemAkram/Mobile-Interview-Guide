@@ -3,6 +3,7 @@ title: Open Table Formats
 summary: "How Iceberg, Delta and Hudi turn a folder of files into a table with transactions: snapshots, the pointer swap that is a commit, deletes, time travel, catalogs, and the maintenance nobody plans for."
 level: core
 tags: [iceberg, delta-lake, lakehouse, snapshots, catalog]
+checked: 2026-12-30
 ---
 
 ## Overview

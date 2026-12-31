@@ -3,6 +3,7 @@ title: Design a Customer Support Assistant
 summary: "Design a support chat for an online shop: 10,000 conversations a day, answers from policies and live orders, refunds that can't go wrong twice, a clean handover to people and an honest success metric."
 level: senior
 tags: [ai, system-design, chatbot, tool-calling, human-handover, evals]
+checked: 2026-12-23
 ---
 
 ## Overview

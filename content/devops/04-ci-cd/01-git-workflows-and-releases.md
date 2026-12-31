@@ -3,6 +3,7 @@ title: Git Workflows and Releases
 summary: "How a team shares one main branch: short branches, merge or squash, the merge queue, tags, hotfixes, and why a reverted merge doesn't come back when you merge it again."
 level: core
 tags: [git, trunk-based, releases, merge-queue, hotfix]
+checked: 2026-12-27
 ---
 
 ## Overview

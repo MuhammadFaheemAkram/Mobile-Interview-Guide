@@ -3,6 +3,7 @@ title: GraphQL, gRPC and Webhooks
 summary: "Three kinds of API where the usual path-by-path protection doesn't fit: one query with 500 questions in it, internal calls without a deadline, and strangers who call you or make you call them."
 level: advanced
 tags: [graphql, grpc, webhooks, api-security, ssrf, replay]
+checked: 2026-12-27
 ---
 
 ## Overview

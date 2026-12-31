@@ -3,6 +3,7 @@ title: The Data Design Framework
 summary: "Six steps with a clock for the data design round: questions, sums, what one row is, a drawing with three paths, decisions with a price, and what happens on the morning when the number is wrong."
 level: senior
 tags: [data-engineering, system-design, interview, framework, modelling]
+checked: 2026-12-30
 ---
 
 ## Overview

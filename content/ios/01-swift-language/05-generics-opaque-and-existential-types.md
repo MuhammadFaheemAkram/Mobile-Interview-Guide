@@ -3,6 +3,7 @@ title: Generics, Opaque and Existential Types
 summary: What generics, some and any compile to, how the existential container is laid out, when type erasure is still needed and what each choice costs.
 level: advanced
 tags: [swift, generics, opaque-types, existentials, some, any, type-erasure, performance]
+checked: 2026-12-23
 ---
 
 ## Overview

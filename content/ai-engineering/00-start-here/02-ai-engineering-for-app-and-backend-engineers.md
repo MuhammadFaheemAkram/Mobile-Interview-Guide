@@ -3,6 +3,7 @@ title: AI Engineering for App and Backend Engineers
 summary: "What you already know that carries over to AI work, the five things that really change, a map from familiar ideas to AI ideas, and what you can safely skip."
 level: core
 tags: [ai, mobile, backend, concept-map]
+checked: 2026-12-23
 ---
 
 ## Overview

@@ -3,6 +3,7 @@ title: DNS and Email Security
 summary: "How the name system becomes a filter and an alarm, what SPF, DKIM and DMARC each prove, why a fake mail can pass two of them, and how to reach enforcement without losing your own mail."
 level: core
 tags: [dns, email, spf, dkim, dmarc, phishing]
+checked: 2026-12-30
 ---
 
 ## Overview

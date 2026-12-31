@@ -3,6 +3,7 @@ title: Names, Objects and Mutability
 summary: "How names point to objects, why two names can change the same list, and how copying, default arguments and hashing follow from that one idea."
 level: core
 tags: [python, mutability, references, copy, hashing]
+checked: 2026-12-23
 ---
 
 ## Overview
