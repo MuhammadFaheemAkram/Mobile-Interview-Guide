@@ -45,7 +45,7 @@ For the next months instead of the next interview.
 | iOS (Swift, SwiftUI, UIKit, Objective-C) | Ready: 17 sections, 87 topics, about 1,450 interview questions |
 | Android (Kotlin, Java, Coroutines, Compose) | Ready: 19 sections, 115 topics, about 2,250 interview questions |
 | React Native (TypeScript, React, New Architecture, Expo) | Ready: 19 sections, 96 topics, about 1,960 interview questions |
-| Mobile AI (on-device models, cloud models from an app, Siri and Gemini, tests, privacy) | Ready: 9 sections, 23 topics, about 230 interview questions |
+| Mobile AI (on-device models, cloud models from an app, Siri and Gemini, tests, privacy) | Ready: 9 sections, 23 topics, about 270 interview questions |
 
 ### System design
 
