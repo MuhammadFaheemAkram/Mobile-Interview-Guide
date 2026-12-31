@@ -199,6 +199,8 @@ function WriteStory({ kind }: { kind: StoryKind }) {
   const top = useRef<HTMLHeadingElement>(null);
   const advice = adviceOn(story);
   const started = isStarted(story);
+  // Stays while the first words are typed, so that the fields don't jump away under them.
+  const [blank] = useState(!started);
   const answers = questions[track].filter(({ fits }) => fits.includes(kind.id));
   const place = kinds.indexOf(kind);
   const next = [...kinds.slice(place + 1), ...kinds.slice(0, place)].find(({ id }) => !isTold(stories[id]));
@@ -229,7 +231,7 @@ function WriteStory({ kind }: { kind: StoryKind }) {
       <h1 ref={top} tabIndex={-1} className="mt-3 text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 !outline-none !ring-0 dark:text-slate-100 sm:text-[2.5rem]">{kind.title}</h1>
       <p className="lede mt-3">{kind.about}</p>
 
-      {!started && !gone && (
+      {blank && !gone && !(reading && started) && (
         <div className="mt-6">
           <p className="font-semibold text-slate-900 dark:text-slate-100">To remember one:</p>
           <ul className="mt-2 list-disc space-y-1.5 pl-5 leading-relaxed text-slate-700 dark:text-slate-300">
