@@ -14,7 +14,7 @@ gaps:
   - Training models from scratch and the maths behind it. That is the work of a machine learning engineer, a different job.
   - Python for data science, such as notebooks and large pandas work.
   - A certificate. What counts here is the project you can show.
-next: [agents-and-mcp, ai-in-mobile-apps, mobile-lead]
+next: [agents-and-mcp, ai-in-mobile-apps, forward-deployed-engineer, mobile-lead]
 stages:
   - ai-map
   - python-basics

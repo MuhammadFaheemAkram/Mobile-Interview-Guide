@@ -111,7 +111,7 @@ flowchart TD
 | **PyRIT** (Microsoft, MIT) | Building your own multi-turn attacks and scorers in Python | A framework: you write code. It also has a scanner and a web interface |
 | **garak** (NVIDIA, Apache 2.0) | Scanning a model for many known weaknesses from the command line | It looks at the model more than at your tools and rights |
 
-No tool knows that a gate code is worse than a rude joke. You have to tell it, or judge it yourself. Microsoft's red team wrote about 100 generative AI products it had tested: automation covers more ground, and people stay crucial.
+No tool knows that a gate code is worse than a rude joke. You have to tell it, or judge it yourself. Microsoft's red team wrote about 100 generative AI products it had tested: automation covers more ground, and people are still needed.
 
 > [!NOTE]
 > **Coming from mobile or backend:** tools are the monkey test that taps everywhere for an hour. People are the tester who knows that the bug hides in "back, rotate, back". You want both, and you'd never release after the monkey test alone.

@@ -12,7 +12,7 @@ You don't need to know anything about AI to start this track. You need to be a p
 
 **AI engineering** means building useful products with AI models that somebody else has trained. You send text, a photo or a recording to a model over the internet, you get an answer, and you build everything around it: the right information, checks, limits, a good screen and a way to measure quality. Most of that work is normal software engineering, and you know a lot of it already.
 
-This page helps you choose what to read. The whole track is about 72 hours of reading, and nobody needs all of it before a first project or a first interview.
+This page helps you choose what to read. The whole track is about 82 hours of reading, and nobody needs all of it before a first project or a first interview.
 
 ### Your first hour
 
@@ -93,12 +93,12 @@ There are 20 sections, numbered 00 to 19. The hours are reading time only.
 | 09 Retrieval-Augmented Generation | Answers from your own documents | 5 |
 | 10 Evals | Measuring quality | 4 |
 | 11 Building for Production | Latency, caching, cost, monitoring, releases | 5.5 |
-| 12 Safety and Security | Injection, safe tools, red teaming, privacy, rules | 3.5 |
+| 12 Safety and Security | Injection, safe tools, privacy, rules, and the work of an AI security engineer | 6 |
 | 13 Open Models and Fine-Tuning | Your own models, tuning, on the device | 2.5 |
-| 14 AI Features in Real Products | UX, chat, voice, automations | 3 |
+| 14 AI Features in Real Products | UX, chat, automations, and voice agents in depth | 5.5 |
 | 15 Agents at Work | Many agents in one company: rights, old systems, sandboxes, cost, when to stop | 5 |
 | 16 Patterns and Architecture | Code structure and mistakes to avoid | 2 |
-| 17 AI System Design | A framework and eleven case studies | 8.5 |
+| 17 AI System Design | A framework and eleven case studies | 9 |
 | 18 Problem Solving | Coding tasks, bugs, sums, take-homes | 4 |
 | 19 Senior and Career | Judgement, stories, customer case, freelancing, revision | 2.5 |
 
@@ -270,7 +270,7 @@ Open each topic in Practice mode, answer the questions, and read only what you m
 | 13 | Design and judgement | A second case study. Senior AI Engineering Questions |
 | 14 | People, then rest | Behavioural Questions with STAR. The list from day 1 |
 
-Bend it towards the job advert. Voice product? Take Voice and Realtime Assistants on day 10. Strict data rules? Take Open-Weight Models. A role with customers, such as forward deployed engineer? Take The Customer Case Round on day 13. A team that already works with coding agents? Take What a Harness Is and Leading a Team That Uses Agents on day 5. A role about quality or security? Take Design an Evaluation System or Red Teaming an AI Feature as your second case.
+Bend it towards the job advert. Voice product? Take Voice and Realtime Assistants on day 10, and Fast and Polite Turn-Taking after it. Strict data rules? Take Open-Weight Models. A role with customers, such as forward deployed engineer? Take The Customer Case Round on day 13. A team that already works with coding agents? Take What a Harness Is and Leading a Team That Uses Agents on day 5. A role about quality? Take Design an Evaluation System as your second case. A role about security? Take The Security Review of an AI Feature and Red Teaming an AI Feature.
 
 ### The three-day plan
 
@@ -518,7 +518,7 @@ What stays out: fine-tuning, voice, transformer details. If one comes up, say wh
 
 - AI engineering is building products with existing models. Most of it is careful software engineering.
 - Start with this page, the word list and What a Language Model Does. Nothing else is needed on day one.
-- The track is about 72 hours of reading, so choose a plan and leave topics out on purpose.
+- The track is about 82 hours of reading, so choose a plan and leave topics out on purpose.
 - Build one small assistant and let it grow. Write its test cases in week two.
 - Six weeks of practice cost roughly $2 to $25 with a small model. Set a spending limit first.
 - Answer in four steps: what, why, what goes wrong, how you would measure it. Then stop.

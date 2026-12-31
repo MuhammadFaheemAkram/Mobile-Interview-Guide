@@ -542,3 +542,49 @@
     - working-with-coding-agents/leading-a-team-that-uses-agents: "What do published studies say about the productivity of AI coding tools?"
     - working-with-coding-agents/leading-a-team-that-uses-agents: "After two months with agents, bugs in production have doubled. What do you do?"
     - working-with-coding-agents/leading-a-team-that-uses-agents: "Your manager wants to cut the team from six to four, because the agents write the code. What do you say?"
+
+- safety-and-security/security-review-of-an-ai-feature: "Walk me through a security review of an AI feature, from the first message to the decision."
+  then:
+    - safety-and-security/security-review-of-an-ai-feature: "How do you find out what really reaches the model?"
+    - safety-and-security/securing-agents-and-tools: "You have one hour for a threat model of a new agent. What do you do?"
+    - safety-and-security/security-review-of-an-ai-feature: "When does an approved AI feature have to come back for review?"
+- safety-and-security/models-and-data-you-didnt-make: "Why can loading a model file be dangerous, and what do you use instead?"
+  then:
+    - safety-and-security/models-and-data-you-didnt-make: "What do a hash, a signature and an eval each prove about a model?"
+    - safety-and-security/models-and-data-you-didnt-make: "Can you test whether a model has a hidden backdoor?"
+    - safety-and-security/securing-agents-and-tools: "A Python package in your agent stack was compromised last night. What are your first steps?"
+- ai-products/fast-and-polite-turn-taking: "The dashboard shows a response time of 750 ms, but callers say that the agent is slow. How is that possible?"
+  then:
+    - ai-products/fast-and-polite-turn-taking: "How long should the agent wait before it decides that the caller has finished?"
+    - ai-products/fast-and-polite-turn-taking: "What does it mean to start the answer before the turn is over, and what can go wrong?"
+    - ai-products/voice-and-realtime: "(Senior) Users complain that the assistant \"always interrupts\". Average latency is excellent. What happened?"
+- safety-and-security/when-an-ai-system-is-attacked: "After an attack the team says: \"We changed the prompt, it no longer happens.\" Is that enough?"
+  then:
+    - safety-and-security/red-teaming-an-ai-feature: "How does a finding become a regression test?"
+    - safety-and-security/when-an-ai-system-is-attacked: "How do you find out how far a poisoned document has spread?"
+    - safety-and-security/when-an-ai-system-is-attacked: "How do you prove that a system is clean after its search index or memory was poisoned?"
+- safety-and-security/detecting-attacks-on-ai-systems: "How do you detect an attack on an AI system if you can't reliably recognise the text?"
+  then:
+    - safety-and-security/detecting-attacks-on-ai-systems: "Where does the baseline for \"normal behaviour\" of an agent come from?"
+    - safety-and-security/detecting-attacks-on-ai-systems: "Would you let a second model judge every conversation for attacks?"
+    - safety-and-security/when-an-ai-system-is-attacked: "Walk me through the first thirty minutes after you learn that an AI assistant was manipulated."
+- ai-products/getting-things-done-by-voice: "In a voice agent that books or changes something, what does the model decide, and what does your code decide?"
+  then:
+    - ai-products/getting-things-done-by-voice: "How often should a voice agent repeat what it has understood?"
+    - ai-products/getting-things-done-by-voice: "The caller has said yes, and the booking system doesn't answer. What does your voice agent say and do?"
+    - system-design/design-a-voice-booking-agent: "The clinic reports that some patients arrive on the wrong day. How do you investigate?"
+- safety-and-security/attacks-on-the-model-itself: "We only call a hosted model. Which of these attacks should we care about?"
+  then:
+    - safety-and-security/attacks-on-the-model-itself: "Are embeddings safe to store in an outside service, because nobody can read them?"
+    - safety-and-security/attacks-on-the-model-itself: "How can users poison a model that learns from feedback?"
+    - safety-and-security/models-and-data-you-didnt-make: "We only use a hosted model through an API. Which supply chain risks remain?"
+- ai-products/testing-and-running-voice-agents: "How do you test a voice agent before the first real caller?"
+  then:
+    - ai-products/testing-and-running-voice-agents: "What can simulated callers do, and where do they mislead you?"
+    - ai-products/testing-and-running-voice-agents: "All text tests pass, but real calls go badly. Where do you look?"
+    - production/releasing-and-changing-models: "What is the difference between shadow and canary?"
+- ai-products/voice-agents-on-the-phone: "Explain cold and warm transfer. Which one do you use for an AI agent?"
+  then:
+    - ai-products/building-a-business-chatbot: "How do you design the handover to a person?"
+    - ai-products/voice-agents-on-the-phone: "Your voice service crashes on a Monday morning. What do callers hear, and why?"
+    - ai-products/testing-and-running-voice-agents: "It's noon, and calls to your voice agent start to go wrong. What do you do in the first 15 minutes?"

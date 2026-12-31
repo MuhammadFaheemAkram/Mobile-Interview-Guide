@@ -14,7 +14,7 @@ gaps:
   - Breaking into systems for a living. You learn how attacks look from the defender's side, and you test only what you own.
   - Deep malware analysis, and work with a real SIEM or a real Windows domain. You need a lab of your own for that, and the first page says how to start one.
   - Certificates such as Security+, CISSP or GCIH. The topics overlap, but this is not an exam course.
-next: [app-security-engineer, devops-engineer, python-backend]
+next: [app-security-engineer, ai-security-engineer, devops-engineer, python-backend]
 stages:
   - stage: attack-from-the-outside-in
     title: How an attack goes

@@ -12,7 +12,7 @@ outcome:
 gaps:
   - Training models from scratch and the maths behind it. That is the work of a machine learning engineer, a different job.
   - The screens. If your product needs a chat screen, the page about chat in mobile apps is a good first read.
-next: [agents-and-mcp, data-engineer]
+next: [agents-and-mcp, forward-deployed-engineer, data-engineer]
 stages:
   - ai-map
   - stage: python-service

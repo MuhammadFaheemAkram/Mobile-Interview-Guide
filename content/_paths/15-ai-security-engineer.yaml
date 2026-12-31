@@ -1,0 +1,141 @@
+title: AI security engineer
+goal: Keep AI systems safe (security)
+group: Security
+from: [backend, ios, android, flutter, react-native]
+summary: >-
+  For engineers who want to be the person a company asks before an AI feature goes live. You learn how the systems work, how they are
+  attacked, how to review one, and what to do in the first hour of an attack.
+outcome:
+  - Review an AI feature and sign a decision that names the risk, the owner and the date
+  - Give each agent its own rights, and show what a fooled model could still do with them
+  - See an attack in the logs, stop it with a small switch, and prove afterwards that the system is clean
+gaps:
+  - Research on models, such as training them to resist attacks. You learn what that work gives you, not how to do it.
+  - Guarding a whole company. The cyber security path covers networks, laptops and accounts.
+  - Attacking other people's systems. You test only what you own or have written permission for.
+  - Certificates. The topics overlap with some, but this is not an exam course.
+next: [app-security-engineer, cyber-security-engineer, agents-and-mcp]
+stages:
+  - stage: what-you-protect
+    title: The system you protect
+    why: You can't review what you can't draw. These pages show how a request, a search and an agent work, and where text from strangers gets in.
+    know:
+      backend: You know requests, permissions and logs. What is new is a part that takes its orders from the text it reads.
+      mobile: You know that input from outside can't be trusted. Here a web page or an e-mail is input too, and it can give orders.
+    topics:
+      - ai-engineering/how-models-work/what-a-language-model-does
+      - ai-engineering/rag/rag-fundamentals
+      - ai-engineering/tool-calling/tool-calling-fundamentals
+      - ai-engineering/agents/building-an-agent-loop
+      - ai-engineering/tool-calling/model-context-protocol
+    more:
+      - python/start-here/python-for-swift-kotlin-and-dart-engineers
+      - ai-engineering/start-here/ai-words-in-plain-english
+      - ai-engineering/production/architecture-of-an-ai-feature
+    build: Draw one assistant that you use at work. Mark each place where text comes in that a stranger could have written.
+    ready: You can follow one question from the user to the last tool call, and name who wrote each piece of text on the way.
+  - stage: how-it-is-attacked
+    title: How it's attacked
+    why: Nobody can block every bad text. Once you know why, you stop looking for a filter that solves it and make the damage small.
+    know:
+      backend: You know injection from databases. There, parameters keep data and commands apart. A model has nothing like that.
+      mobile: You have thought about what a modified app can send. Think the same way about a document that the assistant reads.
+    topics:
+      - app-security/thinking-about-threats/threat-modelling
+      - ai-engineering/safety-and-security/prompt-injection
+      - ai-engineering/safety-and-security/owasp-top-10-for-llm-and-agents
+      - ai-engineering/safety-and-security/attacks-on-the-model-itself
+    more:
+      - app-security/thinking-about-threats/secure-design-principles
+      - app-security/web-attacks-and-defences/injection
+    build: Build a tiny assistant that reads a folder of notes. Put a harmless order into one note and count how often it obeys in 50 runs.
+    ready: You can explain in two minutes why this isn't solved like SQL injection, and what you do instead.
+  - stage: rights-and-walls
+    title: Rights and walls
+    why: A fooled agent can do what its rights allow. Most of the safety of a system is decided here, long before anyone writes a filter.
+    know:
+      backend: Service accounts, tokens and networks carry over. The new question is on whose behalf the call is made.
+      mobile: Think of app permissions, asked for late and as small as possible. An agent needs the same, for each task.
+    topics:
+      - ai-engineering/safety-and-security/securing-agents-and-tools
+      - ai-engineering/agents-at-work/agent-identity-and-rights
+      - app-security/authorisation/object-level-access
+      - ai-engineering/agents-at-work/mcp-across-a-company
+      - ai-engineering/agents-at-work/sandboxes-for-agents
+    more:
+      - app-security/login-and-identity/oauth-and-openid-connect
+      - app-security/authorisation/multi-tenant-isolation
+      - cyber-security/identity-and-access/company-identity
+    build: Take the assistant from the last stage and give it one tool that changes something. Set it up so that the bad note can't cause a change without a person.
+    ready: You can say what the worst day looks like if the model obeys every bad text, and the damage is small.
+  - stage: what-you-didnt-build
+    title: What you didn't build
+    why: Models, datasets, packages and tool servers come from other people. Each one can change overnight, and some can run code. A hosted model also gets your data.
+    know:
+      backend: You pin packages already. Do the same with models, adapters and templates.
+      mobile: You know the risk of an SDK in your app. A model file from the internet deserves the same suspicion.
+    topics:
+      - ai-engineering/safety-and-security/models-and-data-you-didnt-make
+      - app-security/secure-delivery/dependencies-and-supply-chain
+      - ai-engineering/safety-and-security/privacy-and-data-handling
+      - cyber-security/people-and-governance/ai-in-the-company
+    more:
+      - ai-engineering/open-models-and-fine-tuning/open-weight-models
+      - devops/ci-cd/securing-the-pipeline
+      - cyber-security/people-and-governance/suppliers-and-third-parties
+    build: Write the parts list of one AI feature, with the exact version, the origin and an owner for each model, dataset, package and server.
+    ready: A model is withdrawn tonight, and you know within minutes which of your features use it.
+  - stage: review-and-test
+    title: Review it, then attack it
+    why: This is the daily work. A review finds design mistakes early, when they are cheap to repair. A test shows what the review missed.
+    know:
+      backend: You have reviewed code. A review here starts with a real request to the model, and with who can write each part of it.
+      mobile: You have been on the other side of a store review. Now you ask the questions, so ask for proof and give a date.
+    topics:
+      - ai-engineering/safety-and-security/security-review-of-an-ai-feature
+      - ai-engineering/safety-and-security/red-teaming-an-ai-feature
+      - ai-engineering/safety-and-security/guardrails-and-moderation
+      - ai-engineering/evals/why-evals-and-how-to-start
+      - ai-engineering/safety-and-security/responsible-ai-and-regulation
+    more:
+      - ai-engineering/evals/metrics-and-statistics
+      - app-security/thinking-about-threats/risk-and-severity
+      - app-security/secure-delivery/secure-code-review
+    build: Review the assistant that you built as if a stranger had made it. Write one page with three findings, each with an owner and a date. End it with one of the four answers.
+    ready: You can tell a product manager "not yet" two days before the launch, and they know what is missing.
+  - stage: detect-and-respond
+    title: See it and stop it
+    why: One day an attack gets through. Then it matters who notices, what they can switch off, and how you know that it's over.
+    know:
+      backend: You know logs, alerts and rollbacks. New is a bad text that stays in a memory or an index after the rollback.
+      mobile: You have watched crash reports after a release. Here you also ask whether it's a fault or a person who means harm.
+    topics:
+      - ai-engineering/production/observability
+      - cyber-security/detection-and-monitoring/writing-detections
+      - ai-engineering/safety-and-security/detecting-attacks-on-ai-systems
+      - cyber-security/incident-response/incident-response-process
+      - ai-engineering/safety-and-security/when-an-ai-system-is-attacked
+    more:
+      - cyber-security/detection-and-monitoring/logs-and-siem
+      - cyber-security/detection-and-monitoring/triaging-an-alert
+      - cyber-security/incident-response/law-communication-and-lessons
+    build: Write one rule that fires when your assistant calls a tool that its task never needs. Then act out the attack with a friend and measure how long you need to stop it.
+    ready: You can name the smallest switch that stops an attack on your system, and the tests that show it's clean afterwards.
+  - stage: ai-security-interviews
+    title: Review it aloud, explain it, decide
+    why: These interviews often mix a review on the whiteboard, a finding that you explain to a manager, a little code and a disagreement about a launch.
+    know:
+      backend: Say first what you would protect, and only then how. They want to see how you choose.
+      mobile: You bring the client side, which few in the room know well. Use it when they ask about data on a device.
+    topics:
+      - app-security/problem-solving/threat-model-exercises
+      - ai-engineering/system-design/design-an-llm-gateway
+      - app-security/senior-and-behavioural/senior-security-questions
+      - app-security/senior-and-behavioural/behavioural-questions-with-star
+    more:
+      - ai-engineering/system-design/design-an-employee-onboarding-agent
+      - ai-engineering/system-design/design-a-content-moderation-system
+      - cyber-security/senior-and-behavioural/senior-cyber-questions
+      - app-security/senior-and-behavioural/rapid-fire-revision
+    build: Take a public description of an AI product and give yourself 45 minutes for a threat model. Say it out loud, then write down what you forgot.
+    ready: You can answer "is our agent safe?" with what could still happen, and how you would notice.

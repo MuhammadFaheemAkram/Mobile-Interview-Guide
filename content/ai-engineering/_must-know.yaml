@@ -24,6 +24,7 @@ topics:
   - production/cost-control
   - structured-output/structured-output-with-pydantic
   - agents-at-work/when-to-stop-an-agent-project
+  - safety-and-security/security-review-of-an-ai-feature
   - open-models-and-fine-tuning/when-to-fine-tune
   - rag/loading-and-chunking-documents
   - embeddings-and-search/keyword-and-hybrid-search
@@ -31,6 +32,8 @@ topics:
   - calling-models/errors-retries-timeouts-and-rate-limits
   - production/observability
   - tool-calling/model-context-protocol
+  - safety-and-security/models-and-data-you-didnt-make
+  - ai-products/fast-and-polite-turn-taking
 questions:
   - rag/rag-fundamentals: "What is RAG, and which problem does it solve?"
   - agents/workflows-or-agents: "What is the difference between a workflow and an agent?"
@@ -110,6 +113,8 @@ questions:
   - agents/memory-and-long-conversations: "What kinds of memory does an AI assistant have?"
   - agents-at-work/agent-identity-and-rights: "You switched an agent off ten minutes ago, and it is still changing records. Why?"
   - safety-and-security/red-teaming-an-ai-feature: "What is red teaming for an AI feature, and what do you deliver?"
+  - safety-and-security/security-review-of-an-ai-feature: "Walk me through a security review of an AI feature, from the first message to the decision."
+  - safety-and-security/models-and-data-you-didnt-make: "Why can loading a model file be dangerous, and what do you use instead?"
   - production/cost-control: "The model bill doubled this month. What do you do?"
   - how-models-work/inside-a-transformer: "What is the KV cache, and what does it explain about latency?"
   - calling-models/streaming-responses: "Why do we stream answers from a language model?"
@@ -120,6 +125,8 @@ questions:
   - working-with-coding-agents/leading-a-team-that-uses-agents: "How do you measure whether coding agents help your team?"
   - evals/evals-in-ci-and-production: "How do you put evals into a CI pipeline?"
   - agents/building-an-agent-loop: "The agent repeats the same search again and again. What do you do?"
+  - ai-products/fast-and-polite-turn-taking: "The dashboard shows a response time of 750 ms, but callers say that the agent is slow. How is that possible?"
+  - safety-and-security/when-an-ai-system-is-attacked: "After an attack the team says: \"We changed the prompt, it no longer happens.\" Is that enough?"
   - agents-at-work/agents-that-run-for-hours: "How do you tell a stuck run from a slow one?"
   - calling-models/choosing-a-model: "When is a small model the right choice?"
   - senior-and-career/behavioural-questions-with-star: "Tell me about a time when an automated system gave users a wrong answer."
@@ -128,6 +135,8 @@ questions:
   - rag/evaluating-and-debugging-rag: "What is faithfulness, and what does it not tell you?"
   - tool-calling/model-context-protocol: "When would you use MCP, and when a plain function?"
   - agents-at-work/mcp-across-a-company: "What does an MCP gateway do, and what can't it do?"
+  - safety-and-security/detecting-attacks-on-ai-systems: "How do you detect an attack on an AI system if you can't reliably recognise the text?"
+  - ai-products/getting-things-done-by-voice: "In a voice agent that books or changes something, what does the model decide, and what does your code decide?"
   - safety-and-security/privacy-and-data-handling: "How do you reduce the personal data in prompts?"
   - evals/llm-as-a-judge: "What biases do LLM judges have, and what do you do about them?"
   - production/latency: "p50 is fine at 2 seconds, but p95 is 19 seconds. What do you do?"
@@ -136,6 +145,9 @@ questions:
   - embeddings-and-search/embeddings-explained: "How do you choose an embedding model?"
   - tool-calling/running-tools-in-production: "Which tools need a confirmation?"
   - agents-at-work/sandboxes-for-agents: "Code in a sandbox must call a paid API. How does it get the key?"
+  - safety-and-security/attacks-on-the-model-itself: "We only call a hosted model. Which of these attacks should we care about?"
+  - ai-products/testing-and-running-voice-agents: "How do you test a voice agent before the first real caller?"
+  - ai-products/voice-agents-on-the-phone: "Explain cold and warm transfer. Which one do you use for an AI agent?"
   - calling-models/choosing-a-model: "(Senior) When would you recommend self-hosting an open-weight model to a client?"
   - rag/grounding-citations-and-abstaining: "How do you get reliable citations?"
   - agents/workflows-or-agents: "A client says \"I want an AI agent\". What do you do?"

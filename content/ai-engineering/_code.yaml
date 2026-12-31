@@ -874,3 +874,166 @@
         False
         ValueError
       why: "`relative_to` raises a `ValueError` for a path outside the folder. `is_relative_to` only answers `True` or `False`, and here it's `True`."
+
+- id: raised-limit-gets-a-go
+  topic: safety-and-security/security-review-of-an-ai-feature
+  language: python
+  ask: "The approved assistant could refund up to 50 euros. The new release allows 5,000, and the pipeline still said GO. Tap the line that let it pass."
+  code: |
+    def facts(run, tools, model):
+        return {"origins": {part.origin for part in run},
+                "tools": set(tools),
+                "model": model}
+
+    def compare(approved, release):
+        todo = []
+        for kind in ("origins", "tools"):
+            new = release[kind] - approved[kind]
+            todo += [f"REVIEW {n}" for n in sorted(new)]
+        if release["model"] != approved["model"]:
+            todo.append("TESTS model")
+        return todo or ["GO"]
+
+    old = {"refund": {"max_euros": 50}}
+    new = {"refund": {"max_euros": 5000}}
+    print(compare(facts([], old, "m-10"),
+                  facts([], new, "m-10")))
+  bug: 3
+  why: "`set(tools)` keeps only the names of the tools. The name `refund` is the same as before, so the comparison finds nothing new. The approval was given for a tool with a limit of 50, so the limit has to be one of the facts."
+  fix: "            \"tools\": {f\"{n} {t}\" for n, t in tools.items()},"
+  fine:
+    - line: 2
+      why: "Here the label is enough. The texts are different in each run, and what counts is who can write them."
+    - line: 9
+      why: "It only looks for things that were added. That's right: a tool that is gone can't do any harm, so it needs no review."
+    - line: 12
+      why: "A new model needs the automatic attack tests again and not a new review, because the limits in code are the same."
+- id: child-listed-before-parent
+  topic: safety-and-security/models-and-data-you-didnt-make
+  language: python
+  ask: "The base model `core` is withdrawn. This should list the services that run it or something made from it. What does it print?"
+  code: |
+    MADE_FROM = {"claims": "router",
+                 "router": "core",
+                 "voice": "speech"}
+    RUNS = {"intake": "claims",
+            "mail": "router",
+            "hotline": "voice"}
+
+    def family(withdrawn):
+        found = {withdrawn}
+        for model, base in MADE_FROM.items():
+            if base in found:
+                found.add(model)
+        return found
+
+    bad = family("core")
+    print([s for s, m in RUNS.items() if m in bad])
+  right:
+    text: "['mail']"
+    why: "`claims` is looked at first, when `router` isn't in the set yet, and the loop never comes back to it. Repeat it until nothing new is found, or `intake` keeps running a child of the bad model."
+  wrong:
+    - text: "['intake', 'mail']"
+      why: "That is the list you need. It takes a second round, because `claims` stands before `router`, and this loop goes through the models only once."
+    - text: "[]"
+      why: "No service runs `core` itself, but the set also gets `router`, which was made from it. The mail service runs that one."
+    - text: "['intake']"
+      why: "`intake` runs `claims`, which was made from `router`. At the moment when `claims` is checked, only `core` is in the set."
+- id: shorter-wait-gains-nothing
+  topic: ai-products/fast-and-polite-turn-taking
+  language: python
+  ask: "Each pause longer than `look` starts a draft of the answer. The caller really ends with the last pause. All times are in milliseconds. What does this print?"
+  code: |
+    def turn(pauses, wait, work, look=200):
+        drafts = 0
+        for pause in pauses:
+            if pause > look:
+                drafts += 1
+            if pause >= wait:
+                return drafts, max(wait, look + work)
+
+    said = [150, 450, 300, 5000]
+    print(turn(said, wait=700, work=900))
+    print(turn(said, wait=400, work=900))
+  right:
+    text: |-
+      (3, 1100)
+      (1, 1100)
+    why: "Both times the answer is ready 1,100 ms after the caller falls silent, because the work takes longer than the wait. The shorter wait gains nothing, and it takes the pause of 450 for the end."
+  wrong:
+    - text: |-
+        (3, 700)
+        (1, 400)
+      why: "The turn is over after the wait, but the answer isn't ready then. The draft started after 200 ms and needs 900."
+    - text: |-
+        (3, 1600)
+        (1, 1300)
+      why: "That is wait plus work, the time without a draft. Here the work already starts during the silence, so the larger of the two counts."
+    - text: |-
+        (3, 1100)
+        (3, 1100)
+      why: "With a wait of 400, the pause of 450 already ends the turn. The code never gets to the last two pauses."
+- id: price-that-nobody-heard
+  topic: ai-products/fast-and-polite-turn-taking
+  language: python
+  ask: "The caller stopped the agent before it said the price. Later the agent claims: \"As I said, it's 90 euros.\" After a `clear`, the phone provider also returns the marks of the deleted sound. Tap the line that adds the price."
+  code: |
+    def heard(events, sentences):
+        played, stopped = [], False
+        for kind, name in events:
+            if kind == "clear":
+                stopped = True
+            if kind == "mark":
+                played.append(sentences[name])
+        text = " ".join(played)
+        return text + " [stopped]" if stopped else text
+
+    sentences = {"s1": "We have a room.",
+                 "s2": "It has a balcony.",
+                 "s3": "It costs 90 euros."}
+    events = [("mark", "s1"), ("mark", "s2"),
+              ("clear", None), ("mark", "s3")]
+    print(heard(events, sentences))
+  bug: [6, 7]
+  why: "A mark normally means that the sound before it was played. After a `clear` it doesn't, because the marks of the deleted sound come back too. So only marks from before the `clear` count, or the history holds a price that nobody has heard."
+  fix: "        if kind == \"mark\" and not stopped:"
+  fine:
+    - line: 5
+      why: "It's right to remember the `clear` here. The mistake is that the marks after it don't look at this value."
+    - line: 9
+      why: "The model should know that it was interrupted. This note is true, only the text in front of it is too long."
+    - line: 15
+      why: "This order is normal. The provider sends the late mark, and your code has to know what it means."
+- id: one-refusal-in-each-chat
+  topic: safety-and-security/detecting-attacks-on-ai-systems
+  language: python
+  ask: "One account tried 40 order numbers of other people, one in each chat. The tool refused all of them, but nobody got an alert. Tap the line that hides the pattern."
+  code: |
+    from collections import Counter
+
+    LIMIT = 4                   # refusals a day
+
+    def alerts(events, day):
+        refused = Counter()
+        for e in events:
+            if e["day"] != day or e["allowed"]:
+                continue
+            who = (e["account"], e["run"])
+            refused[who] += 1
+        return [who for who, n in refused.items()
+                if n > LIMIT]
+
+    events = [{"day": 9, "account": "a-71",
+               "run": f"r-{i}", "allowed": False}
+              for i in range(40)]
+    print(alerts(events, day=9))
+  bug: 10
+  why: "It counts for each account and run together. With one try in each chat, every counter stays at 1 and never passes the limit. Count per account, and all 40 refusals meet in one number."
+  fix: "        who = e[\"account\"]"
+  fine:
+    - line: 3
+      why: "Honest people get a refusal now and then, so a limit makes sense. The 40 tries are far above it, if they're added up."
+    - line: 8
+      why: "It skips other days and allowed calls. The 40 refused calls of this day all get past this line."
+    - line: 11
+      why: "Adding one for each refused call is right. The question is only which counter gets it, and that was decided one line earlier."

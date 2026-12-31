@@ -1,0 +1,124 @@
+title: Forward deployed engineer
+goal: Build AI inside a customer's company
+group: Into AI
+from: [backend, ios, android, flutter, react-native]
+summary: >-
+  For engineers who like customers as much as code. You sit with a company, find the problem worth solving, and build it inside the
+  systems that company already has. Titles vary. An applied AI engineer may do the same work, and a solutions engineer is often closer to sales, so read the duties.
+outcome:
+  - Turn a vague wish into a small first version with a number that says whether it worked
+  - Connect a model to old company systems without breaking them, under the customer's own rules
+  - Do well in a customer case round, and give bad news in a way that keeps the project alive
+gaps:
+  - Sales. You learn to talk about value and price, not to win a contract.
+  - One industry. Hospitals, banks and factories each have rules that you learn there.
+  - Any vendor's own platform. The ideas carry over, the product names don't.
+next: [agents-and-mcp, backend-to-ai-engineer, ai-security-engineer]
+stages:
+  - stage: customer-and-problem
+    title: The customer and the problem
+    why: The first wish is rarely the real problem. Much of the value of this job is decided before the first line of code.
+    know:
+      backend: You are used to a ticket that says what to build. Here you write the ticket, together with the person who has the problem.
+      mobile: You have watched people use your app. Do the same at the customer's desks before you suggest anything.
+    topics:
+      - ai-engineering/senior-and-career/the-customer-case-round
+      - ai-engineering/agents/workflows-or-agents
+      - ai-engineering/ai-products/designing-ai-features-users-trust
+      - ai-engineering/senior-and-career/freelance-and-portfolio-projects
+    more:
+      - ai-engineering/how-models-work/hallucinations-and-other-limits
+    build: Ask somebody outside your team what they copy by hand every week. Write half a page with the problem, the cost today and the smallest useful first version.
+    ready: You can say no to a wish and yes to the problem behind it, in the same sentence.
+  - python-basics
+  - model-calls
+  - stage: customer-documents-and-tools
+    title: Their documents, their tools
+    why: A first version usually answers from the customer's documents or fills in one of their forms. Both have to be right before they are clever.
+    know:
+      backend: Search, validation and permissions carry over. The new part is measuring whether the answer comes from the document.
+      mobile: You have shown data that somebody else prepared. Now you prepare it, and most of the time goes there.
+    topics:
+      - ai-engineering/structured-output/structured-output-with-pydantic
+      - ai-engineering/rag/rag-fundamentals
+      - ai-engineering/rag/loading-and-chunking-documents
+      - ai-engineering/tool-calling/tool-calling-fundamentals
+      - ai-engineering/ai-products/automations-and-integrations
+    more:
+      - ai-engineering/rag/evaluating-and-debugging-rag
+      - ai-engineering/embeddings-and-search/keyword-and-hybrid-search
+      - ai-engineering/tool-calling/building-an-mcp-server
+    build: Take 30 real documents of one kind, such as invoices or manuals. Build a tool that answers ten questions from them and shows the place in the document where each answer comes from.
+    ready: Your demo works on documents that you saw for the first time that morning.
+  - stage: inside-their-systems
+    title: Inside systems that are older than you
+    why: The demo may take a week. The company login, the nightly file and the database that nobody may touch can take the next two months.
+    know:
+      backend: You know retries, queues and timeouts. Old systems add codes that no manual explains, and often only one or two people know them.
+      mobile: You have lived with an API you couldn't change. Here nearly everything is like that.
+    topics:
+      - ai-engineering/agents-at-work/connecting-old-systems
+      - app-security/login-and-identity/single-sign-on-and-saml
+      - system-design/building-blocks/safe-retries
+      - sql-and-data/advanced-sql/big-queries-you-can-trust
+      - python/delivery-and-operations/docker-for-python-services
+    more:
+      - sql-and-data/sql-foundations/joins
+      - ai-engineering/agents-at-work/agents-that-use-a-screen
+      - python/caching-queues-and-integration/calling-external-services-reliably
+      - devops/aws/cloud-basics
+    build: Put a small service in front of a system you can't change, such as an old API or a folder of nightly files. At first it only reads. It may write only after a dry run.
+    ready: You can name the three people you'd ask on the first day about a system without documentation.
+  - stage: their-rules
+    title: Under their rules
+    why: A security team, a lawyer and, in some countries, a works council (elected staff) can each stop you. They stop you less often when you bring the answers with you.
+    know:
+      backend: You know access control. Bring the drawing, the list of data and the log before somebody asks.
+      mobile: You know store reviews and privacy labels. This is similar, but the people who can say no sit in the room with you.
+    topics:
+      - ai-engineering/safety-and-security/privacy-and-data-handling
+      - ai-engineering/safety-and-security/securing-agents-and-tools
+      - ai-engineering/safety-and-security/security-review-of-an-ai-feature
+      - ai-engineering/agents-at-work/agent-identity-and-rights
+    more:
+      - ai-engineering/safety-and-security/prompt-injection
+      - ai-engineering/safety-and-security/responsible-ai-and-regulation
+      - ai-engineering/open-models-and-fine-tuning/open-weight-models
+    build: Write the two pages that a customer's security team would ask for. They say what goes to the model, who may see it, how long it stays, and how to switch it off.
+    ready: You can say in one minute which data leaves the company, who gets it and how long they keep it.
+  - stage: prove-and-hand-over
+    title: Prove it, then hand it over
+    why: A project counts when the customer runs it without you. That needs a number they believe, and a day on which you leave.
+    know:
+      backend: You know dashboards. Pick one number that the customer's own manager already uses.
+      mobile: You have run a staged rollout. Start with one team and one week, and compare with how it was before.
+    topics:
+      - ai-engineering/evals/why-evals-and-how-to-start
+      - ai-engineering/evals/building-a-test-set
+      - ai-engineering/production/observability
+      - ai-engineering/production/cost-control
+      - ai-engineering/agents-at-work/when-to-stop-an-agent-project
+    more:
+      - ai-engineering/production/releasing-and-changing-models
+      - devops/reliability/incidents-and-postmortems
+    build: Write the page that you'd leave behind. It says how to see that it works, what to do when it doesn't, what it costs a month, and who decides about changes.
+    ready: You can tell a sponsor that the pilot missed its goal, and they still want to talk about the next step.
+  - stage: customer-interviews
+    title: Ask first, build it, explain it
+    why: Expect a case with somebody who plays the customer, a build in front of others, and questions about people who disagreed with you.
+    know:
+      backend: You will want to design at once. Ask about the problem first, because finding the right one is a large part of the case.
+      mobile: You are used to showing work to people who don't code. Use that, and keep the architecture for when they ask.
+    topics:
+      - ai-engineering/system-design/ai-system-design-framework
+      - ai-engineering/system-design/design-enterprise-document-search
+      - ai-engineering/system-design/design-an-employee-onboarding-agent
+      - ai-engineering/working-with-coding-agents/the-ai-assisted-coding-round
+      - ai-engineering/senior-and-career/behavioural-questions-with-star
+    more:
+      - ai-engineering/system-design/design-a-document-extraction-pipeline
+      - ai-engineering/system-design/design-a-customer-support-assistant
+      - ai-engineering/problem-solving/take-home-projects
+      - ai-engineering/senior-and-career/senior-ai-engineering-questions
+    build: Let a friend play a customer with a vague wish for 45 minutes. Record it, and count how many of your first five sentences were questions.
+    ready: You can explain the same design to an engineer and to a head of department, and both could repeat it.

@@ -14,6 +14,8 @@ A voice assistant can answer both. But speech is much harder than chat. In a cha
 
 Interviewers ask about voice because it tests real engineering: streaming, time budgets, audio on devices, and honest limits. If you come from mobile, you already know audio sessions, permissions and bad networks. That helps a lot here.
 
+This page gives you the whole picture. Four topics after it go deeper: Voice Agents on the Phone, Fast and Polite Turn-Taking, Getting Things Done by Voice, and Testing and Running Voice Agents.
+
 ## How it works under the hood
 
 ### Three designs

@@ -12,7 +12,7 @@ outcome:
 gaps:
   - Search over large document collections has its own stage in the AI engineer paths.
   - Every framework on the market. You learn the loop itself, and two frameworks as examples.
-next: [mobile-to-ai-engineer, backend-to-ai-engineer]
+next: [mobile-to-ai-engineer, backend-to-ai-engineer, forward-deployed-engineer, ai-security-engineer]
 stages:
   - python-basics
   - stage: calls-for-agents

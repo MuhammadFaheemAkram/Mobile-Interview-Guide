@@ -2021,3 +2021,174 @@
       why: "A prompt makes it rare, not impossible. A check in code that sends such topics to a person is much stronger."
     - text: "No wrong answer will reach a customer, because a second model checks each one"
       why: "The second model misses some errors too. It lowers the rate, and you should measure by how much."
+
+- safety-and-security/security-review-of-an-ai-feature: "Walk me through a security review of an AI feature, from the first message to the decision."
+  points:
+    - "Sorts first: which data, which actions, who can write text into it"
+    - "Asks for a captured request from the test system and names the writer of each part"
+    - "Lists the tools with their rights, and everything that reads the output"
+    - "Wants proof that can be opened again, not a statement"
+    - "Ends with ship, ship smaller, not yet or no, for one version, with the remaining risk accepted by name"
+  ask: "An assistant drafts replies for a shop and launches on Friday. All proof is there, except for one text source: notes that 30 delivery firms can write. The drafts are good without them too. What do you recommend?"
+  right:
+    text: "Launch on Friday without the notes, and add them once they are tested"
+    why: "The team keeps its date, and the part without proof stays off. Write down what is off, or somebody will switch it on."
+  wrong:
+    - text: "Launch on Friday with the notes, because a person reads each draft first"
+      why: "Somebody who sends 200 drafts a day only takes a short look. One firm could get a false link into a mail with your name."
+    - text: "Move the launch until the notes are tested, because the review isn't complete"
+      why: "Only one part has no proof, and the feature works without it. Take that part out, and the rest needn't wait."
+    - text: "Launch on Friday with the notes and a prompt line that says to ignore orders in them"
+      why: "Such a line makes a successful attack rarer. It doesn't show what the notes can cause when the model does obey them."
+
+- safety-and-security/models-and-data-you-didnt-make: "Why can loading a model file be dangerous, and what do you use instead?"
+  points:
+    - "Older PyTorch files are pickles, and a pickle can call a function while it's being loaded"
+    - "That code has the rights of my process, often with cloud credentials nearby"
+    - "`safetensors` holds a JSON header and numbers, so there is nothing to run"
+    - "Scanners and `weights_only=True` help, but both have had holes"
+    - "Converts an old pickle once, in a container without network and secrets"
+  ask: "You need an old speech model from a university. It exists only as a `.pt` file, and nobody there maintains it any more. How do you bring it into production?"
+  right:
+    text: "Load it once in a container without network or secrets, and save it as `safetensors`"
+    why: "If the file does run something, there is nothing to steal and no network to send it over. After that, your services load a format that holds only data."
+  wrong:
+    - text: "Run a pickle scanner over it, and load the original in the service if nothing is found"
+      why: "A scanner compares calls with a list of known names. A harmful call that isn't on the list gets through, so it's a filter and not a gate."
+    - text: "Load the original in the service with `weights_only=True`, because this mode can't run code"
+      why: "The mode is much better than nothing, but it had a hole of its own, fixed in PyTorch 2.10. Don't make it the only wall in production."
+    - text: "Save its SHA-256 hash, and let the service load the original only if the hash is right"
+      why: "The hash shows that the file is the same as before. If it was harmful on the first day, it's still exactly as harmful."
+
+- ai-products/fast-and-polite-turn-taking: "The dashboard shows a response time of 750 ms, but callers say that the agent is slow. How is that possible?"
+  points:
+    - "The clock often starts at \"speech ended\", after the software has already waited through the silence"
+    - "It often stops at \"first sound sent\", but the caller hears it a few hundred milliseconds later"
+    - "A median hides the slow turns, such as those with a tool"
+    - "Measures ten recordings by hand and compares them with the dashboard"
+    - "Fixes the clock before the system"
+  ask: "A voice agent's stopwatch starts when the software reports \"speech ended\" and stops when the first sound leaves the server. Which change shortens the caller's wait, but leaves this number as it is?"
+  right:
+    text: "The software reports the end of speech after 500 ms of silence, not after 800"
+    why: "The silence lies before the start of this clock. The caller gains 300 ms, and the dashboard doesn't show it. It doesn't show the extra cut-ins either."
+  wrong:
+    - text: "A smaller model writes the first sentence in half the time"
+      why: "The model works between start and stop, so the dashboard shows this gain in full."
+    - text: "The speech service sends the first piece of sound sooner"
+      why: "That happens before the first sound leaves the server, so the number falls together with the wait."
+    - text: "The customer's data is loaded when the phone rings, not after the question"
+      why: "The lookup used to run after the end of speech, so it was part of the measured time. The number falls too."
+
+- safety-and-security/when-an-ai-system-is-attacked: "After an attack the team says: \"We changed the prompt, it no longer happens.\" Is that enough?"
+  points:
+    - "No: a prompt lowers the chance for sentences like this one, the next text is different"
+    - "Asks what would happen if the model obeyed the hostile text completely"
+    - "The fix is in code around the model: which text comes in, which tools run, which links go out"
+    - "One test with a fake model that always obeys, and the result must be harmless"
+    - "Repeats the original attack against the real model every night"
+  ask: "A review with a false phone number fooled an assistant. The team changed the prompt and deleted the review, also from the index. New chats are fine, but a guest gets the number again, in a chat from last week. What is the likely cause?"
+  right:
+    text: "The number is in the saved summary of that old chat"
+    why: "The assistant wrote it down in its own words, before the clean-up. Search for such copies by origin and by text, and test in the affected chats."
+  wrong:
+    - text: "The model has learned the number from last week's chats"
+      why: "A model doesn't learn while it answers. What it seems to remember is text that your code sends along with each request."
+    - text: "The provider's prompt cache still holds the old review"
+      why: "A prompt cache only saves work on text that you send again. It never adds something that isn't in your request."
+    - text: "One of the servers is still running with the old prompt"
+      why: "The old prompt doesn't contain the number. With the review gone, the number must stand in another text that the model reads."
+
+- safety-and-security/detecting-attacks-on-ai-systems: "How do you detect an attack on an AI system if you can't reliably recognise the text?"
+  points:
+    - "Watches what the system does, because an attacker wants data, money or free use"
+    - "Rules on facts: a tool that the task never needs, an unknown destination, many refusals, a jump in tokens"
+    - "A decoy record that must never appear in an output"
+    - "Text filters and a model as a judge are extra, weaker signals"
+    - "Names the gap: an attack that changes only the content needs samples read by people"
+  ask: "An assistant summarises job applications. It needs two tools: read this one file, save the summary. A hidden order in a file may try to get other data. Which alert works from the first day and can't be avoided by choosing other words?"
+  right:
+    text: "A summary run calls a tool that isn't one of these two"
+    why: "The rule looks at the step and not at the text, so other words don't help. Neither of the two tools gives other data. The list comes from the release, so there's nothing to learn."
+  wrong:
+    - text: "A file contains a sentence from a list of known attacks"
+      why: "The next attacker writes another sentence, or uses another language or a picture. A list of texts is never complete."
+    - text: "A second model reads the run and calls it suspicious"
+      why: "The judge reads the attacker's text too, so the right words can steer it as well. It's useful behind a rule, for sorting cases."
+    - text: "The run uses more tools than the average of last month"
+      why: "That needs a month of history. If an attack was already running then, it is part of what you call normal."
+
+- ai-products/getting-things-done-by-voice: "In a voice agent that books or changes something, what does the model decide, and what does your code decide?"
+  points:
+    - "The model handles the talk: the wish, the next question, suggested edits to a form"
+    - "Code owns the form: which fields are needed and whether a value is valid"
+    - "Code remembers what was read back, and which version the yes belongs to"
+    - "Code calls the booking system and decides what may be said about the result"
+    - "The part in code can be tested without sound and without a model"
+  ask: "A voice agent has read all details of a ferry trip aloud. The caller says: \"Yes. Oh, and we're bringing a dog.\" The model reports a yes and a new value for the form. What should your code do?"
+  right:
+    text: "Change the form, read it aloud once more, and book only after a new yes"
+    why: "The yes belonged to a version without a dog. A version number on the form turns this into a simple comparison in code."
+  wrong:
+    - text: "Change the form and book at once, because the yes came in the same breath"
+      why: "The caller has never heard the new version in full. The dog may cost something, or may have been understood wrongly."
+    - text: "Book what was read aloud, and leave the dog as a note for the staff"
+      why: "The caller then hears \"booked\" and believes that the dog is part of it. The surprise comes at the harbour."
+    - text: "Ask the model whether the dog is important enough for a second yes"
+      why: "That is a rule about when something gets saved, so it belongs in code. The model could decide differently in each call."
+
+- safety-and-security/attacks-on-the-model-itself: "We only call a hosted model. Which of these attacks should we care about?"
+  points:
+    - "Poisoned pre-training and theft of the model are mostly the provider's responsibility"
+    - "Our vectors are nearly as sensitive as the texts behind them"
+    - "Our feedback table is a way in as soon as it's used for examples or tuning"
+    - "Evasion matters where a model decides against somebody's interest"
+    - "Prompt injection, too many rights and missing permission checks come first"
+  ask: "Your team calls a hosted model and trains nothing. Short notes about employees are stored as vectors for a search. Thumbs up and down land in a table that nobody uses yet. What do you have to protect today?"
+  right:
+    text: "The vectors, because short texts can often be recovered from them"
+    why: "They need the same access rights and the same deletion as the notes. Whoever has them can also guess a sentence and compare."
+  wrong:
+    - text: "The thumbs, because false votes make the model's answers worse"
+      why: "Nobody uses the table, so the votes change nothing. This becomes true on the day when they pick examples for the prompt or for tuning."
+    - text: "The weights, because many questions through your key could copy them"
+      why: "Copying a model through its answers is a real attack, but this model belongs to the provider. You have no weights that could be lost."
+    - text: "The training data, because strangers could plant a hidden trigger there"
+      why: "The provider controls that data, and you can't check it. What you can do is limit what an answer may cause."
+
+- ai-products/testing-and-running-voice-agents: "How do you test a voice agent before the first real caller?"
+  points:
+    - "In layers, because each layer is blind to something"
+    - "Text tests for logic, tools and rules, on each change"
+    - "Recorded sentences with noise, pauses and accents, with names and numbers counted separately"
+    - "Simulated callers with a voice who interrupt and change their mind, checked in the database"
+    - "Real test calls for the line, the transfer and the keypad, then a small launch"
+  ask: "You give a voice agent a warmer voice that speaks more slowly. The prompt, the model, the recogniser and the tools stay the same. Which test can find a problem that this change causes?"
+  right:
+    text: "Simulated calls with sound, in which callers talk into the longer sentences"
+    why: "No word has changed, but each sentence takes longer now, so more people interrupt it. You only see that in a dialogue with sound."
+  wrong:
+    - text: "The complete set of text tests, because it covers every answer of the agent"
+      why: "The texts are exactly the same as before, so these tests stay green. They know nothing about speed or interruptions."
+    - text: "Recorded sentences of callers, because they show how well the agent hears"
+      why: "They test the recogniser, and that one hasn't changed. A recording also can't react to an agent that speaks more slowly."
+    - text: "A test call to each transfer number, because the voice announces the transfer"
+      why: "The line and the transfer work as before. You need these calls after a change of provider, number or transfer."
+
+- ai-products/voice-agents-on-the-phone: "Explain cold and warm transfer. Which one do you use for an AI agent?"
+  points:
+    - "Cold: the agent hands the call over and leaves, without knowing whether anybody answers"
+    - "Warm: the caller waits with the agent until a colleague has accepted"
+    - "The colleague presses a key, because a voicemail answers too but never presses 1"
+    - "Nobody accepts in about 20 seconds: back to the caller, with a call back at a definite time"
+    - "Warm for an AI agent, with a card: wish, what was done, whether the identity was checked"
+  ask: "An agent rings the front desk while the caller waits, and connects them as soon as the desk's line is answered. Some callers end up in a colleague's voicemail. What do you change?"
+  right:
+    text: "Connect only after somebody at the desk has pressed a key"
+    why: "A voicemail picks up the call as well, but it never presses 1. Without the key, the agent goes back and offers a call back."
+  wrong:
+    - text: "Connect three seconds after the line has been answered"
+      why: "The voicemail is still there after three seconds, playing its greeting. A person at the desk only hears a strange silence."
+    - text: "Connect only when the provider's status says \"answered\""
+      why: "That is what happens today. For the phone network, a voicemail that picks up is an answered call."
+    - text: "Send the call to the desk directly and leave the line"
+      why: "That is a cold transfer. The caller reaches the same voicemail, and the agent isn't there any more to offer something else."

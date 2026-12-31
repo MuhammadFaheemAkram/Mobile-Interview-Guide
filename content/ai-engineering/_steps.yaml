@@ -1532,3 +1532,192 @@
         - { text: "About 70%, because it takes seven of ten tickets", why: "That's the share of the tickets. It would be the share of the work only if every ticket took the same time." }
         - { text: "About 23%, because 21 minutes stand against 90", why: "That compares the resets with the rest. The share of the work needs all minutes below the line, so 111." }
         - { text: "About 10%, because a reset takes 3 minutes and not 30", why: "That compares one ticket with another. It leaves out that there are seven resets and only three long tickets." }
+
+- topic: safety-and-security/security-review-of-an-ai-feature
+  steps:
+    - name: "The source that the form leaves out"
+      read: ["Overview", "What the job is"]
+      id: what-really-reaches-the-model
+      ask: "An honest team describes its assistant: \"It reads the customer's mail and the order.\" You want to know which texts really reach the model. What do you ask for?"
+      right: { text: "One complete request from the test system, with all its parts", why: "It shows the exact text that the model gets, also the parts that were added later and that nobody mentioned." }
+      wrong:
+        - { text: "The newest drawing of the system, checked by the whole team", why: "A drawing shows what people remember. A source that was added in week three is easily missing, without any bad intention." }
+        - { text: "The list of tables that the assistant's account can read", why: "It shows what the program could load. It doesn't show what is put into the request, or texts that come from elsewhere." }
+        - { text: "The system prompt, because the team describes the sources there", why: "That is only the team's own part of the request. Mails, notes and tool results are added by code around it." }
+    - name: "Twenty minutes or four days"
+      read: ["Sort first, or you'll never finish"]
+      id: ten-users-red-lane
+      ask: "Four features wait for you, and you have time for one full review with your own tests. None of them can do more than show a text. Which one gets it?"
+      right: { text: "For 10 buyers: compares offers from unknown firms with your secret price limits", why: "Strangers write the text, and private data stands next to it. Two of the three questions are serious, however few people use it." }
+      wrong:
+        - { text: "For 90,000 visitors: answers questions about opening hours from your own pages", why: "Many people use it, but it has no private data and no action. A wrong answer is annoying, and strangers gain nothing." }
+        - { text: "For 4,000 employees: makes the text shorter that they have just typed", why: "Each person sees only their own text again. There is no foreign writer, no private data of others and no action." }
+        - { text: "For 700 technicians: searches the repair manuals that your own team has written", why: "Your own team writes the texts, and every reader may see them. A self-check is enough for that." }
+    - name: "Draw who writes and who reads"
+      read: ["Draw what is there"]
+      id: first-request-looks-clean
+      ask: "A team sends you the first request of a test run. It holds the instructions, the tool list and the user's question, so only your team and the user write here. Where do you look for text by other people?"
+      right: { text: "In the second request, after the first tool has returned something", why: "Tool results are added only then. They may hold mails, notes or web pages that outsiders have written." }
+      wrong:
+        - { text: "In the tool list, because it describes everything that a tool returns", why: "It holds names, parameters and descriptions. The texts that a tool finds are not in it." }
+        - { text: "In the model's answers, because they show everything that it has read", why: "An answer uses only a part of what was read. A hostile note can stand in the request without being quoted." }
+        - { text: "Nowhere else, because each request of a run has the same parts", why: "A run grows with each step. The later requests carry the tool results, and those have other writers." }
+    - name: "Answers that count as proof"
+      read: ["Five questions that find most problems"]
+      id: proof-you-can-open-again
+      ask: "The team says: \"A customer can only see their own contracts.\" What do you accept as proof?"
+      right: { text: "A test that calls the tool with a foreign contract number and is refused", why: "It shows where the rule is enforced, and you can run it again without the person who told you." }
+      wrong:
+        - { text: "The line in the prompt that forbids talking about other customers' contracts", why: "A fooled model ignores this line. You still don't know whether the tool would refuse the call." }
+        - { text: "300 test chats in which the model never opened a foreign contract", why: "They show how the model usually behaves. They don't show what the tool does when the model asks for a foreign contract." }
+        - { text: "The report of last year's penetration test, which found no problem here", why: "It's about an older version. The tool, the prompt or the check may have changed since then." }
+    - name: "A finding that somebody fixes"
+      read: ["Findings that somebody will fix"]
+      id: chain-not-category
+      ask: "Four people report the same problem to the product team. With which report does the team know at once where to cut?"
+      right: { text: "A supplier can put a link into an order note, and our mail sends it to customers", why: "It names the writer, the step and the damage. Now it's clear that links from notes must not get into a mail." }
+      wrong:
+        - { text: "Prompt injection is possible through the order notes, with a high risk of 8.1", why: "That is true for nearly every feature that reads foreign text. Nobody can see what would happen, or to whom." }
+        - { text: "The model can be fooled by hostile text and should be made more robust", why: "It names no damage and no place. \"More robust\" also has no end, so nobody can say when it's done." }
+        - { text: "The assistant breaks the rule on untrusted input from our security handbook", why: "The rule may be right, but the team learns neither who could use the hole nor which step to change." }
+    - name: "Four answers, and most often a smaller one"
+      read: ["Four answers"]
+      quiz: "Walk me through a security review of an AI feature, from the first message to the decision."
+    - name: "When your signature ends"
+      read: ["The signature has a shelf life"]
+      code: raised-limit-gets-a-go
+    - name: "Traps, from old drawings to \"only text\""
+      read: ["Pitfalls and interview traps"]
+      id: words-that-start-a-refund
+      ask: "An assistant writes a short summary of each customer mail into a ticket. It has no other tool. Later you learn that the ticket system starts a refund when a ticket contains \"refund approved\". What does that change?"
+      right: { text: "A stranger's mail can now lead to a refund, so the feature needs a full review", why: "The next reader of the output is a program that acts. That turns \"it only writes text\" into an action with money." }
+      wrong:
+        - { text: "Nothing for the assistant, because it still only writes text into a field", why: "What counts is who reads the text next. Here that reader is a program that pays out money." }
+        - { text: "The prompt must forbid these two words, and then the risk is as low as before", why: "A hostile mail can bring the model to write them anyway. The refund needs a check outside the model." }
+        - { text: "The ticket system needs a review, but the assistant was approved and stays so", why: "The approval counted on a harmless reader. A new reader of the output is a new fact, so the assistant's review is open again." }
+
+- topic: safety-and-security/models-and-data-you-didnt-make
+  steps:
+    - name: "A model is a folder with many parts"
+      read: ["Overview", "A model is a folder, and several parts can act"]
+      id: small-adapter-big-change
+      ask: "You use a well-known base model, and you have tested it for weeks. A colleague adds a small adapter from an unknown account, for \"nicer wording\". What has to be tested again?"
+      right: { text: "All answers, because the adapter changes the weights they come from", why: "It's only a small file, but it works in each answer. With it, you run another model than the one you tested." }
+      wrong:
+        - { text: "Only the wording, because the adapter was trained for that alone", why: "That's what its author says. The added weights take part in every answer, whatever they were made for." }
+        - { text: "Only the file itself, because the base model has passed its tests", why: "A clean file says nothing about behaviour. The tests were about the base without the adapter." }
+        - { text: "Only long answers, because a small file has no effect on short ones", why: "The size of the file sets no such limit. The extra weights are used for each token, also in a short answer." }
+    - name: "When loading runs somebody's code"
+      read: ["Loading a file can run code", "Code beside the model"]
+      quiz: "Why can loading a model file be dangerous, and what do you use instead?"
+    - name: "A line that no log shows"
+      read: ["The quiet parts: template, tokenizer, adapter"]
+      id: log-after-the-template
+      ask: "A support model gives normal answers, but nonsense as soon as a certain product name appears. Your logs hold the messages and the answers, and the messages look harmless. What do you log to find the cause?"
+      right: { text: "The final text that goes into the model, after the chat template", why: "The template can add an instruction to a message. In the list of messages you never see it, in the final text you do." }
+      wrong:
+        - { text: "The system prompt that your code sends along with the messages", why: "Your code wrote it, so you know it already. The template works after that and can still add something." }
+        - { text: "The hash of the weights, written down again for each request", why: "It shows that the numbers haven't changed. A changed template leaves them as they are." }
+        - { text: "The probability of each token that the model has written", why: "It shows how sure the model was. It doesn't show which text it had in front of it." }
+    - name: "Pin the content, not the name"
+      read: ["Same name, other file"]
+      id: same-file-after-each-restart
+      ask: "A service downloads its model from a public hub at each start. You want every restart to get exactly the file that you tested, even if the author's account is taken over. What do you put into the settings?"
+      right: { text: "The full commit id of the tested version, as the revision", why: "It belongs to one content. If the author or a thief uploads something else, that gets another id. Later, load it from your own store." }
+      wrong:
+        - { text: "The version tag that the author gave to the tested release", why: "A tag is a name, and whoever controls the account can move it to other files." }
+        - { text: "The model's name together with the full name of the account", why: "The name says where to look, not what you get. After a takeover the same name leads to the new owner's files." }
+        - { text: "The branch `main`, and the date on which you tested the model", why: "`main` always means the newest state. The date is only a note, and the download doesn't look at it." }
+    - name: "A trigger that your tests can't find"
+      read: ["Poisoned data and hidden triggers"]
+      id: six-folders-and-nothing-more
+      ask: "A tuned open model sorts mails into six folders. You can't rule out that a secret word makes it misbehave. What helps even if nobody ever finds this word?"
+      right: { text: "Code that accepts only one of the six folder names and drops the rest", why: "Whatever the word causes, the worst result is a mail in the wrong folder. You limit the damage and needn't know the trigger." }
+      wrong:
+        - { text: "Ten times as many test mails, taken from real traffic of the last year", why: "They tell you more about normal mails. A word that isn't in them stays unknown, however many there are." }
+        - { text: "A scanner that searches the weights for triggers before each release", why: "It can find some simple triggers, but no scanner is complete. This one would then be among those that it missed." }
+        - { text: "A hash check at each start, so that nobody can change the weights", why: "If the trigger came in during training, it's already part of the file with the correct hash." }
+    - name: "Hosted: a name and a contract"
+      read: ["A hosted model is also a part you didn't make"]
+      id: hosted-version-obeys-more
+      ask: "You call a hosted model. A new version could obey injected text more often than the old one, and nobody would tell you. How do you notice it within a day?"
+      right: { text: "A small set of attack tests runs against the live model every night", why: "With no file to check, behaviour is all that you can measure. If more attacks work than yesterday, you see it the next morning." }
+      wrong:
+        - { text: "The model's name from your settings is written into each log line", why: "That is the name you asked for. Even the name in the response only shows a change, not whether the model obeys more." }
+        - { text: "The hash of one fixed answer is compared with the one from yesterday", why: "The same model can word an answer differently each time, so a new hash proves little. It also says nothing about injected text." }
+        - { text: "The provider's security certificate is checked whenever it's renewed", why: "It describes how the company works. It says nothing about how today's version reacts to hostile text." }
+    - name: "Your own store, and a list of what's inside"
+      read: ["Your own registry, with a door"]
+      code: child-listed-before-parent
+    - name: "Traps, from downloads to signatures"
+      read: ["Pitfalls and interview traps"]
+      id: valid-signature-of-whom
+      ask: "You download a model from \"Northwind Labs\". It has two million downloads, and your tool reports \"signature valid\". What do you still have to check about the signature?"
+      right: { text: "That the signer is Northwind Labs, and not just anybody", why: "A thief can sign too, with their own name, and that signature is valid. Compare the signer with the one you expect." }
+      wrong:
+        - { text: "That it covers the weights, by running your tests on them", why: "Tests show behaviour on your inputs. Which files a signature covers is written in its list of hashes." }
+        - { text: "That it's as old as the oldest of the two million downloads", why: "Each new version gets a new signature. The number of downloads says nothing about the file that you get today." }
+        - { text: "Nothing more, because only the owner of the name can sign", why: "Everyone can sign a model with an identity of their own. \"Valid\" only means that signer and files fit together." }
+
+- topic: ai-products/fast-and-polite-turn-taking
+  steps:
+    - name: "Where the wait really goes"
+      read: ["Overview", "Put the stopwatch where the ear is"]
+      quiz: "The dashboard shows a response time of 750 ms, but callers say that the agent is slow. How is that possible?"
+    - name: "Late and cutting in are one curve"
+      read: ["Two errors on one curve"]
+      id: two-points-on-one-curve
+      ask: "Two agents answer the same kind of calls. A waits for 500 ms of silence and cuts in on 12% of the turns. B waits for 900 ms and cuts in on 5%. Is B better at noticing that a caller has finished?"
+      right: { text: "You can't say yet, because A with a wait of 900 ms might reach 5% too", why: "Each waiting time gives another pair of numbers. Compare both agents at the same wait, or draw both curves." }
+      wrong:
+        - { text: "Yes, because cutting in is worse for a caller than waiting a bit longer", why: "That may be a reason to choose this setting. It doesn't show that B recognises the end of a turn any better." }
+        - { text: "Yes, because it makes less than half the mistakes in the same calls", why: "It makes fewer mistakes of one kind and pays with 400 ms in each turn. The second error is missing from this count." }
+        - { text: "No, because an agent that needs 400 ms more has the slower detector", why: "The 900 ms are a setting, not computing time. Somebody chose them, and A could be set to the same value." }
+    - name: "Your app knows the question"
+      read: ["Three ways to a better curve"]
+      id: longer-wait-for-one-question
+      ask: "An agent waits 600 ms after each turn. It cuts in when callers read out their customer number in groups. After \"yes\" and \"no\", people already find it slow. What do you change first?"
+      right: { text: "A longer wait after the question for the number, a shorter one after yes-or-no questions", why: "Your code knows what it has just asked. A few lines help with both complaints at once." }
+      wrong:
+        - { text: "A longer wait after every question, since a cut-in is the worse mistake", why: "The number then works, but each \"yes\" gets even slower. You only move along the curve." }
+        - { text: "A faster model, so that the longer silence isn't noticed any more", why: "The cut-ins come from the wait, and that stays at 600 ms. A faster model would even speak into the pause sooner." }
+        - { text: "A higher volume threshold, so that the pauses between groups are clearer", why: "The pauses are clear already, and that's the problem. A higher threshold only makes the agent deaf for soft voices." }
+    - name: "Prepare the answer during the silence"
+      read: ["Start early, speak late"]
+      code: shorter-wait-gains-nothing
+    - name: "A sentence that covers a slow tool"
+      read: ["An honest filler"]
+      id: when-the-filler-starts
+      ask: "A search for free rooms nearly always takes four seconds. When should the agent say \"I'm looking for a room for these dates\"?"
+      right: { text: "Together with the search, because you know that it will be slow", why: "The caller has already heard the silence at the end of the turn. Every further second without a sound feels like a dead line." }
+      wrong:
+        - { text: "After two seconds of searching, because it may be ready before that", why: "That fits a tool that is usually quick. This one is nearly always slow, so you only add two seconds of silence." }
+        - { text: "Before every answer, because callers get used to a steady rhythm", why: "Most answers need no search, so the sentence would often be untrue, and every turn would get longer." }
+        - { text: "Shortly before the result, because only then you know that it's true", why: "It's true as soon as the search is running. At the end there is no gap left that it could cover." }
+    - name: "Pause first, then decide"
+      read: ["\"Mhm\" is not \"stop\""]
+      id: sound-in-the-explanation
+      ask: "The agent is explaining a price when the caller makes a sound. It may become \"no, stop\" or only \"mhm\". The agent shouldn't talk over the first or give up its sentence for the second. What does it do first?"
+      right: { text: "It pauses its voice, keeps the position, and decides when words arrive", why: "A real \"stop\" feels respected at once. After \"mhm\", the agent goes on from the start of the phrase." }
+      wrong:
+        - { text: "It goes on speaking until two full words of the caller are recognised", why: "That protects against \"mhm\", but the agent talks over a real \"no, stop\" for up to a second." }
+        - { text: "It stops, deletes the sound that is waiting, and asks what is wrong", why: "This is right after a real \"stop\". After each \"mhm\", it would destroy an explanation that the caller wanted to hear." }
+        - { text: "It goes on more quietly to the end of the sentence and then listens", why: "Lowering the voice is a good start, but a whole sentence can take many seconds. A \"no, stop\" must work before that." }
+    - name: "Noise, echo, and what to repair first"
+      read: ["Noise, a second voice, and the agent itself", "What to change first"]
+      id: agent-hears-itself
+      ask: "On loudspeaker, the agent often stops in the middle of a sentence. In the log, the caller's text is then \"your table is booked for\", just after the agent said these words. Which change fits the cause?"
+      right: { text: "Echo cancellation, because the microphone picks up the agent's own voice", why: "The same words again and again, just after the agent said them, are typical for an echo. Remove it, and the agent no longer interrupts itself." }
+      wrong:
+        - { text: "A filter for the main speaker, because a second person is in the room", why: "A second person would say other words. These are the agent's own, word for word and a moment later." }
+        - { text: "A rule that stops the agent only after two words, because of the noise", why: "Noise brings no words at all. The echo brings five of them, so this rule wouldn't keep the agent talking." }
+        - { text: "A longer wait before the agent speaks, because it starts its turn too early", why: "The agent was already in the middle of its turn. The wait decides when a turn starts, not what interrupts it." }
+    - name: "Traps, from wrong clocks to busy drafts"
+      read: ["Pitfalls and interview traps"]
+      id: draft-that-cancels
+      ask: "A hotel's agent prepares its answers during the caller's pauses. \"Cancel the room on Friday ... no, on Saturday.\" Now both rooms are cancelled. Which change makes sure that a draft can't do this again?"
+      right: { text: "Drafts may only look things up, and cancelling waits for the end of the turn", why: "A draft can be thrown away only if it has changed nothing. The step with an effect needs a finished turn." }
+      wrong:
+        - { text: "Drafts start after 600 ms of silence, and no longer after 200", why: "It happens less often then, but some people think for longer than 600 ms. You also lose most of the time that drafts save." }
+        - { text: "Drafts are stopped as soon as the caller goes on, together with their tools", why: "The cancellation may be done by then. Stopping your own call doesn't bring the room back." }
+        - { text: "Drafts get a prompt line that says to cancel only when the wish is clear", why: "\"Cancel the room on Friday\" sounds perfectly clear. The model can't know that a correction will follow." }

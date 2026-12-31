@@ -1,4 +1,4 @@
 ---
 title: "Safety and Security"
-summary: "Prompt injection, safe tools, privacy, guardrails and the rules that apply to AI features. Defensive focus."
+summary: "Prompt injection, safe tools, privacy, guardrails and rules, then the daily work of an AI security engineer: review, foreign models, detection and the bad day. Defensive focus."
 ---
