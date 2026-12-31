@@ -49,6 +49,11 @@ export const pageText = {
     title: 'Timed system design round',
     description: 'Practise a 45-minute system design interview. A clock moves you through six steps, you type your notes, then score them against what a mid-level, senior and staff answer covers.',
   },
+  cases: {
+    title: 'What would you do next? Cases to solve',
+    description: 'A checkout that fails, an app update that crashes for some users, files that are suddenly locked. Choose what to look at first, see what comes back, and choose again. Wrong turns cost time and are explained.',
+  },
+  caseOf: ({ title, summary }: { title: string; summary: string }) => ({ title: `${title}: what would you do next?`, description: `${summary} Choose what to look at, see what comes back, and choose again.` }),
   exercises: (track: string, count: number) => ({
     title: `${track} exercises that run in your browser`,
     description: `${count} ${track} interview exercises, from easy to hard. Write the code on the page, run it, and see at once whether it's right. No account and nothing to install.`,

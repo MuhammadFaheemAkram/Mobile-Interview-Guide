@@ -19,6 +19,7 @@
  *   turns: a track's module holds one loader per topic, because all its steps are too much for one page.
  *
  * - `virtual:plays`: hard ideas to play step by step, from `content/_plays`. One small file each, loaded by the page that shows it.
+ * - `virtual:cases`: something is broken, and the reader chooses what to do next, from `content/_cases`. One file each; the manifest holds the list.
  * - `virtual:paths`: the career paths from `content/_paths` with all their stages. Loads only where a path is shown.
  *
  * Topic bodies are not part of any module. The app imports them one by one with
@@ -40,6 +41,7 @@ import { questionId, questionNumber, REVISION_PAGE_QUESTIONS, shortNodes, splitQ
 import { readPaths } from './paths';
 import { readQuiz, type TrackQuiz } from './quiz';
 import { readExercises } from './exercises.ts';
+import { readCases } from './cases.ts';
 import { readPlays } from './plays.ts';
 import { readSteps } from './steps';
 import type { Exercise, ExerciseSummary } from '../src/content/exercises.ts';
@@ -49,6 +51,7 @@ const MANIFEST_ID = 'virtual:content-manifest';
 const SEARCH_ID = 'virtual:search-index';
 const DRILL_ID = 'virtual:drill';
 const PLAYS_ID = 'virtual:plays';
+const CASES_ID = 'virtual:cases';
 const PATHS_ID = 'virtual:paths';
 const resolved = (id: string) => '\0' + id;
 
@@ -453,7 +456,10 @@ export function scan(root: string) {
     docs.push({ id: `${id}#title`, topic: id, heading: item.title, anchor: '', text: `Career path. ${item.summary}` });
   }
 
-  return { platforms, docs, bodies, critical, followUps, quizzes, steps, exercises, comparisons, paths, plays: readPlays(contentDir) };
+  const stories = readCases(contentDir);
+  for (const item of stories.list) docs.push({ id: `cases/${item.id}#title`, topic: `cases/${item.id}`, heading: item.title, anchor: '', text: `Case to solve. ${item.summary}` });
+
+  return { stories, platforms, docs, bodies, critical, followUps, quizzes, steps, exercises, comparisons, paths, plays: readPlays(contentDir) };
 }
 
 export function contentPlugin(): Plugin {
@@ -477,21 +483,25 @@ export function contentPlugin(): Plugin {
       root = config.root;
     },
     resolveId(id) {
-      if (id === MANIFEST_ID || id === PATHS_ID || [SEARCH_ID, DRILL_ID, PLAYS_ID].some((name) => id === name || id.startsWith(`${name}/`))) return resolved(id);
+      if (id === MANIFEST_ID || id === PATHS_ID || [SEARCH_ID, DRILL_ID, PLAYS_ID, CASES_ID].some((name) => id === name || id.startsWith(`${name}/`))) return resolved(id);
       return null;
     },
     load(id) {
       if (id === resolved(MANIFEST_ID)) {
-        return `export default ${JSON.stringify(data().platforms)};\nexport const comparisons = ${JSON.stringify(data().comparisons.list)};\nexport const paths = ${JSON.stringify(data().paths.summaries)};`;
+        return `export default ${JSON.stringify(data().platforms)};\nexport const comparisons = ${JSON.stringify(data().comparisons.list)};\nexport const paths = ${JSON.stringify(data().paths.summaries)};\nexport const cases = ${JSON.stringify(data().stories.list)};`;
       }
       if (id === resolved(PATHS_ID)) return `export default ${JSON.stringify(data().paths.list)};`;
       if (id === resolved(PLAYS_ID)) {
         return `export const plays = {\n${[...data().plays.keys()].map((name) => `  ${JSON.stringify(name)}: () => import(${JSON.stringify(`${PLAYS_ID}/${name}`)})`).join(',\n')}\n};`;
       }
       if (id.startsWith(resolved(`${PLAYS_ID}/`))) return `export default ${JSON.stringify(data().plays.get(id.slice(resolved(`${PLAYS_ID}/`).length)) ?? null)};`;
+      if (id === resolved(CASES_ID)) {
+        return `export const cases = {\n${data().stories.list.map((item) => `  ${JSON.stringify(item.id)}: () => import(${JSON.stringify(`${CASES_ID}/${item.id}`)})`).join(',\n')}\n};`;
+      }
+      if (id.startsWith(resolved(`${CASES_ID}/`))) return `export default ${JSON.stringify(data().stories.cases.get(id.slice(resolved(`${CASES_ID}/`).length)) ?? null)};`;
       if (id === resolved(SEARCH_ID)) {
         // One lazy loader per platform that has content, so search downloads only what it needs.
-        const ids = [...readyIds(), ...(data().comparisons.list.length ? ['compare'] : []), ...(data().paths.list.length ? ['paths'] : [])];
+        const ids = [...readyIds(), ...(data().comparisons.list.length ? ['compare'] : []), ...(data().paths.list.length ? ['paths'] : []), ...(data().stories.list.length ? ['cases'] : [])];
         const entries = ids.map((platformId) => `  ${JSON.stringify(platformId)}: () => import(${JSON.stringify(`${SEARCH_ID}/search-${platformId}`)})`);
         return `export const loaders = {\n${entries.join(',\n')}\n};`;
       }

@@ -1,0 +1,305 @@
+title: "The revenue is too good"
+summary: "Last week's sales are up 35%, and in 80 minutes somebody wants to announce it. A data and SQL case."
+level: medium
+minutes: 10
+order: 4
+tracks: [sql-and-data]
+topics:
+  - sql-and-data/advanced-sql/big-queries-you-can-trust
+  - sql-and-data/analytics-modelling/slowly-changing-dimensions
+  - sql-and-data/quality-and-governance/data-quality-tests
+  - sql-and-data/quality-and-governance/when-a-pipeline-fails
+clock: "Mon 08:40"
+opening: |
+  You look after the data of an online shop for kitchen things. Every night, jobs copy the shop's orders and customers into a reporting database and add up the revenue. The dashboard shows it in the morning.
+
+  Today the managing director writes to you:
+
+  > "What a good week. I'd like to announce it to everybody at 10:00. Is the number right?"
+
+  ```text
+  REVENUE            last week   week before
+  all countries     451,097.65    333,058.70    +35.4%
+
+  jobs of the night: 6 of 6 OK
+  ```
+scenes:
+  real:
+    ask: "What do you do first?"
+    options:
+      - do: "Ask the packing team if they sent out more parcels last week"
+        turn: slow
+        minutes: 15
+        see: |
+          > **Packing:** "6,378 orders last week, 6,243 the week before. Quite normal."
+        why: "A clever check, because these people count without your database. 2% more orders and 35% more money don't go together, unless every basket got much bigger. So you have good reason for doubt. You don't know yet which days are wrong, and by how much. The shop's own orders can tell you that."
+      - do: "Compare each day on the dashboard with the shop's own orders"
+        turn: good
+        minutes: 8
+        to: tell
+        see: |
+          ```text
+          day    dashboard        shop        diff
+          Mon    42,481.85   42,481.85        0.00
+          Tue    40,756.70   40,756.70        0.00
+          Wed    59,076.30   41,660.45   17,415.85
+          Thu    68,790.75   46,318.65   22,472.10
+          Fri    76,994.95   52,149.80   24,845.15
+          Sat    75,326.60   52,432.55   22,894.05
+          Sun    87,670.50   60,917.60   26,752.90
+          all   451,097.65  336,717.60  114,380.05
+          ```
+        why: "Now you know three things: the number is wrong, by how much, and since when. Monday and Tuesday fit to the cent. From Wednesday on, each day is 42 to 49% too high. When a number surprises you, compare it with the place where it was born."
+      - do: "Run the jobs of the night again, in case one of them loaded something twice"
+        turn: wrong
+        minutes: 25
+        see: |
+          ```text
+          revenue_by_day, Sunday
+          first run    87,670.50
+          second run   87,670.50
+          ```
+        why: "Same rows, same code, same number. A second run helps when a job broke off or loaded a file twice. But these jobs replace their day each time, so there's nothing to clean up. You've spent 25 minutes, and you still can't answer the question from the mail."
+  tell:
+    say: "The shop itself counts 336,717.60 for last week. That's 1.1% more than the week before, not 35.4%. You don't know the cause yet."
+    ask: "People are waiting for an answer. What do you do now?"
+    options:
+      - do: "Find the cause first, so that you can explain it properly"
+        turn: slow
+        minutes: 30
+        see: |
+          > **Managing director:** "No answer, so I guess it's fine? The slide with +35% has just gone to the 12 team leads."
+        why: "You want to be exact, and that's a good habit. But a wrong number travels while you search, and it's hard to call back. You don't need the cause to say \"please don't use this\". You need one sentence and the time of your next message."
+      - do: "Put the shop's total on the dashboard by hand, so that nobody sees the wrong one"
+        turn: wrong
+        minutes: 15
+        see: |
+          ```text
+          REVENUE            last week
+          all countries     336,717.60
+
+          Germany           247,104.15
+          France            124,426.15
+          Netherlands        79,567.35
+          ```
+        why: "The three countries still add up to 451,097.65, so now the page disagrees with itself. The next run writes the wrong total again, and next month nobody remembers what you typed. A number by hand hides the mistake, and its cause stays."
+      - do: "Tell them that the number is too high, what the shop counts, and when you'll write again"
+        turn: good
+        minutes: 3
+        to: where
+        see: |
+          > "Please don't announce the 35%. The dashboard is too high since Wednesday. The shop itself counts 336,717.60, about 1% more than the week before. I'm looking for the cause and write again in an hour."
+
+          You put the same note on the dashboard.
+        why: "Early, short and useful: what's wrong, since when, which number is safe, and when they'll hear more. The meeting can go on without the slide. And nobody else copies the wrong number, because the page itself says so."
+  where:
+    say: |
+      Now the cause. This is how the revenue of one day is made:
+
+      ```sql
+      SELECT o.day, c.country, sum(o.amount) AS revenue
+      FROM orders o
+      JOIN dim_customer c
+        ON  c.customer_id = o.customer_id
+        AND o.day >= c.valid_from
+        AND o.day <  c.valid_to
+      WHERE o.day = :day
+      GROUP BY o.day, c.country;
+      ```
+
+      `dim_customer` keeps the history of each customer. If somebody moves, the old row ends and a new one begins.
+    ask: "How do you find the extra money?"
+    options:
+      - do: "Count Sunday's rows before the join and after it"
+        turn: good
+        minutes: 4
+        to: who
+        see: |
+          ```text
+                           rows   orders       amount
+          orders          1,110    1,110    60,917.60
+          after the join  1,598    1,110    87,670.50
+          ```
+        why: "There it is. 1,110 orders go in, and 1,598 rows come out. No order is new, but 488 of them are there twice, with their money. The join finds two customer rows for one order. It's called **fan-out**, and it never gives an error."
+      - do: "Check if the nightly copy brought some orders in twice"
+        turn: slow
+        minutes: 5
+        see: |
+          ```sql
+          SELECT count(*), count(DISTINCT order_id), sum(amount)
+          FROM orders WHERE day = :sunday;
+          ```
+
+          ```text
+           count | count |   sum
+          -------+-------+----------
+            1110 |  1110 | 60917.60
+          ```
+        why: "A fair suspicion, and now you can cross it out. Each order is there once, and the sum equals the shop's. So the copy is fine, and the money must appear later, on the way from `orders` to the dashboard."
+      - do: "Look through the last changes to this query"
+        turn: slow
+        minutes: 6
+        see: |
+          ```text
+          $ git log --format='%ar  %s' -- revenue_by_day.sql
+          3 months ago  revenue by country of that day
+          ```
+        why: "Often the right place, but not today: nobody has touched this query for three months, and until Tuesday it was right. That's worth knowing. If the code is the same and the result isn't, the rows it reads have changed."
+  who:
+    say: "The join turns 1,110 orders into 1,598 rows. So for some customers it finds two rows in `dim_customer` that are valid on the same day."
+    ask: "What do you do next?"
+    options:
+      - do: "Delete the older of the two rows for each of these customers, so that one is left"
+        turn: wrong
+        minutes: 20
+        see: |
+          ```text
+          DELETE 2874
+
+                          before      after
+          week before  333,058.70  180,874.35
+          last week    451,097.65  297,826.65
+          ```
+        why: "You computed both weeks again, and now they're too low. The older row isn't rubbish. It says where the customer lived until Wednesday, and all older orders need it. Without it, they find no partner in the join and disappear. You bring the table back from the night's backup."
+      - do: "Check the shop's own customer table for customers who are there twice"
+        turn: slow
+        minutes: 5
+        see: |
+          ```text
+           rows | customers
+          ------+-----------
+           9400 |      9400
+          ```
+        why: "Each customer is there once, so the shop is fine. The second row was made on your side, by the job that keeps the history. Good to know, because now you don't have to call the shop's team. Look at the rows in the history itself."
+      - do: "Count customers with more than one open row, then read all rows of one of them"
+        turn: good
+        minutes: 5
+        to: repair
+        see: |
+          ```text
+          customers with 1 open row   6,526
+          customers with 2 open rows  2,874
+          ```
+
+          ```text
+           id | country | level  | valid_from | valid_to
+          ----+---------+--------+------------+------------
+            4 | DE      | none   | 2026-01-01 | 9999-12-31
+            4 | DE      | silver | 2026-12-23 | 9999-12-31
+          ```
+        why: "2,874 customers have two rows that never end. The date `9999-12-31` means \"still valid\". On Wednesday they got a level, `bronze`, `silver` or `gold`: the new loyalty programme had started. A new row was opened, and nobody closed the old one."
+  repair:
+    say: |
+      The history is kept by a job with two steps. When the column `level` came, only the second step learned about it:
+
+      ```sql
+      -- 1. close the old row
+      UPDATE dim_customer d SET valid_to = c.changed_on
+      FROM customers c
+      WHERE c.customer_id = d.customer_id
+        AND d.valid_to = '9999-12-31'
+        AND c.country <> d.country;       -- and the level?
+
+      -- 2. open a new row, if country or level is new
+      INSERT INTO dim_customer ...
+      ```
+    ask: "How do you repair it?"
+    options:
+      - do: "Put a `SELECT DISTINCT` into the revenue query and compute the five days again"
+        turn: wrong
+        minutes: 20
+        see: |
+          ```sql
+          SELECT sum(amount) FROM (
+            SELECT DISTINCT o.customer_id, c.country, o.amount
+            FROM orders o JOIN dim_customer c ON ... ) x;
+          ```
+
+          ```text
+          this query   60,853.70
+          the shop     60,917.60
+          ```
+        why: "So close, and still wrong. One customer bought twice for 63.90 on Sunday, and `DISTINCT` throws one of the two orders away. With `order_id` in the list, Sunday's sum would fit. But the 2,874 double customers would stay, and the next report that uses them would be wrong again."
+      - do: "Add the level to step 1, run the job, compute Wednesday to Sunday again, compare with the shop"
+        turn: good
+        minutes: 30
+        to: guard
+        see: |
+          ```text
+          UPDATE 2874     -- old rows closed
+          DELETE 15       -- 5 days, 3 countries
+          INSERT 15
+
+          day    dashboard        shop    diff
+          Wed    41,660.45   41,660.45    0.00
+          Thu    46,318.65   46,318.65    0.00
+          Fri    52,149.80   52,149.80    0.00
+          Sat    52,432.55   52,432.55    0.00
+          Sun    60,917.60   60,917.60    0.00
+          ```
+        why: "First the cause, then the damage, then the proof. The old rows now end on Wednesday, where the new ones begin. The five days were replaced in one transaction, so no reader saw half of it. And you're finished when it equals the shop, not when it looks normal."
+      - do: "Add the level to step 1. The job runs tonight anyway and brings everything in order"
+        turn: slow
+        minutes: 1440
+        see: |
+          ```text
+          Tuesday morning
+          day    dashboard        shop        diff
+          Wed    59,076.30   41,660.45   17,415.85
+          ...
+          Sun    87,670.50   60,917.60   26,752.90
+          Mon    41,172.30   41,172.30        0.00
+          ```
+        why: "It's the right change, and you'd need it in any case. The history is clean, and Monday is right. But the nightly job computes only one day. The five wrong days are already written, and nothing touches them again. A repair has two parts: the code, and the numbers it has left behind."
+  guard:
+    say: "Last week now says 336,717.60, and you've written it to everybody who had seen the other number. All jobs were green for five nights while the revenue was wrong. You don't want to hear it from the managing director next time."
+    ask: "Which protection do you build first?"
+    options:
+      - do: "A unique index on `customer_id` in `dim_customer`"
+        turn: wrong
+        minutes: 15
+        see: |
+          ```text
+          ERROR:  could not create unique index
+                  "dim_customer_customer_id_idx"
+          DETAIL:  Key (customer_id)=(8630) is duplicated.
+          ```
+        why: "The database is right to refuse. In a table with history, a customer may have many rows. Only one of them may be open. Postgres can promise exactly that, with a condition: `CREATE UNIQUE INDEX ... (customer_id) WHERE valid_to = '9999-12-31'`. That one works, and it's a good second lock."
+      - do: "An alert when a day's revenue differs by more than 25% from the same day a week earlier"
+        turn: slow
+        minutes: 30
+        see: |
+          ```text
+          tried on last week
+          Mon +11%   Tue  -3%   Wed +42%   Thu +46%
+          Fri +51%   Sat +29%   Sun +60%
+          ```
+        why: "It would have rung on Thursday morning. It also rings on every big sale, and it stays silent when a join adds only 5%. Keep it as a second net for mistakes nobody thought of. But here you know the exact rule that was broken, so you can test the rule itself."
+      - do: "Two checks before each refresh: one open row per customer, same total as the shop"
+        turn: good
+        minutes: 45
+        to: end
+        see: |
+          ```sql
+          -- must return no rows
+          SELECT customer_id FROM dim_customer
+          WHERE valid_to = '9999-12-31'
+          GROUP BY customer_id HAVING count(*) > 1;
+          ```
+
+          ```text
+          tried on last week's data
+          one open row per customer   FAIL  2,874 customers
+          same total as the shop      FAIL  5 days
+          ```
+        why: "The first check names the cause, the second finds any other way to be wrong. If one fails, the dashboard keeps yesterday's numbers and says how old they are. In dbt, the first is a `unique` test with a `where`, the second a query in the `tests` folder."
+ending:
+  cause: "A loyalty programme gave 2,874 customers a level. The job that keeps the customer history opened a new row for each of them, but didn't close the old one. From then on, the join found two rows, and every order of these customers counted twice."
+  tell: |
+    "Our dashboard showed 35% more revenue, and the managing director wanted to announce it. I compared each day with the shop's database: right until Tuesday, too high since Wednesday. I told everybody at once not to use the number. Then I counted rows before and after the join: 1,110 orders became 1,598 rows. 2,874 customers had two open rows in our history table, because a job didn't close the old row when a new column changed. I corrected the job, computed five days again and compared with the shop to the cent. Now two checks run before the dashboard refreshes."
+  keep:
+    - "Each night, the total of each day is compared with the shop before anybody sees it."
+    - "Each table says what one row means, and a check proves it."
+    - "A column that opens a new row in the history must also close the old one. Both steps share one list."
+    - "Green jobs say that the code ran, not that the number is right."
+  lesson: "When good news surprises you, count the rows before and after each join."

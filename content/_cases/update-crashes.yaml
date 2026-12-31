@@ -1,0 +1,300 @@
+title: "The update that some people can't open"
+summary: "An app update crashes for 2% of users, and works on every phone of the team. A release and database case."
+level: medium
+minutes: 10
+order: 2
+tracks: [android, flutter]
+topics:
+  - android/jetpack-libraries/room-database
+  - android/delivery-and-security/release-management-and-staged-rollouts
+  - flutter/data-networking/local-storage-and-caching
+  - flutter/delivery-cicd/observability-and-release-quality
+clock: "Tue 14:00"
+harm: { name: "People locked out", rate: 2 }
+opening: |
+  You look after an Android app for building inspectors. They write reports in cellars without a signal, and the app sends them later. A million people have it from Google Play.
+
+  Version 8.4 went out at nine this morning as a staged rollout: 20% of users may get it, the others stay on 8.3. About 100 phones take the update each minute.
+
+  ```text
+  14:00  ALERT  8.4: crash-free users 97.9%  (8.3: 99.9%)
+         8.4 is on 30,000 phones
+         top crash: 600 people, at app start, new in 8.4
+  ```
+
+  All eight test phones of the team run 8.4 without trouble.
+scenes:
+  first:
+    ask: "What do you do first?"
+    options:
+      - do: "Check how bad it is for the 600: can they open the app on a second try?"
+        turn: slow
+        minutes: 5
+        see: |
+          ```text
+          people with this crash     600
+          crashes for each of them   4.2
+          opened the app afterwards    0
+          ```
+        why: "Good to know: it isn't a bad moment, they're locked out for good. But you had enough to act on: a new crash, at the start, only in 8.4. While you counted, about ten more people lost their app. Stopping costs little, and you can take it back."
+      - do: "Halt the rollout of 8.4 in the Play Console"
+        turn: good
+        minutes: 4
+        harm: 0
+        to: crash
+        see: |
+          ```text
+          Production  8.4  20%  Halted
+          new phones that get 8.4        0
+          phones that have 8.4 and keep it   about 30,000
+          ```
+        why: "You don't need the cause for this. Nobody new gets 8.4 now. But read the second line: **halting takes nothing back**. Whoever has 8.4 keeps it until a newer version comes. So the damage has stopped growing, and it isn't repaired."
+      - do: "Publish 8.3 again, so that everybody goes back to the version that worked"
+        turn: wrong
+        minutes: 10
+        see: |
+          ```text
+          Play Console, upload of the 8.3 file:
+          Version code 830 has already been used.
+          Try another version code.
+          ```
+        why: "There's no way back on Android. Each release needs a higher version code, and a phone refuses to go down. You could build the old code again under a higher number, but the database on most of these phones is already the new one, and the old code can't read it. Meanwhile the rollout goes on."
+      - do: "Watch it for another hour. 2% may just be a few odd phones"
+        turn: wrong
+        minutes: 60
+        see: |
+          ```text
+          an hour later
+          phones with 8.4      + 6,000
+          people locked out    +   120
+          ```
+        why: "The rate stayed the same, and the number of people grew. More data is what a staged rollout is for, but you already have 30,000 phones, and the old version doesn't have this crash at all. An early stop costs you a day. An hour of waiting cost 120 people their app."
+  crash:
+    say: |
+      The rollout stands still. Now you open the crash, and all 600 have the same one:
+
+      ```text
+      java.lang.IllegalStateException: A migration from 7 to 9 was
+      required but not found. Please provide the necessary Migration
+      path via RoomDatabase.Builder.addMigration(...) or allow for
+      destructive migrations via one of the
+      RoomDatabase.Builder.fallbackToDestructiveMigration* functions.
+      ```
+
+      Room is the library for the database on the phone. 7 and 9 are versions of your tables. App 8.4 wants version 9.
+    ask: "What do you want to know next?"
+    options:
+      - do: "Which phone models and Android versions the 600 have"
+        turn: slow
+        minutes: 6
+        see: |
+          ```text
+                         all with 8.4    with the crash
+          Samsung             41%             40%
+          Pixel               12%             13%
+          Android 16          38%             37%
+          Android 13          11%             12%
+          ```
+        why: "The usual first question, and often the right one. Here the crash looks like everybody else: no phone and no Android version stands out. That fits the text of the error, which talks about old data and not about a device."
+      - do: "Which app version they had before 8.4"
+        turn: good
+        minutes: 8
+        to: people
+        see: |
+          ```text
+          version before    now on 8.4    with the crash
+          8.3                   29,400                 0
+          8.2 or 8.1               600               600
+          ```
+
+          Database 7 came with 8.1, database 8 with 8.3, database 9 with 8.4.
+        why: "Not 2% bad luck, but 100% of one group. They never had 8.3, so their tables are still version 7. And it explains your test phones: each of them has had every version, one after the other. The people who skipped one weren't in your test."
+      - do: "Nothing, it's a known Room error. Raise the version from 9 to 10 and build again"
+        turn: wrong
+        minutes: 15
+        see: |
+          ```text
+          A migration from 9 to 10 was required but not found.
+          A migration from 8 to 10 was required but not found.
+          A migration from 7 to 10 was required but not found.
+          ```
+        why: "That's the cure for another error: \"Room cannot verify the data integrity\", when the tables changed and the number didn't. Here the number is right and a step is missing. With 10, everybody needs a step that doesn't exist, and nobody can open the app. Good that only your test phone got it."
+  people:
+    say: "Support calls: 600 people can't open the app, and some have reports on the phone that were never sent. They ask what to write. A fixed version needs a day."
+    ask: "What do you tell them?"
+    options:
+      - do: "\"Please uninstall the app and install it again\""
+        turn: wrong
+        minutes: 10
+        see: |
+          ```text
+          test phone, after a fresh install
+          app starts           yes
+          reports on it          0
+          reports not yet sent   0   (before: 2)
+          ```
+        why: "It works at once, that's what makes it dangerous. Uninstalling deletes the app's files, and with them the reports that exist nowhere else. A backup of the phone may bring some back, but you can't promise that. You'd turn an app that doesn't open into lost work."
+      - do: "\"Please don't uninstall. Your reports are still on the phone, an update comes tomorrow\""
+        turn: good
+        minutes: 12
+        to: why
+        see: |
+          ```text
+          copy of the database from a test phone, 8.2 to 8.4
+          PRAGMA user_version;                       7
+          SELECT count(*) FROM report;              20
+          SELECT count(*) FROM report WHERE sent=0;  2
+          ```
+        why: "You looked before you promised. Room found no way from 7 to 9 and stopped before it changed anything, so the old tables are untouched. Tell people that, give them a paper form or a web page for today, and tell them when the update comes."
+      - do: "\"Here's the 8.3 file, please install it over the new one\""
+        turn: wrong
+        minutes: 15
+        see: |
+          ```text
+          $ adb install -r app-8.3.apk
+          adb: failed to install app-8.3.apk: Failure
+          [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected:
+          Update version code 830 is older than current 840]
+          ```
+        why: "Android doesn't install a lower version over a higher one. The only way would be to uninstall first, and that deletes the reports. And you'd teach 600 people to install files that come by mail."
+  why:
+    say: "Now the cause. 8.3 had a step from 7 to 8, and it worked for five weeks. 8.4 only added one from 8 to 9. Room can walk from 7 to 8 to 9 by itself."
+    ask: "So why doesn't it find the way? What do you look at?"
+    options:
+      - do: "The new step from 8 to 9, line by line"
+        turn: wrong
+        minutes: 25
+        see: |
+          ```kotlin
+          val MIGRATION_8_9 = object : Migration(8, 9) {
+              override fun migrate(db: SupportSQLiteDatabase) {
+                  db.execSQL("ALTER TABLE photo ADD COLUMN caption TEXT")
+              }
+          }
+          ```
+        why: "It's the newest code, so it's the first suspect, but it's correct. 29,400 phones used it today without a problem. And a mistake in here would give another error: \"Migration didn't properly handle\". Yours says that a step wasn't found at all."
+      - do: "The migration tests, to see which one fails"
+        turn: slow
+        minutes: 15
+        see: |
+          ```text
+          MigrationTest
+            migrate5To6   passed
+            migrate6To7   passed
+            migrate7To8   passed
+            migrate8To9   passed
+          ```
+        why: "All green, and that's a clue. Each test hands its own step to the test helper and tries that one alone. So every step is fine. What no test uses is the list that the real app gives to Room."
+      - do: "What changed between 8.3 and 8.4 where the app builds its database"
+        turn: good
+        minutes: 10
+        to: fix
+        see: |
+          ```text
+          $ git diff v8.3 v8.4 -- ReportsDatabase.kt
+           Room.databaseBuilder(context, ReportsDatabase::class.java,
+               "reports.db")
+          -    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+          +    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_8_9)
+               .build()
+          ```
+        why: "The step still exists in the project. It only fell out of the list, in a merge where two branches had changed the same line. Room knows only what's in this list: from 7 there's no way on. Whoever was already on 8 didn't need the missing step."
+  fix:
+    say: "`MIGRATION_7_8` has to be reachable again, for everybody who still has an old version."
+    ask: "What do you put into 8.4.1?"
+    options:
+      - do: "One direct step from 7 to 9, written new and added to the list"
+        turn: slow
+        minutes: 60
+        see: |
+          ```text
+          from 5   opens, 20 reports
+          from 6   opens, 20 reports
+          from 7   opens, 20 reports
+          from 8   opens, 20 reports
+          ```
+        why: "It works, and Room takes the longest step it can find. A direct step is worth it when the single ones are slow. Here you'd have two ways to the same tables, both to be kept right, and one is new code under pressure. The old step has run on thousands of phones."
+      - do: "`fallbackToDestructiveMigration`, the error text itself suggests it"
+        turn: wrong
+        minutes: 10
+        see: |
+          ```text
+                            before    after
+          PRAGMA user_version    7        9
+          reports               20        0
+          not yet sent           2        0
+          ```
+        why: "No crash any more, and no reports either. This setting tells Room to drop the tables when it finds no way. That's fine for a cache that you can load again. Here the phone holds the only copy. A crash is loud and leaves the data alone. This would be silent."
+      - do: "The missing step, back in the list, and a test that starts from every old version"
+        turn: good
+        minutes: 90
+        to: ship
+        see: |
+          ```kotlin
+          @Test fun everyOldVersionOpens() {
+              for (old in 5..8) {
+                  helper.createDatabase("reports.db", old).close()
+                  val db = buildReportsDatabase(context)
+                  db.openHelper.writableDatabase   // opens and migrates
+                  db.close()
+              }
+          }
+          ```
+
+          With the list of 8.4 it stops at version 5. With the new list all four pass.
+        why: "One line repairs it, and the test is why it won't come back. `helper` is Room's `MigrationTestHelper`: it builds an old database from the saved schema files. The rest is the app's own code, so a step that's missing in the list fails here and not on a phone."
+  ship:
+    say: "8.4.1 is built, with version code 841. 8.4 is still halted at 20%."
+    ask: "How do you send it out?"
+    options:
+      - do: "To 1% first, after a day like this"
+        turn: slow
+        minutes: 1440
+        see: |
+          ```text
+          1%  = 10,000 people
+          of the 600 locked out, about 30 get the update
+          ```
+        why: "Careful, and right for a normal release. But now some people are waiting. The 600 are spread over the first 20%, so 1% reaches one in twenty of them. The rest would lose another day, for a change of one line that you've tested well."
+      - do: "With a forced in-app update, so that the 600 don't have to look for it"
+        turn: wrong
+        minutes: 120
+        see: |
+          ```text
+          8.4 starts
+            opens the database   IllegalStateException
+            asks Play for an update   (never gets here)
+          ```
+        why: "With an in-app update, your own code asks Play, and 8.4 dies before that code runs. It helps only with versions that still open. Play can also offer an update by itself after a crash, even one at the start, when a newer version crashes less. You can't count on it, though. So support should write to the 600 when 8.4.1 is there."
+      - do: "Staged again at 20%, and higher when old versions open well"
+        turn: good
+        minutes: 1440
+        to: end
+        see: |
+          ```text
+          8.4.1, a day later
+          phones with 8.4.1                     96,000
+            of these from database 7 or older    1,900
+          crashes when the database opens            0
+          of the 600, back in the app              410
+          ```
+        why: "Play gives a new rollout to the same people when the last one wasn't finished. So at 20% you reach all 600, and 80% still have a safety net. And you look at the right number: not only \"no crash\", but no crash among those who come from an old version."
+      - do: "To everybody at once, it's a one-line fix"
+        turn: slow
+        minutes: 1440
+        see: |
+          ```text
+          the 600 are in the first 20%:   reached
+          the other 800,000:              reached too
+          ```
+        why: "It may go well, and a full rollout is right when everybody is hurt. Here 80% have a working 8.3 and gain nothing from the hurry. If 8.4.1 has a mistake of its own, a million people get it. The halt this afternoon helped only because the rollout was small."
+ending:
+  cause: "The database steps were written one by one, and one of them fell out of the app's list in a merge. People who had every version didn't notice. Those who went from 8.2 straight to 8.4 had tables in version 7, and Room found no way to 9. The team's phones never skip a version, so no test saw it."
+  tell: |
+    "An update crashed at the start for 2% of people, and on none of our phones. I halted the staged rollout first, so nobody new got it. The crash was Room: no migration from 7 to 9. The device didn't matter, but the version before did: all of them had skipped a release. One migration had dropped out of the list in a merge. We told people not to uninstall, because unsent reports were on the phone. We put the step back, tested every old version with the real builder, and rolled out a higher version code to the same 20%."
+  keep:
+    - "A test opens a database of every old version with the app's real builder, in each build."
+    - "One test phone always updates from an old version, not from the last one."
+    - "Rollouts start small, and somebody looks at new crashes before each step."
+    - "In Flutter it's the same: drift and sqflite need a tested way from every version that people still have."
+  lesson: "Your users don't update one version at a time. Test the jump, not only the step."

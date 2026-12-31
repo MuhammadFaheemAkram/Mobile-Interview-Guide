@@ -1,4 +1,5 @@
-import manifest, { comparisons as comparisonList, paths as pathList } from 'virtual:content-manifest';
+import manifest, { cases as caseList, comparisons as comparisonList, paths as pathList } from 'virtual:content-manifest';
+import type { CaseSummary } from './cases';
 import type { ComparisonMeta } from './compare';
 import type { PathSummary } from './paths';
 import type { Platform, Section, Topic, TopicRef } from './types';
@@ -76,6 +77,13 @@ export const paths = pathList as PathSummary[];
 
 export function findPath(slug: string | undefined): PathSummary | undefined {
   return paths.find((path) => path.slug === slug);
+}
+
+/** Something is broken, and the reader chooses what to do next. */
+export const cases = caseList as CaseSummary[];
+
+export function findCase(id: string | undefined): CaseSummary | undefined {
+  return cases.find((item) => item.id === id);
 }
 
 /** Design cases of a track that open as a timed round, in track order. */

@@ -19,6 +19,7 @@ import { remarkCallouts, remarkCollapsibles, remarkHeadingIds } from '../src/mar
 import { CompareTable } from '../src/components/CompareTable';
 import { RowsTable, TableOfRows } from '../src/components/RowsTable';
 import { LEVELS } from '../src/content/exercises';
+import { CASE_LEVELS } from '../src/content/cases';
 import { playText } from '../src/content/plays';
 import { COMPARED, splitComparison } from '../src/content/compare';
 import { knowNote, stageTopics } from '../src/content/paths';
@@ -281,6 +282,73 @@ function pagesOf(content: Content, base: string): Page[] {
   }
 
   const markdown = components(base, content.plays);
+  if (content.stories.list.length) {
+    render(
+      { path: '/cases', ...pageText.cases, image: image() },
+      <Listing title="What would you do next?" text={pageText.cases.description}>
+        <ul>
+          {content.stories.list.map((item) => (
+            <li key={item.id}>
+              <a href={link(`/cases/${item.id}`)}>{item.title}</a>: {item.summary}
+            </li>
+          ))}
+        </ul>
+      </Listing>,
+    );
+    for (const item of content.stories.cases.values()) {
+      const text = (source: string) => (
+        <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdown}>
+          {source}
+        </ReactMarkdown>
+      );
+      render(
+        { path: `/cases/${item.id}`, ...pageText.caseOf(item), image: image(ready.find(({ id }) => id === item.tracks[0])) },
+        // Same widths as src/pages/CasePage.tsx. Without JavaScript the case is told with all its choices.
+        <div className="mx-auto max-w-3xl px-5 pb-24 pt-6 sm:px-8 sm:pt-10">
+          <nav className="text-[0.9375rem] text-slate-500 dark:text-slate-400">
+            <a href={link('/cases')} className="inline-flex min-h-8 items-center">
+              All cases
+            </a>
+          </nav>
+          <h1 className="mt-3 text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.5rem]">{item.title}</h1>
+          <p className="mt-3 text-[0.9375rem] text-slate-600 dark:text-slate-400">
+            {item.tracks.map((track) => ready.find(({ id }) => id === track)?.name).join(', ')}. {CASE_LEVELS[item.level]}, about {item.minutes} min
+          </p>
+          <div className="article prose prose-slate mt-8 dark:prose-invert">
+            {text(item.opening)}
+            {item.scenes.map((scene) => (
+              <section key={scene.id}>
+                {scene.say && text(scene.say)}
+                <h2>{plain(scene.ask)}</h2>
+                {scene.options.map((option) => (
+                  <details key={option.id}>
+                    <summary>{plain(option.do)}</summary>
+                    {option.see && text(option.see)}
+                    {text(option.why)}
+                  </details>
+                ))}
+              </section>
+            ))}
+            <details>
+              <summary>What happened</summary>
+              {text(item.ending.cause)}
+              {text(item.ending.tell)}
+              {text(item.ending.keep.map((line) => `- ${line}`).join('\n'))}
+            </details>
+            <h2>Read next</h2>
+            <ul>
+              {item.topics.map((id) => (
+                <li key={id}>
+                  <a href={link(`/${id}`)}>{topicsById.get(id)?.topic.title}</a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>,
+      );
+    }
+  }
+
   const comparisons = content.comparisons.list;
   if (comparisons.length) {
     const picture = '/previews/compare.png';
@@ -375,6 +443,13 @@ function pagesOf(content: Content, base: string): Page[] {
               <a href={link(`/${platform.id}/exercises`)}>Exercises that run on the page</a>
             </li>
           )}
+          {content.stories.list
+            .filter(({ tracks }) => tracks.includes(platform.id))
+            .map((item) => (
+              <li key={item.id}>
+                <a href={link(`/cases/${item.id}`)}>What would you do next? {item.title}</a>
+              </li>
+            ))}
           {topics.some((topic) => topic.round) && (
             <li>
               <a href={link(`/${platform.id}/round`)}>{pageText.round.title}</a>

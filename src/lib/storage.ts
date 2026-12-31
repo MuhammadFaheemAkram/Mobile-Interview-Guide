@@ -350,6 +350,46 @@ export function saveAttempt(id: string, code: string, solved = false) {
   });
 }
 
+// ---- Cases ----------------------------------------------------------------------------------
+
+/** The reader's way through a case, by its id. */
+export interface CaseWay {
+  /** Ids of the options, in the order they were chosen. */
+  picks: string[];
+  /** Last step, in ms. */
+  at: number;
+  /** This way has come to its end. */
+  ended?: boolean;
+  /** When the reader first came to the end. */
+  solved?: number;
+}
+
+const cases = createStore<Record<string, CaseWay>>('mig.cases', {});
+
+export function useCases() {
+  return cases.use();
+}
+
+export function getCases() {
+  return cases.get();
+}
+
+export function chooseInCase(id: string, picks: string[], ended: boolean) {
+  cases.set((previous) => {
+    const now = Date.now();
+    const solved = previous[id]?.solved ?? (ended ? now : undefined);
+    return { ...previous, [id]: { picks, at: now, ...(ended ? { ended } : {}), ...(solved ? { solved } : {}) } };
+  });
+}
+
+/** Back to the opening. A solved case stays solved. */
+export function restartCase(id: string) {
+  cases.set((previous) => {
+    const { [id]: old, ...rest } = previous;
+    return old?.solved ? { ...rest, [id]: { picks: [], at: Date.now(), solved: old.solved } } : rest;
+  });
+}
+
 // ---- Plan -----------------------------------------------------------------------------------
 
 const plan = createStore<Plan | null>('mig.plan', null);
@@ -648,6 +688,8 @@ export interface Backup {
   steps?: Record<string, StepProgress>;
   /** Missing in files saved before the exercises existed. */
   code?: Record<string, Attempt>;
+  /** Missing in files saved before the cases existed. */
+  cases?: Record<string, CaseWay>;
   settings: { fontSize?: string; theme?: string; view?: string; practice?: boolean; stepsFirst?: boolean };
 }
 
@@ -667,6 +709,7 @@ export function createBackup(): Backup {
     builds: builds.get(),
     steps: stepProgress.get(),
     code: attempts.get(),
+    cases: cases.get(),
     settings: { fontSize: fontSize.get(), theme: theme.get() ?? undefined, view: view.get(), practice: practice.get(), stepsFirst: stepsFirst.get() },
   };
 }
@@ -712,6 +755,14 @@ const isStepProgress = (value: unknown): value is StepProgress =>
   isRecord(value) && Number.isInteger(value.step) && (value.step as number) >= 0 && isNumber(value.at) && isRecord(value.answers) && Object.values(value.answers).every((right) => typeof right === 'boolean');
 
 const isAttempt = (value: unknown): value is Attempt => isRecord(value) && typeof value.code === 'string' && isNumber(value.at) && (value.solved === undefined || isNumber(value.solved));
+
+const isCaseWay = (value: unknown): value is CaseWay =>
+  isRecord(value) &&
+  Array.isArray(value.picks) &&
+  value.picks.every((pick) => typeof pick === 'string') &&
+  isNumber(value.at) &&
+  (value.ended === undefined || typeof value.ended === 'boolean') &&
+  (value.solved === undefined || isNumber(value.solved));
 
 const isMyPath = (value: unknown): value is MyPath =>
   isRecord(value) &&
@@ -785,6 +836,7 @@ export function readBackup(text: string): Backup | null {
     builds: pick(data.builds, isNumber),
     steps: pick(data.steps, isStepProgress),
     code: pick(data.code, isAttempt),
+    cases: pick(data.cases, isCaseWay),
     settings: {
       fontSize: ['sm', 'md', 'lg', 'xl'].includes(String(settings.fontSize)) ? String(settings.fontSize) : undefined,
       theme: ['light', 'dark'].includes(String(settings.theme)) ? String(settings.theme) : undefined,
@@ -840,6 +892,15 @@ export function restoreBackup(backup: Backup) {
     for (const [id, saved] of Object.entries(backup.code ?? {})) {
       const own = next[id];
       // The newer code stays, and an exercise solved on either device is solved.
+      const solved = Math.min(own?.solved ?? Infinity, saved.solved ?? Infinity);
+      next[id] = { ...(own && own.at >= saved.at ? own : saved), ...(solved < Infinity ? { solved } : {}) };
+    }
+    return next;
+  });
+  cases.set((here) => {
+    const next = { ...here };
+    for (const [id, saved] of Object.entries(backup.cases ?? {})) {
+      const own = next[id];
       const solved = Math.min(own?.solved ?? Infinity, saved.solved ?? Infinity);
       next[id] = { ...(own && own.at >= saved.at ? own : saved), ...(solved < Infinity ? { solved } : {}) };
     }

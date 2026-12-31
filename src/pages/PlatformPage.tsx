@@ -1,10 +1,10 @@
-import { comparisons, paths, platformStats, findTopic, roundsOf } from '../content';
+import { cases, comparisons, paths, platformStats, findTopic, roundsOf } from '../content';
 import { COMPARED } from '../content/compare';
 import type { Platform } from '../content/types';
 import { Link } from '../lib/router';
 import { usePageMeta } from '../lib/meta';
 import { MAX_STARS, trackStars } from '../lib/score';
-import { dueCards, resetProgress, useDone, useDrill, useLastRead, useAttempts, usePlan, useQuick } from '../lib/storage';
+import { dueCards, resetProgress, useDone, useDrill, useLastRead, useAttempts, useCases, usePlan, useQuick } from '../lib/storage';
 import { plural } from '../lib/day';
 import { CheckIcon, ChevronRight } from '../components/Icons';
 import { ReadinessPanel } from '../components/Readiness';
@@ -15,6 +15,7 @@ import { MustKnowMark, primaryButton } from '../components/ui';
 export function PlatformPage({ platform }: { platform: Platform }) {
   const done = useDone();
   const attempts = useAttempts();
+  const ways = useCases();
   const lastRead = useLastRead();
   const drill = useDrill();
   const quick = useQuick();
@@ -55,6 +56,8 @@ export function PlatformPage({ platform }: { platform: Platform }) {
   const rounds = roundsOf(platform).length;
   const written = platform.exercises.length;
   const solved = platform.exercises.filter(({ id }) => attempts[`${platform.id}/${id}`]?.solved).length;
+  const stories = cases.filter(({ tracks }) => tracks.includes(platform.id));
+  const closed = stories.filter(({ id }) => ways[id]?.solved).length;
   const coach: [to: string, title: string, text: string][] = [
     ...(rounds ? [[`/${platform.id}/round`, 'Timed design round', `45 minutes, one of ${rounds} cases, the answer hidden. Then score yourself.`] as [string, string, string]] : []),
     plan?.track === platform.id
@@ -64,6 +67,7 @@ export function PlatformPage({ platform }: { platform: Platform }) {
     [`/${platform.id}/drill`, 'Quick drill', due > 0 ? `${plural(due, 'question is', 'questions are')} back today.` : 'Tap the right answer, find the bug, or say it out loud. Earn stars and a readiness score.'],
     [`/${platform.id}/mock`, 'Mock interview', '20 or 30 minutes out loud, with follow-ups. A score sheet at the end.'],
     ...(written ? [[`/${platform.id}/exercises`, 'Write it and run it', solved ? `${solved} of ${written} exercises solved.` : `${written} exercises. Your code runs on the page and is checked at once.`] as [string, string, string]] : []),
+    ...(stories.length ? [[stories.length === 1 ? `/cases/${stories[0].id}` : `/cases?track=${platform.id}`, 'What would you do next?', closed ? `${closed} of ${plural(stories.length, 'case')} solved.` : stories.length === 1 ? `${stories[0].title}. Find out why, one choice at a time.` : `${stories.length} cases where something breaks. You choose what to look at.`] as [string, string, string]] : []),
   ];
 
   return (

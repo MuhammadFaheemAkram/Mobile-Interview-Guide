@@ -1,0 +1,296 @@
+title: "Signed out every morning"
+summary: "A Flutter app throws some people out before breakfast, and each day a few more. A case about tokens."
+level: medium
+minutes: 10
+order: 3
+tracks: [flutter, app-security, ios, android]
+topics:
+  - app-security/login-and-identity/sessions-and-tokens
+  - flutter/async-concurrency/concurrency-patterns
+  - flutter/data-networking/networking
+  - app-security/mobile-security/login-on-mobile
+clock: "Thu 08:10"
+harm: { name: "People signed out", rate: 5 }
+opening: |
+  You work on a ticket app for buses, written in Flutter. About 40,000 people open it every day. It keeps two tokens: an **access token**, valid for 12 hours, that goes with each request, and a **refresh token** that gets a new access token.
+
+  On Monday the login server got stricter: a refresh token now works only once, and each refresh returns the next one. Since then, support writes:
+
+  ```text
+  Tue   "signed out for no reason"       1% of all people
+  Wed   the same, mostly before 9:00     2%
+  Thu   "I'm at the bus stop without
+         my ticket. Again."              about 5 a minute
+  ```
+scenes:
+  look:
+    ask: "Where do you look first?"
+    options:
+      - do: "Your own phone: sign in, then open the app ten times"
+        turn: slow
+        minutes: 6
+        see: |
+          ```text
+          signed in          ok
+          opened 10 times    still signed in, each time
+          ```
+        why: "It works, and that's a small clue. Your access token is four minutes old and valid for 12 hours, so the app has no reason to refresh. People with trouble open an app that has slept all night. You'll be able to repeat it once you know what to look for."
+      - do: "The login server's log for one person who called support today"
+        turn: good
+        minutes: 4
+        to: thief
+        see: |
+          ```text
+          07:12:04.118  refresh  token=#1  ok, new #2
+          07:12:04.119  refresh  token=#1  REUSED
+          07:12:04.119  revoke   session ended
+          07:12:04.119  refresh  token=#1  refused: session ended
+          07:12:04.119  refresh  token=#1  refused: session ended
+          ```
+        why: "Token #1 came in twice, one millisecond apart. For the server that means that two copies exist, and one may be stolen. It can't know who is the real owner, so it ends the whole session. The security standard for OAuth (RFC 9700) describes exactly this. The server did its job."
+      - do: "The app's crash reports and error log"
+        turn: slow
+        minutes: 5
+        see: |
+          ```text
+          crashes since Monday: no change
+          POST /token  400  {"error":"invalid_grant"}
+          -> SessionExpired -> sign-in page
+          ```
+        why: "The app does what it should: the server says that the session is over, and the app shows the sign-in page. So nobody is signed out by a bug in the screen or the storage. The question is why the server says no, and only its own log can tell you."
+      - do: "Nothing yet. Support should ask people to sign out and in again, for a clean start"
+        turn: wrong
+        minutes: 5
+        see: |
+          > **Support:** "We told that to eleven people on Tuesday. Nine of them called again on Wednesday."
+        why: "A new session is a new start for the same problem. It also costs you something: people type their password at the bus stop, and learn that your app's advice doesn't work. First find out who ends these sessions."
+  thief:
+    say: "The server saw one refresh token twice and ended the session. A thief with a copy of the token would look just like that."
+    ask: "Is it a thief? What do you check first?"
+    options:
+      - do: "All ended sessions since Monday: the time between the two uses, and the IP addresses"
+        turn: slow
+        minutes: 12
+        see: |
+          ```text
+          sessions ended                     1,844
+          both uses from the same address    1,844
+          time between them, median           1 ms
+          ```
+        why: "A good check, and it answers the question for everybody: no thief sits in the same network one millisecond behind you, 1,844 times. It's your own app. But you still don't know why it asks twice. The log of a single phone is quicker, and it shows both."
+      - do: "Play it safe: end all sessions and ask everybody for a new password"
+        turn: wrong
+        minutes: 15
+        see: |
+          ```text
+          after 10 minutes
+            sessions left      0
+            calls to support   260 in the queue
+          ```
+        why: "With real signs of a theft, this would be right: another country, another device, orders that nobody made. You have none of them. Now everybody is signed out, and the reason is still in place. Ten more lines of log would have told you who sent the second token."
+      - do: "Everything this phone sent in the moment before"
+        turn: good
+        minutes: 4
+        to: stop
+        see: |
+          ```text
+          07:12:04.102  GET /me           401
+          07:12:04.103  GET /tickets      401
+          07:12:04.103  GET /departures   401
+          07:12:04.104  GET /news         401
+          07:12:04.118  refresh  token=#1  ok, new #2
+          07:12:04.119  refresh  token=#1  REUSED
+          ```
+        why: "No thief. The start screen loads four things at once. The access token ran out during the night, so all four get a 401, and each of them refreshes on its own with the same token. The first one wins, and the second one looks like a thief. During the day the access token is still valid, so nothing happens."
+  stop:
+    say: "Four requests, four refreshes, one token. The app has to be repaired, but a new version needs days until most people have it. And right now five people a minute lose their session."
+    ask: "What do you do this morning?"
+    options:
+      - do: "Keep the rotation, but switch the theft alarm off, so that no session is ended any more"
+        turn: wrong
+        minutes: 10
+        see: |
+          ```text
+          staging, 100 phones with an expired access token
+                           signed out
+          alarm on            100
+          alarm off           100
+          ```
+        why: "The session now survives on the server, but refresh two, three and four still get a no, because token #1 is used up. The app reads that no as \"signed out\". So people see the same as before, and a real theft would no longer be noticed."
+      - do: "Let the server accept a token that was just used for ten more seconds"
+        turn: good
+        minutes: 20
+        harm: 0
+        to: some
+        see: |
+          ```text
+          staging, 100 phones, four mornings in a row
+                           signed out each morning
+          as it is          100
+          ten seconds         0     0     0     0
+          ```
+        why: "Each of the four refreshes now gets its own new token, and the session lives. The price: a thief who uses a copy within the same ten seconds isn't noticed. So it's seconds and not hours, and somebody from security agrees. Many login services have a setting for it, often called leeway or overlap."
+      - do: "Switch the rotation off again, as it was before Monday"
+        turn: slow
+        minutes: 10
+        harm: 0
+        to: some
+        see: |
+          ```text
+          staging, 100 phones, two mornings in a row
+                           signed out each morning
+          no rotation         0     0
+          ```
+        why: "It stops the trouble, and if the ten seconds took you a day to build, it would be the right call. But you give up more than you need: a copied refresh token works again for as long as the session lives, and nobody notices. That was the reason for Monday's change. Agree on a date to switch it back on."
+      - do: "Let access tokens live for seven days, not 12 hours, so that phones rarely refresh"
+        turn: wrong
+        minutes: 15
+        see: |
+          ```text
+          people who open the app now:  token from yesterday,
+                                        12 hours, expired
+          people who sign in now:       safe until next Thursday
+          ```
+        why: "It changes nothing for the tokens that are out there today, and it only moves the problem to once a week. It also has a price: APIs usually accept an access token without asking the login server, so a stolen one works for seven days. Short access tokens are the reason why refresh tokens exist."
+  some:
+    say: "The sign-outs stop. One thing doesn't fit, though. The app has loaded its start screen like this for two years, all 40,000 people have the same code, and on Wednesday only 2% were hit."
+    ask: "What do you check before you plan the repair?"
+    options:
+      - do: "Nothing more. Nobody is signed out, so the ticket can be closed"
+        turn: wrong
+        minutes: 1
+        see: |
+          > **Security team, Monday:** "When can we go back to the strict rule?"
+        why: "What you changed this morning was help for today. The app still sends four refreshes at each start, so the server can't become strict again. And if you don't know why only a few people were hit, you can't say how many it would have been next week."
+      - do: "App version and phone model of the people who were signed out"
+        turn: slow
+        minutes: 8
+        see: |
+          ```text
+                         all people   signed out
+          iOS               46%          47%
+          Android           54%          53%
+          newest version    81%          80%
+          ```
+        why: "The usual first check, and here it finds nothing: the same mix as everybody. So it isn't one version or one system. If the app is the same for all, the difference must be on the server's side. What do these people have there that others don't?"
+      - do: "When these people had last signed in"
+        turn: good
+        minutes: 5
+        to: repair
+        see: |
+          ```text
+          Wednesday          people    signed out
+          signed in before
+            Monday           39,200             0
+          signed in since
+            Monday              800           794
+          ```
+        why: "Only a new sign-in gets the new kind of token. Older sessions still have one that may be used many times, so four refreshes don't hurt them. 1% on Tuesday, 2% on Wednesday: it wasn't a problem of a few people, it was the beginning of a problem for all. So the app needs a real repair."
+  repair:
+    say: |
+      This is how the app sends each request today:
+
+      ```dart
+      Future<Response> get(String path) async {
+        var res = await net.get(path, tokens.access);
+        if (res.statusCode == 401) {
+          await refresh();          // each request on its own
+          res = await net.get(path, tokens.access);
+        }
+        return res;
+      }
+      ```
+    ask: "What do you change?"
+    options:
+      - do: "Repeat a refused refresh up to three times, with a short pause in between"
+        turn: wrong
+        minutes: 60
+        see: |
+          ```text
+          07:12:04.971  revoke   session ended
+          07:12:04.972  refresh  token=#1  refused: session ended
+          07:12:05.179  refresh  token=#2  refused: session ended
+          07:12:05.587  refresh  token=#2  refused: session ended
+          ```
+        why: "The no is final. The session has ended, and even the fresh token #2 died with it. Repeating is right after a timeout or a 500, when you don't know what happened. After a clear `invalid_grant`, it only makes people wait longer for the sign-in page."
+      - do: "One refresh for all: the first 401 starts it, and the others wait for its result"
+        turn: good
+        minutes: 120
+        to: proof
+        see: |
+          ```dart
+          final used = tokens.access;
+          var res = await net.get(path, used);
+          if (res.statusCode == 401) {
+            if (used == tokens.access) {   // still the old one?
+              await (_refreshing ??= refresh()
+                  .whenComplete(() => _refreshing = null));
+            }
+            res = await net.get(path, tokens.access);
+          }
+          ```
+
+          On staging with the strict rule: 100 phones, one refresh each, nobody signed out.
+        why: "`_refreshing` holds the running refresh, and everybody waits for the same one. The comparison is for a 401 that comes in late: if the token has changed meanwhile, the request just goes out again. If you use dio, a `QueuedInterceptor` handles the 401s one after the other, but you still need the comparison."
+      - do: "Load the four parts of the start screen one after the other"
+        turn: slow
+        minutes: 60
+        see: |
+          ```text
+          staging, strict rule, 100 phones
+                              signed out   start, median
+          one after the other      0          1.0 s
+          shared refresh           0          0.5 s
+          ```
+        why: "It works: only the first request gets a 401. But the start takes twice as long, every day, for a problem that needs a refresh once in 12 hours. And the rule is easy to forget. The next screen that loads two things at once brings the sign-outs back."
+  proof:
+    say: "The change is ready. The reviewer asks: \"How do we notice if somebody breaks it again next year?\""
+    ask: "Which test do you add?"
+    options:
+      - do: "One request gets a 401, the app refreshes once and repeats the request"
+        turn: wrong
+        minutes: 20
+        see: |
+          ```text
+          old code   passes
+          new code   passes
+          ```
+        why: "It's a fair test of the normal case, but it's green with the old code too. So it can't warn anybody. A test for a bug has to fail before the repair. This bug needs at least two requests at the same moment."
+      - do: "By hand: a staging server with access tokens of one minute, and a real phone"
+        turn: slow
+        minutes: 45
+        see: |
+          ```text
+          waited 1 min, opened the app    signed in
+          waited 1 min, opened the app    signed in
+          ```
+        why: "Do it once before the release, because it shows the real app against the real server. Setting a short lifetime is a good trick for all token bugs. But nobody will repeat it by hand before each release, and that was the question."
+      - do: "Four requests that all get a 401, and a fake server that counts the refreshes"
+        turn: good
+        minutes: 30
+        to: end
+        see: |
+          ```dart
+          await Future.wait([
+            for (final p in ['/me', '/tickets', '/departures', '/news'])
+              api.get(p),
+          ]);
+          expect(server.refreshes, 1);
+          ```
+
+          ```text
+          old code   Expected: <1>
+                       Actual: <4>
+          new code   passes
+          ```
+        why: "It fails with the old code, passes with the new one, and takes milliseconds. It also counts the right thing: not \"am I still signed in\", which depends on the server's rule, but \"how often did we ask\". That's the promise the app makes to the server."
+ending:
+  cause: "The start screen sends four requests at once. After a night, the access token has expired, all four get a 401, and each one refreshed with the same refresh token. The server had begun to give out tokens that work once. It took the second use for a theft and ended the session. Only people who had signed in since Monday had such a token, so it looked random."
+  tell: |
+    "People were signed out in the morning, and each day it was one percent more. The login server had seen the same refresh token twice within a millisecond, took it for a theft and ended the session. But it was our own app: four requests at start, four 401s, four refreshes. On the server we accepted a used token for ten more seconds, which stopped it the same morning. In the app, all requests now share one refresh, and a test counts it. It had looked random because only new sign-ins got the new kind of token."
+  keep:
+    - "One refresh at a time in the app, and a test that counts it."
+    - "When most phones have the new version, the ten seconds go. The old token then works only until its replacement is used."
+    - "A graph of ended sessions, by app version and by the time between the two uses."
+    - "A stricter rule on the server is tried first with the app version that people have, and an expired token."
+  lesson: "If a problem grows by the same amount each day, ask who joined it, not who was unlucky."

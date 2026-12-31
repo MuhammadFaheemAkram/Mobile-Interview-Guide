@@ -363,6 +363,54 @@ Python has tests instead. The first `examples` of them stand under the task:
 - An answer that follows the task must pass, whatever way it takes. If two answers are right, change the task.
 - `npm run check:exercises` runs every solution. It must pass, and the first lines must fail.
 
+## Cases: what would you do next?
+
+Something is broken, and the reader chooses what to look at, sees the output, and chooses again. Each case is a file in `content/_cases`, and its name is the address: `/cases/checkout-fails`.
+
+```yaml
+title: "The checkout is failing"
+summary: "One line for the lists."
+level: medium                      # easy, medium or hard
+minutes: 10                        # for the reader
+order: 1                           # place in the list
+tracks: [devops, python]           # the first is its home, the others show it too
+topics:                            # two to five pages to read next; each links back to the case
+  - devops/reliability/incidents-and-postmortems
+clock: "Thu 19:42"                 # when the story begins
+harm: { name: "Orders lost", rate: 130 }   # optional: what is lost each minute
+opening: |
+  Markdown. Who you are, and what you see.
+scenes:                            # four to seven, the first one begins
+  look:
+    say: "Optional: what is known by now."
+    ask: "What do you look at first?"
+    options:                       # three or four; the site mixes their order
+      - do: "The error text in the log"
+        turn: good                 # good, slow or wrong
+        minutes: 2                 # moves the clock
+        to: pool                   # the next scene, or end. Without it, the reader stays and chooses again
+        see: |
+          Markdown: what comes back.
+        why: "What it tells you."
+      - do: "Restart the pods"
+        turn: wrong
+        minutes: 6
+        harm: 0                    # optional: what is lost each minute from now on
+        why: "Why it doesn't help."
+ending:
+  cause: "What happened."
+  tell: |
+    "How somebody would tell it in an interview."
+  keep: ["What makes sure that it doesn't come back."]
+  lesson: "One sentence to take away."
+```
+
+- Every output is what the real thing prints. Run it, shorten it, change the names.
+- Every option is something a competent engineer does on a bad day. `slow` is true and useful, but costly now. `wrong` doesn't help or makes it worse, and says why.
+- An option that leads nowhere can be chosen in any order, so its text has to fit before and after the others. The next scene may only build on what the good option showed.
+- Stop the damage before you look for the cause: `harm: 0` belongs to the step that does.
+- `npm run check:content` names ways that don't end, unknown pages, long texts, and a good option that is always the longest.
+
 ## One question, four platforms
 
 Each file in `content/_compare/` is one page under `/compare`. It answers one interview question for iOS, Android, Flutter and React Native.

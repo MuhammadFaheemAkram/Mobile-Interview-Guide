@@ -1,0 +1,310 @@
+title: "The API stops for 24 seconds"
+summary: "Every few minutes nothing answers, not even the health check. Then everything comes at once. A Python and Kubernetes case."
+level: medium
+minutes: 10
+order: 8
+tracks: [python, devops]
+topics:
+  - python/concurrency/mixing-sync-and-async-code
+  - python/performance/profiling-and-measuring
+  - devops/kubernetes/pods-and-their-lifecycle
+  - python/caching-queues-and-integration/background-jobs-and-workers
+clock: "Tue 10:12"
+harm: { name: "Requests that hang", rate: 72 }
+opening: |
+  You're on call for a shift planner that shops use. Employees open the app and see when they work. Behind it is a FastAPI service with two pods (two copies), one process in each. Together they answer about 30 requests a second.
+
+  ```text
+  10:04  ALERT  api: slowest 1% take over 18 s
+  10:12  ALERT  api: 14 restarts since 06:00
+  ```
+
+  A shop manager writes: "Every ten minutes the app stands still. Half a minute later everything is there at once." The last release was on Thursday, and it was quiet until this morning.
+scenes:
+  look:
+    ask: "What do you look at first?"
+    options:
+      - do: "CPU of the pods and of the database, while it happens"
+        turn: slow
+        minutes: 6
+        see: |
+          ```text
+                      quiet    in the silence
+          api pod       2%         100%
+          postgres      1%           1%
+          ```
+        why: "You had to wait for the next silence, but it's a real clue. The database isn't the one that keeps you waiting. The pod uses one core completely, so it isn't waiting, it's working. On what? And why does Kubernetes restart it?"
+      - do: "Why Kubernetes restarts the pods, with `kubectl describe pod`"
+        turn: good
+        minutes: 4
+        to: catch
+        see: |
+          ```text
+              Last State:     Terminated
+                Reason:       Completed
+                Exit Code:    0
+              Restart Count:  7
+          Events:
+           Warning  Unhealthy  5m (x59 over 4h)  kubelet
+           Liveness probe failed: Get "http://10.244.1.17:8000/health":
+           context deadline exceeded (Client.Timeout exceeded
+           while awaiting headers)
+           Normal   Killing    5m (x7 over 4h)   kubelet
+           Container api failed liveness probe, will be restarted
+          ```
+        why: "No crash and no memory problem: code 0 is a normal end, after Kubernetes asked for it. It asked because `/health` gave no answer within a second, three times in a row. So the process is alive and silent. The restart repairs nothing. It takes away a pod for a few seconds more."
+      - do: "Go from two pods to six, so that a silent one hurts less"
+        turn: slow
+        minutes: 6
+        harm: 24
+        see: |
+          ```text
+          waited over a second, in one silence:
+          2 pods    716 of 1350 requests
+          6 pods    240 of 1350 requests
+          ```
+        why: "It helps, and if you need time, it's a fair move. Each time, two pods fall silent: that was all of them, now it's a third. But it still comes back every ten minutes, you pay for six pods that are nearly idle, and you don't know what it is."
+      - do: "Go back to the release before Thursday's"
+        turn: wrong
+        minutes: 5
+        see: |
+          ```text
+          $ kubectl rollout undo deployment/api
+          deployment.apps/api rolled back
+
+          next silence: 24 s, two pods again
+          ```
+        why: "Often a good reflex, but look at the times. Thursday's release ran for four days without trouble, and this began today at six. The older code does the same. So something else is new: other data, other traffic or another customer."
+  catch:
+    say: "The process is alive and takes new requests, but for about 24 seconds it answers none of them. Then all answers go out within two seconds. It happens every ten minutes, so you won't wait long for the next one."
+    ask: "What do you get ready for the next silence?"
+    options:
+      - do: "`py-spy dump` inside the pod, to see which line the process is at"
+        turn: good
+        minutes: 10
+        to: stop
+        see: |
+          ```bash
+          until ! curl -sf -m 2 -o /dev/null localhost:8000/health
+          do sleep 1; done; py-spy dump --pid 1
+          ```
+
+          ```text
+          Thread 1 (active+gil): "MainThread"
+              night_minutes (hours.py:11)
+              build_csv (hours.py:19)
+              export (main.py:41)
+              run_endpoint_function (fastapi/routing.py:413)
+              ...
+              BaseEventLoop._run_once (asyncio/base_events.py:2061)
+          ```
+
+          py-spy isn't there by default. Put it in the image, or in a debug container beside the running one (`kubectl debug`). It needs the permission `SYS_PTRACE`.
+        why: "Read it from the bottom. The event loop runs one step, the step is the endpoint `export`, and inside it a function counts night minutes. It's **active**, so it calculates. The loop has only this one thread. Until the function ends, nobody else gets a turn, not even `/health`."
+      - do: "The log lines just before and just after the last silence"
+        turn: slow
+        minutes: 5
+        see: |
+          ```text
+          10:10:34 "GET /shifts/today HTTP/1.1" 200
+          10:10:57 "GET /exports/2026?customer=17 HTTP/1.1" 200
+          10:10:57 "GET /health HTTP/1.1" 200
+          10:10:57 "GET /shifts/today HTTP/1.1" 200
+          ... 354 more within two seconds
+          ```
+        why: "Uvicorn writes the line when it answers, not when the request comes in. So the last line before the silence is innocent, and the first one after it is your suspect: an export. It could still be a victim that waited like the others. To be sure, look at the process while it's silent."
+      - do: "Give the liveness probe 30 seconds, so that Kubernetes leaves the pods alone"
+        turn: wrong
+        minutes: 8
+        see: |
+          ```text
+          restarts since then              0
+          /shifts/today, slowest answer    23 s
+          ```
+        why: "The restarts did no good, so the idea isn't silly. But they came from the silence, and the silence is still there: people wait for as long as before. And a pod that really hangs now stays for a minute and a half before anybody acts. The probe only told you."
+  stop:
+    say: |
+      It's the export: all shifts of a year as one CSV file. You ask around and look at the gateway. Customer 17, a chain with 1,700 employees, moved to you yesterday. Since six this morning, a script of theirs asks every ten minutes:
+
+      ```text
+      10:10:33  GET /exports/2026  gave up after 10 s  (pod 1)
+      10:10:43  GET /exports/2026  gave up after 10 s  (pod 2)
+      ```
+
+      So each time two pods fall silent, and the customer still has no file.
+    ask: "The next one comes in a few minutes. What do you do now?"
+    options:
+      - do: "Let the gateway cut off each export after ten seconds"
+        turn: wrong
+        minutes: 6
+        see: |
+          ```text
+          gateway   504 after 10 s
+          pod       "GET /exports/2026?customer=17" 200, after 24 s
+          ```
+        why: "The customer's script has done the same all morning: it leaves after ten seconds. The pod doesn't notice. Noticing that somebody has left is work for the event loop, and the loop is busy. It calculates to the end, for nobody."
+      - do: "Close `/exports` at the gateway with a 503 for today, and call the customer"
+        turn: good
+        minutes: 4
+        harm: 0
+        to: fix
+        see: |
+          ```text
+          since the rule is there:
+          restarts                         0
+          /shifts/today, slowest answer    16 ms
+          ```
+        why: "One rule at the gateway, and thousands of people can see their shifts again. It costs something: one customer has no export today. They didn't get one before either, but they should hear it from you, with a time when it will work."
+      - do: "Give the export its own deployment: the same image, and only `/exports` goes there"
+        turn: slow
+        minutes: 25
+        harm: 0
+        to: fix
+        see: |
+          ```text
+          $ kubectl get deployment api-exports
+          NAME          READY   UP-TO-DATE   AVAILABLE
+          api-exports   1/1     1            1
+          ```
+        why: "A good plan, and better for the customer than a 503. The export may block its own pod as long as it likes. But building it took 25 minutes, and in that time everybody else stood still two or three times. Better: close `/exports` first, then build this."
+  fix:
+    say: |
+      By noon the export runs in a deployment of its own, and the customer's script waits a minute. They have their file. But each export still blocks its pod. This is the code:
+
+      ```python
+      @app.get("/exports/{year}")
+      async def export(year: int, customer: int):
+          shifts = await load_shifts(customer, year)
+          text = build_csv(shifts)   # 370,000 rows, pure Python
+          return Response(text, media_type="text/csv")
+      ```
+    ask: "Which change do you send for review?"
+    options:
+      - do: "Make `build_csv` an `async def` too, and `await` it"
+        turn: wrong
+        minutes: 30
+        see: |
+          ```text
+          /shifts/today during one export, slowest answer
+          before    23 s
+          after     23 s
+          ```
+        why: "`await` doesn't give the work to anybody else. It lets others run only when the function really pauses, for example for the network. This one never pauses, it only calculates. So the word changed, and the thread is as busy as before."
+      - do: "Run it with `await asyncio.to_thread(build_csv, shifts)`"
+        turn: slow
+        minutes: 30
+        see: |
+          ```text
+          /shifts/today          median    slowest
+          no export               11 ms      16 ms
+          one export              12 ms      39 ms
+          three at once           92 ms     372 ms
+          ```
+        why: "One line, and the silence is gone. Ship it today if you like. But a thread doesn't get around the GIL, the lock that lets only one thread run Python code at a time. Loop and export take turns on one core. Three exports at once took 76 seconds instead of 24, and slowed down everybody."
+      - do: "Answer at once with a job number, and let a separate worker build the file"
+        turn: good
+        minutes: 480
+        to: proof
+        see: |
+          ```python
+          @app.post("/exports/{year}", status_code=202)
+          async def start_export(year: int, customer: int):
+              job = await jobs.add("export", customer, year)
+              return {"job": job, "state": "waiting"}
+          ```
+
+          The worker is its own process in its own pod. It takes the next job from a table and saves the file.
+        why: "The work needs a core, so it gets another process. Because it's a job, it also survives a release, and nobody holds a connection open for 24 seconds. The price: the customer's script now has to start a job and ask for the file later. So the old address stays for some weeks."
+      - do: "Give it to a `ProcessPoolExecutor` inside the same pod"
+        turn: slow
+        minutes: 90
+        see: |
+          ```text
+          /shifts/today          median    slowest
+          one export              11 ms    1,158 ms
+          ```
+        why: "The right idea: another process has its own GIL. Look at the slowest answer, though. The rows are packed for the trip to the other process. A thread of your own process does that, and it keeps the GIL for a second. You can load the rows over there instead. What stays: each release or restart throws away a running export."
+  proof:
+    say: "The worker version is ready. In review somebody asks: \"How do we know that it's gone, and not only rarer?\""
+    ask: "How do you show it before the release?"
+    options:
+      - do: "A load test with 200 requests a second on `/shifts/today`"
+        turn: wrong
+        minutes: 30
+        see: |
+          ```text
+          version    median    slowest    errors
+          old         12 ms      26 ms         0
+          ```
+        why: "You ran it against the old version first, which is wise: it passes. So the test can't see this problem. The service was never short of power. One request of a special kind stopped it, and that request isn't in your test."
+      - do: "The normal traffic against both versions, with customer 17's export in the middle"
+        turn: good
+        minutes: 40
+        to: second
+        see: |
+          ```text
+          15 requests a second to one pod, one export
+
+          version    median    slowest    over 1 s
+          old         7.4 s     23.2 s    362 of 525
+          new         11 ms      16 ms      0 of 600
+          ```
+        why: "First the test has to fail with the old version, then pass with the new one. You need three things for that: normal traffic, the one heavy request at the same time, and data as big as your biggest customer's. With the export of a small shop, both versions look fine."
+      - do: "One new pod next to the old ones, live, and a look at it tomorrow"
+        turn: slow
+        minutes: 1440
+        see: |
+          ```text
+          new pod, 24 hours:  slowest answer 16 ms, no restart
+          ```
+        why: "A good last step before everybody gets it. As the only proof it's slow, and if you're wrong, real people wait. And would you know what the quiet means? Perhaps nobody asked that pod for a big export today."
+  second:
+    say: |
+      The release also brought a small watcher: a task that sleeps for 20 ms and measures how late it wakes up. On Thursday it reports "loop blocked for 2.0 s", some forty times a day.
+
+      ```python
+      @app.post("/swaps/{id}/accept")
+      async def accept(id: int):
+          swap = await save_swap(id)
+          sms.send(swap.phone, "Your swap is accepted")
+          return swap
+      ```
+
+      `sms` is a supplier's package. It has no async version, and their server needs two seconds.
+    ask: "What do you change here?"
+    options:
+      - do: "Start it with `asyncio.create_task`, so that it runs after the answer"
+        turn: wrong
+        minutes: 20
+        see: |
+          ```text
+          accept a swap                      0.001 s
+          the others, slowest at that time   2.0 s
+          ```
+        why: "The person who accepts gets an answer at once, so it looks repaired. But the task runs on the same loop, only a moment later, and `sms.send` blocks it as before. Everybody else pays the two seconds."
+      - do: "Send the text through the worker, as a job"
+        turn: slow
+        minutes: 240
+        see: |
+          > **Review:** "Nice. What happens if the job runs twice? Do they get two texts?"
+        why: "Probably where it should live in the end: the person doesn't wait for the text, and a failed one can be tried again. It's half a day of work, and the question about sending twice needs an answer. Until then one line stops the freezing."
+      - do: "Call it with `await asyncio.to_thread(sms.send, …)`"
+        turn: good
+        minutes: 20
+        to: end
+        see: |
+          ```text
+          accept a swap                      2.0 s
+          the others, slowest at that time   13 ms
+          ```
+        why: "Here a thread is the whole answer. This call doesn't calculate, it waits, and Python lets go of the GIL while a thread waits. If the endpoint had no `await` of its own, a plain `def` would do the same: FastAPI runs those in a thread. So the question is always: does it wait, or does it calculate?"
+ending:
+  cause: "An `async def` endpoint calculated for 24 seconds on the event loop, the one thread that serves all requests. Small customers never noticed. A big one arrived, and its script tried twice, each time on another pod. The liveness probe got no answer either, so Kubernetes restarted pods that were only busy."
+  tell: |
+    "Every ten minutes our FastAPI service was silent for 24 seconds, even the health check. The restarts came from the liveness probe, not from a crash. In the next silence I ran `py-spy dump`: the main thread was inside a CSV export, calculating in pure Python on the event loop. I closed the export at the gateway, and the rest worked again after 18 minutes. Then we moved it to a worker process, because a thread doesn't help CPU work in Python. We proved it with a load test that contains the big export, and we now measure how late the loop wakes up."
+  keep:
+    - "A watcher in each process that measures how late the event loop wakes up, with an alert above 100 ms."
+    - "Ruff's `ASYNC` rules in CI. They find blocking HTTP calls in an `async def`. They can't see long calculations, or that a supplier's package blocks."
+    - "Load tests include the heaviest request, with data as big as the biggest customer's."
+    - "In review, for each `async def`: does something in here wait without `await`, or calculate for long?"
+  lesson: "When even the health check is silent, ask what the one thread that answers everybody is doing."

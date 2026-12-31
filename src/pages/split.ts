@@ -13,6 +13,8 @@ export const MockPage = splitPage(() => import('./MockPage').then((module) => mo
 export const MixPage = splitPage(() => import('./MixPage').then((module) => module.MixPage));
 export const ExercisesPage = splitPage(() => import('./ExercisesPage').then((module) => module.ExercisesPage));
 export const ExercisePage = splitPage(() => import('./ExercisePage').then((module) => module.ExercisePage));
+export const CasesPage = splitPage(() => import('./CasesPage').then((module) => module.CasesPage));
+export const CasePage = splitPage(() => import('./CasePage').then((module) => module.CasePage));
 export const ProgressPage = splitPage(() => import('./ProgressPage').then((module) => module.ProgressPage));
 
 /** Fetches the file of the page at this address, if it has one of its own. */
@@ -23,6 +25,7 @@ export function preloadPage(segments: string[]): Promise<unknown> {
   if (segments.length === 1 && first === 'mock') return MockPage.preload();
   if (segments.length === 1 && first === 'progress') return ProgressPage.preload();
   if (first === 'paths') return segments.length === 2 ? PathPage.preload() : PathsIndexPage.preload();
+  if (first === 'cases') return segments.length === 2 ? CasePage.preload() : CasesPage.preload();
   if (first === 'compare') return segments.length === 2 ? ComparePage.preload() : CompareIndexPage.preload();
   if (segments.length === 2 && (second === 'drill' || second === 'shared')) return DrillPage.preload();
   if (segments.length === 2 && second === 'mock') return MockPage.preload();

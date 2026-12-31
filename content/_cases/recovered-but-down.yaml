@@ -1,0 +1,284 @@
+title: "Repaired, but still down"
+summary: "The price service was away for three minutes. It's healthy again, and the shop still shows no prices. A system design case."
+level: hard
+minutes: 12
+order: 9
+tracks: [system-design, devops]
+topics:
+  - devops/reliability/how-systems-fail
+  - system-design/building-blocks/safe-retries
+  - python/caching-queues-and-integration/calling-external-services-reliably
+  - devops/reliability/capacity-and-load-testing
+clock: "Sat 19:20"
+harm: { name: "Pages without a price", rate: 3000 }
+opening: |
+  You're on call for an online shop with an app. When somebody taps on a product, the app asks the gateway, the gateway asks the shop backend, and the backend asks the price service. That one calculates discounts and is the last in the row.
+
+  ```text
+  19:00  ALERT  price service: no answers (its database is
+                changing over to the second server)
+  19:03  OK     price service: database back, 6 of 6 pods ready
+  19:20  ALERT  shop: 0% of product pages show a price
+  ```
+
+  Seventeen minutes after the repair, the price team writes: "We're green. It must be something on your side." About 50 people a second tap on a product, as on every Saturday evening.
+scenes:
+  look:
+    ask: "What do you look at first?"
+    options:
+      - do: "The price service from inside: how many answers, and how fast?"
+        turn: slow
+        minutes: 6
+        see: |
+          ```text
+          answers           300 a second, all 200
+          CPU               100%
+          waiting in line   3,000 (the limit), about 10 s
+          the backend waits 1 s, then it leaves
+          ```
+        why: "So the price team is right: it works, at full speed. And every answer is worth nothing, since it comes after ten seconds to somebody who left after one. That explains the empty pages. It doesn't explain why the line never gets shorter."
+      - do: "The requests a second at each step of the way, before and now"
+        turn: good
+        minutes: 4
+        to: storm
+        see: |
+          ```text
+          requests a second        18:50     19:20
+          taps in the app             50        50
+          gateway                     50       150
+          shop backend                50       450
+          price service               50     1,350
+
+          the price service can do   300       300
+          ```
+        why: "The customers do the same as before. But at each step, the number gets three times as big, and at the end 1,350 calls hit a service that can do 300. It isn't broken. It's flooded, and the flood is made inside your own house."
+      - do: "Restart the price service, perhaps something in it still hangs"
+        turn: wrong
+        minutes: 5
+        see: |
+          ```text
+                            calls/s    pages with a price
+          before              1,350             0
+          20 s of restart     1,530             0
+          right after           710             0
+          10 s later          1,430             0
+          ```
+        why: "It empties the line, which is a good thing. But the callers haven't stopped asking, not even while it was away. The line is full again within seconds. A restart helps when the trouble is inside the service. Here it comes in through the door."
+      - do: "Double the price service from 6 to 12 pods"
+        turn: wrong
+        minutes: 8
+        see: |
+          ```text
+                       can do    calls/s    pages with a price
+          6 pods          300      1,350             0
+          12 pods         600      1,350             0
+          ```
+        why: "Twice as much work gets done, and all of it is still too late. More servers only help if they can take the whole storm at once. A bit more isn't enough. And why does a service that has 50 customers a second need more than 300? Find that out first."
+  storm:
+    say: "Fifty taps a second, and about 1,350 calls at the price service. It can do 300. The line in front of it is always full, so its answers come too late, and nobody uses them."
+    ask: "Where do all these calls come from?"
+    options:
+      - do: "Follow one single tap through all services, in the tracing tool"
+        turn: good
+        minutes: 5
+        to: stop
+        see: |
+          ```text
+          one tap, from "loading" to "no price": 14.5 s
+
+          app       -> gateway          3 calls
+          gateway   -> shop backend     9 calls
+          backend   -> price service   27 calls
+                       10  no answer within 1 s
+                       17  refused, the line is full
+          ```
+        why: "There it is. The backend tries three times. Then it reports an error, and the gateway tries the backend three times. Then the app does the same with the gateway. **3 × 3 × 3 = 27** calls for one tap. On a good day you never see it, because the first try works."
+      - do: "The retry settings in the code of the app, the gateway and the backend"
+        turn: slow
+        minutes: 15
+        see: |
+          ```text
+                      tries    waits for an answer    pause
+          app           3             10 s             1 s
+          gateway       3              4 s           0.1 s
+          backend       3              1 s           0.1 s
+          ```
+        why: "Three places, three teams, fifteen minutes. And each line looks sensible when you read it alone. You have to multiply them to see the problem: up to 27 calls for one tap. One trace would have shown the same in a single picture."
+      - do: "The addresses with the most requests. This could be a bot or an attack"
+        turn: wrong
+        minutes: 8
+        see: |
+          ```text
+          requests in 10 minutes, by address
+          busiest address        0.02% of all
+          new since 19:00        nothing unusual
+          ```
+        why: "On a graph an attack looks similar, so the thought is fair. But the taps haven't changed: 50 a second, as before. The number grows between your own services, and customers don't call those directly. Look at the place where a number jumps."
+  stop:
+    say: "One tap becomes up to 27 calls. While everything fails, everybody asks again. While everybody asks again, everything fails. The three minutes without a database were only the push. The loop now keeps itself alive, and it won't end by waiting."
+    ask: "How do you get the shop out of it?"
+    options:
+      - do: "Let the backend wait three seconds for a price, not one"
+        turn: wrong
+        minutes: 10
+        see: |
+          ```text
+                      calls/s    pages with a price
+          wait 1 s      1,350             0
+          wait 3 s      1,350             0
+          ```
+        why: "The line is ten seconds long, so three seconds don't reach its end either. And each request now stays in the backend for longer, with its memory and its connection. In an overload, longer waiting feeds the line. It doesn't make it shorter."
+      - do: "Stop all price requests at the gateway for a minute, then let them back in step by step"
+        turn: good
+        minutes: 6
+        harm: 0
+        to: report
+        see: |
+          ```text
+          let in     calls/s    pages/s with a price
+            0%           0              0
+           10%          13             13
+           25%          29             29
+           50%          44             44
+          100%          50             50
+          ```
+        why: "The gateway answers with a quick 503, and the page says \"price in a minute\". The line runs empty in ten seconds, but the old tries need a bit longer. A later test shows it: after a cut of ten seconds the storm comes back, after twenty it doesn't. So a minute is safe. The steps show you that it holds."
+      - do: "Turn away half of the price requests at the gateway"
+        turn: slow
+        minutes: 6
+        see: |
+          ```text
+          let in     calls/s    can do    pages/s with a price
+          100%         1,350       300              0
+           50%           675       300              0
+           30%           405       300              0
+          ```
+        why: "The right tool, but too gentle. Every request that you let in still becomes nine calls. Half of too much is still too much. In a storm that feeds itself, you have to go far below what the service can do, let the line run empty, and only then open again."
+      - do: "Switch off the retries in the gateway and in the backend"
+        turn: slow
+        minutes: 5
+        see: |
+          > **Gateway team and backend team:** "There's no switch for it. We both need a release, 25 minutes if all goes well."
+
+          ```text
+          tries        calls for a tap    calls/s
+          3, 3, 3            27             1,350
+          3, 1, 1             3               150
+          ```
+        why: "It would work: 150 calls a second are fewer than 300. If you have a switch for it, it's a very good answer here. But this shop needs two releases, on a Saturday evening, with 3,000 pages a minute without a price. First cut the traffic, then change this in peace."
+  report:
+    say: |
+      The shop is fine again, and you start the report. In it, somebody already filled in: "Cause: the price database was away for three minutes."
+
+      But then the shop should have been back at 19:03.
+    ask: "What do you look into first?"
+    options:
+      - do: "In the test system: how short a pause is enough to start this again?"
+        turn: good
+        minutes: 90
+        to: retries
+        see: |
+          ```text
+          price service away for    shop is back after
+           1, 2 or 3 s              at once
+           4 s                      never
+          10 s                      never
+          ```
+        why: "Four seconds. The shop has two stable states, healthy and flooded, and a small push moves it from one to the other. This is called a **metastable failure**. The normal load was only a sixth of what the service can do, so no dashboard warned you. Count load times tries, not load alone."
+      - do: "Why the database needed three minutes to change over"
+        turn: slow
+        minutes: 180
+        see: |
+          > **Database team:** "It should take 30 seconds. We found the setting that was wrong, and we'll practise it next week."
+        why: "Good to know, and worth repairing. That was the push, though, not the reason why the shop stayed down. With this repair, the price service is away for 30 seconds next time, and everybody asks again for 30 seconds. Would the shop come back then?"
+      - do: "How many pods the price service needs to survive such a storm"
+        turn: wrong
+        minutes: 60
+        see: |
+          ```text
+          pods    after three minutes away
+             6    never comes back
+            12    never comes back
+            30    comes back at once
+          ```
+        why: "You'd pay for 30 pods all year, for a load that one or two pods can do. And it isn't safe either: with more customers the storm grows too, up to 27 calls for each new tap. Those are calls that nobody needs. Get rid of them, don't build room for them."
+  retries:
+    say: "In the test, four seconds without the price service are enough. A release that goes wrong can do that in any week. So the app team, the gateway team and the backend team sit down together. Each has three tries, and each has a good reason."
+    ask: "What do you change about the tries?"
+    options:
+      - do: "Keep three tries, but with longer pauses and a random part, in all three places"
+        turn: slow
+        minutes: 120
+        see: |
+          ```text
+          three minutes away    calls/s     back after
+          short pauses            1,350     never
+          long, random pauses     1,350     never
+          ```
+        why: "Everybody names this first, and it's useful: it stops all clients from coming back in the same moment. The app should have it. But it only moves the calls, it doesn't remove one. A tap that fails still makes 27, and 1,350 a second are too many, even if they come nicely spread."
+      - do: "Two tries in each place, not three"
+        turn: wrong
+        minutes: 60
+        see: |
+          ```text
+          three minutes away    calls/s    can do    back after
+          2 × 2 × 2               400       300      never
+          ```
+        why: "A compromise that sounds fair to all three teams. It's a big step down, from 27 calls to 8, and still not enough: 50 taps times 8 are 400. As long as the places multiply, a small number in each one becomes a big number at the end."
+      - do: "Only the app tries again. Gateway and backend pass the error on"
+        turn: good
+        minutes: 120
+        to: guard
+        see: |
+          ```text
+          three minutes away    calls/s    can do    back after
+          3 × 1 × 1               150       300      14 s
+          ```
+        why: "One place that repeats, close to the person who waits, with a growing random pause. If an inner service really needs a quick second try, it gets a **retry budget**: 10% extra calls at most, so nothing piles up in an outage. And only repeat what is safe twice. A price is. An order needs a key."
+  guard:
+    say: "The next sale brings 100 taps a second. In the test, three calls for each tap make 300, exactly what the price service can do. After an outage it doesn't come back. And some customers keep an old app for months, so you can't change every caller."
+    ask: "What do you build so that the price service survives this?"
+    options:
+      - do: "A longer line: 10,000 may wait, so that nobody gets refused"
+        turn: wrong
+        minutes: 30
+        see: |
+          ```text
+          100 taps/s, three minutes away
+                               back after
+          3,000 may wait       never
+          10,000 may wait      never
+          ```
+        why: "It feels friendly to refuse nobody. But 10,000 waiting requests are 33 seconds of work, and the callers leave after one. A long line doesn't save requests. It makes sure that each one is answered too late."
+      - do: "A short line: 100 may wait, the rest gets a 503 at once. Whoever has already left is skipped"
+        turn: good
+        minutes: 480
+        to: end
+        see: |
+          ```text
+          100 taps/s, three minutes away
+                               3,000 wait     100 wait
+          3 calls for a tap    never          back at once
+          27 calls for a tap   never          back at once
+          ```
+        why: "100 waiting requests are a third of a second of work, so everybody who gets in gets an answer in time. To know who has left, each request carries its **deadline** from service to service. And saying no has to be cheap, before the login check and the database. It holds even with callers you can't change."
+      - do: "A circuit breaker in the shop backend"
+        turn: slow
+        minutes: 240
+        see: |
+          ```text
+          100 taps/s, three minutes away
+          calls/s in the outage    nearly 0
+          back after               5 s at most
+          ```
+        why: "Good, and you'll want both. After many errors it stops calling and tries one request every five seconds, so nobody waits for nothing. But it protects the price service from this one caller. The next team that needs prices brings its own retries. The service itself needs a door."
+ending:
+  cause: "The price service was away for three minutes, and that was only the push. App, gateway and backend each tried three times, so one tap became up to 27 calls. That kept 1,350 calls a second on a service that can do 300. Its line was ten seconds long, every caller left after one, and so everybody asked again."
+  tell: |
+    "Our price service was away for three minutes. It came back healthy, but the shop still had no prices 17 minutes later. I compared the requests at each step: 50 taps a second, 1,350 calls at the end, for a service that can do 300. One trace showed it: three layers with three tries, so 27 calls for a tap. The retries kept the overload alive. We cut the price traffic at the gateway for a minute and let it back in steps. Now only the app tries again, requests carry a deadline, and the price service keeps a short line and refuses the rest early."
+  keep:
+    - "One place tries again. All others pass the error on, or have a budget of 10%."
+    - "A graph with the calls for each tap, at every service. It should be near one."
+    - "A switch at the gateway that turns away a share of the traffic, and somebody who has practised it."
+    - "A test before each big sale: stop one service for ten seconds. Does the shop come back alone?"
+  lesson: "If the cause is gone and the problem stays, look for the loop that feeds itself."

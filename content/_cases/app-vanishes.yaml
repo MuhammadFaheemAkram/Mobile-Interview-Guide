@@ -1,0 +1,299 @@
+title: "The app disappears, and there is no crash report"
+summary: "People say the app closes by itself. The crash tool says 99.9% are fine. An iOS memory case."
+level: hard
+minutes: 12
+order: 6
+tracks: [ios]
+topics:
+  - ios/performance/memory-app-size-and-energy
+  - ios/memory-management/retain-cycles-and-leak-debugging
+  - ios/delivery-cicd/observability-and-release-quality
+  - ios/system-design/design-photo-feed-app
+clock: "Mon 10:20"
+opening: |
+  You work on an iPhone app where people share photos. Version 5.2 came out two weeks ago. New in it: the number of likes under a photo now changes live.
+
+  Since then the reviews say things like this:
+
+  > "I look at photos, and after five minutes I'm back on the home screen. No message, nothing."
+
+  So you open the crash tool:
+
+  ```text
+  version    people without a crash
+  5.1        99.9%
+  5.2        99.9%
+  ```
+
+  Your team lead asks if those people just have old phones.
+scenes:
+  see-it:
+    ask: "What do you look at first?"
+    options:
+      - do: "The few crashes of 5.2 in the crash tool, one by one"
+        turn: slow
+        minutes: 25
+        see: |
+          ```text
+          5.2, last 7 days
+          Settings, index out of range        61%
+          Login, unexpected nil               27%
+          others                              12%
+          on the photo screen                  0
+          ```
+        why: "Two real bugs for the list, and nothing about photos. That zero is worth something: people lose the app on the photo screen, and the tool sees nothing there. So ask what this tool can't see. It lives inside the app, and it can only report what the app lives to notice."
+      - do: "How often the system ended the app, from MetricKit"
+        turn: good
+        minutes: 10
+        to: proof
+        see: |
+          ```text
+          app in front, for 1,000 people a day
+                               5.1     5.2
+          crashes              1.0     1.0
+          watchdog             0.2     0.2
+          memory limit         0.6    31.0
+          ```
+        why: "MetricKit is Apple's report from the system, not from inside your app. It counts what a crash tool can't: when iOS ends an app, no code of yours runs any more. For each crash you see, 31 people lose the app to the memory limit. The Terminations report in Xcode's Organizer shows the same."
+      - do: "More log lines on the photo screen, in a quick extra release"
+        turn: slow
+        minutes: 2880
+        see: |
+          ```text
+          18:04:11  photo opened   (39 since start)
+          18:04:19  photo opened   (40 since start)
+          18:04:27  photo opened   (41 since start)
+          (nothing more, next line is a new start)
+          ```
+        why: "You learn that it takes many photos, and that the app can't write anything at the end. That's true and useful, but it took two days and a release. The system had already counted these endings for you, so look there before you build something new."
+      - do: "Answer the reviews: please update iOS and install the app again"
+        turn: wrong
+        minutes: 60
+        see: |
+          > "Did both. It closed again, after about the same time."
+        why: "Common advice, and it moves the work to the people who are already annoyed. The reviews started with 5.2 and all name the same screen. That's a pattern in your release, not in their phones. A calm crash tool isn't proof that nothing happens."
+  proof:
+    say: "Since 5.2, iOS ends the app because of memory, about 50 times as often as before. The count doesn't say what the app was doing, or how much memory it had."
+    ask: "How do you get closer?"
+    options:
+      - do: "Look at many photos on a real iPhone, then read the phone's JetsamEvent report"
+        turn: good
+        minutes: 20
+        to: grow
+        see: |
+          ```json
+          "memoryStatus" : { "pageSize" : 16384 },
+          "largestProcess" : "Picwalk",
+          ...
+          { "name" : "Picwalk",
+            "states" : [ "frontmost" ],
+            "rpages" : 134301,
+            "reason" : "per-process-limit" }
+          ```
+
+          It closed after 41 photos, on an iPhone 12.
+        why: "**Jetsam** is the part of iOS that ends apps when memory gets short. 134,301 pages of 16,384 bytes are 2.2 GB. The app was in front, and the reason is its own limit, not what other apps need. The file is on the phone: Settings, Privacy & Security, Analytics & Improvements, Analytics Data."
+      - do: "Do the same in the simulator, that's quicker"
+        turn: slow
+        minutes: 15
+        see: |
+          ```text
+          after  40 photos   2.1 GB   gauge: green
+          after  80 photos   4.1 GB   gauge: green
+          after 120 photos   6.0 GB   gauge: green
+          ```
+        why: "You see the memory climb, and that's half the answer. But the app never closes: the simulator uses the Mac's memory and has no such limit, so its gauge stays green. That's handy later, when you want to look around calmly. To prove how the app ends, you need a phone."
+      - do: "Look for slow work on the main thread. When iOS ends an app, it's often the watchdog"
+        turn: wrong
+        minutes: 45
+        see: |
+          ```text
+          longest stop of the main thread, photo screen   38 ms
+
+          a watchdog report would say:
+          Termination Reason: FRONTBOARD 0x8badf00d
+          ```
+        why: "The watchdog ends apps that don't answer in time, mostly at launch or on the way to the background. It leaves a report with the code `0x8badf00d`. You have no such report, and the count for the watchdog didn't move: 0.2 before and after. The number that moved was memory."
+  grow:
+    say: "At the end, the app holds 2.2 GB. A limit isn't published for each phone, but an iPhone 12 ends apps near there. After a fresh start, the feed needs 190 MB."
+    ask: "What do you do now?"
+    options:
+      - do: "Ask Apple's system for more: the entitlement for an increased memory limit"
+        turn: wrong
+        minutes: 30
+        see: |
+          ```text
+          one photo more = 49 MB more
+          limit today             41 photos
+          limit 50% higher        63 photos
+          ```
+        why: "The entitlement exists for apps that need much memory for their work, like games or video editors, and only some devices give more. Yours grows without end. A higher limit moves the same end by a few minutes, and slows down the other apps on the phone until then."
+      - do: "Record with the Leaks instrument, and look for red marks"
+        turn: slow
+        minutes: 15
+        see: |
+          ```text
+          Leaks        no leaks found
+          Allocations  still growing with each photo
+          ```
+        why: "Worth a try, and the empty result is easy to misread. Leaks finds only memory that nothing points to any more. If something that's still in use holds on to old objects, they aren't leaks for this tool. It says \"held by somebody\", not \"everything is fine\"."
+      - do: "Open ten photos, close each one, and watch if the memory comes back"
+        turn: good
+        minutes: 10
+        to: holder
+        see: |
+          ```text
+          feed, fresh start         190 MB
+          first photo open          239 MB
+          first photo closed        239 MB
+          ten opened and closed     678 MB
+          one minute later          678 MB
+          ```
+        why: "It never comes back. Each photo leaves 49 MB behind, and that's no strange number: 4032 × 3024 pixels with 4 bytes each are 48.8 MB, one decoded photo. So whole photos stay in memory after their screen is closed. 190 MB and 41 of them are 2.2 GB. It adds up."
+  holder:
+    say: "The photos belong to screens that people have closed. In this app, only the photo screen keeps the full picture. So something keeps these screens."
+    ask: "How do you find out what?"
+    options:
+      - do: "Read the photo screen's code, and check each closure for a strong `self`"
+        turn: slow
+        minutes: 50
+        see: |
+          ```text
+          closures in PhotoViewController   14
+            finish after a moment           11
+            already have [weak self]         3
+            clearly wrong                    0
+          ```
+        why: "You know the usual suspects, and this often works in a small file. Here you've read fourteen closures and none looks guilty, because the guilty one has `[weak self]`, like in the textbook. Reading tells you what the code should do. The running app can tell you who holds what."
+      - do: "Close ten photos, then open Xcode's memory graph and ask who points to the screens"
+        turn: good
+        minutes: 10
+        to: change
+        see: |
+          ```text
+          PhotoViewController    10 objects, 0 on the screen
+
+          held by, from one of them backwards:
+            PhotoViewController
+            <- the task in startLikes()
+            <- the stream of likes for this photo
+            <- LikesHub, one for the whole app
+          ```
+        why: "Ten closed screens, all alive, and one line from each to a thing that lives as long as the app. `LikesHub` sends new like counts to everybody who listens. The screens never stopped listening. It also explains why this began with 5.2: that's when the live likes came."
+      - do: "Add `[weak self]` to every closure on the photo screen, and measure again"
+        turn: wrong
+        minutes: 40
+        see: |
+          ```text
+          ten opened and closed     678 MB
+          PhotoViewController       10 objects
+          ```
+        why: "Nothing changed. `[weak self]` only helps where a closure is what keeps the object, and only if nobody makes `self` strong again inside. You've changed many lines and still don't know who holds the screens. Find the holder first, then change one place."
+  change:
+    say: |
+      This is the code from 5.2. The likes of a photo never end, so the loop never ends either:
+
+      ```swift
+      func startLikes() {
+          likesTask = Task { [weak self] in
+              guard let self else { return }
+              for await count in hub.likes(for: photo.id) {
+                  likesLabel.text = "\(count)"
+              }
+          }
+      }
+      deinit { likesTask?.cancel() }
+      ```
+    ask: "Which change do you send for review?"
+    options:
+      - do: "Load the photo at screen size and not at full size"
+        turn: slow
+        minutes: 60
+        see: |
+          ```text
+          one photo    48.8 MB  ->  4.1 MB   (1170 × 878 pixels)
+          ten opened and closed   231 MB
+          PhotoViewController     10 objects
+          ```
+        why: "Do this too: nobody needs twelve million pixels on a phone before they zoom. But look at the last line. The closed screens are still there, they still get likes, and they still use battery. The app now closes after about 490 photos and not after 41, so the bug is only harder to find."
+      - do: "Cancel the task in `viewDidDisappear`, and use `self` only for one like count at a time"
+        turn: good
+        minutes: 45
+        to: keep-it
+        see: |
+          ```swift
+          let likes = hub.likes(for: photo.id)
+          likesTask = Task { [weak self] in
+              for await count in likes {
+                  self?.likesLabel.text = "\(count)"
+              }
+          }
+
+          override func viewDidDisappear(_ animated: Bool) {
+              super.viewDidDisappear(animated)
+              likesTask?.cancel()
+          }
+          ```
+
+          `startLikes()` is now called in `viewDidAppear`.
+        why: "`guard let self` before the loop made `self` strong for as long as the loop runs: for ever. So `deinit` never came, and the cancel in it neither. Now nothing in the loop keeps the screen, and the listening ends when the screen goes. Each of the two would free the memory. Together they're also tidy."
+      - do: "Empty the image cache when iOS sends a memory warning"
+        turn: wrong
+        minutes: 45
+        see: |
+          ```text
+          at the warning            1,900 MB
+          image cache emptied      -   40 MB
+          still in use              1,860 MB
+          ```
+        why: "A good habit for every app with pictures, and it doesn't touch this problem. The cache is small. The memory is with the closed screens, and each of them holds its own photo. A warning also isn't a promise: with fast growth, the end can come before it."
+  keep-it:
+    say: "The review is done, 5.2.1 is ready. The first time, this bug passed the tests, the review and the crash tool."
+    ask: "How do you make sure that it's gone, and that it stays away?"
+    options:
+      - do: "Release it, and watch the share of people without a crash"
+        turn: wrong
+        minutes: 4320
+        see: |
+          ```text
+          version    people without a crash
+          5.2        99.9%
+          5.2.1      99.9%
+          ```
+        why: "The same number as before, and it would be the same if you had fixed nothing. This number never saw the problem, so it can't see the repair. Watch the number that moved: endings because of the memory limit."
+      - do: "Look at 100 photos by hand, on the iPhone 12"
+        turn: slow
+        minutes: 20
+        see: |
+          ```text
+          fresh start             190 MB
+          photo 100 open          242 MB
+          closed, in the feed     193 MB
+          ```
+        why: "Do it, it's twenty minutes, and it shows that the repair works: the memory goes up by one photo and comes back. But it's one person on one day. Nobody will look at 100 photos by hand before the next release, and that's when it comes back."
+      - do: "A test that counts photo screens, and the system's count of memory endings"
+        turn: good
+        minutes: 4320
+        to: end
+        see: |
+          ```text
+          open and close 20 photos, count living photo screens
+            code of 5.2      20   test fails
+            code of 5.2.1     0   test passes
+
+          app in front, for 1,000 people a day
+                             5.1    5.2    5.2.1
+          memory limit       0.6   31.0      0.5
+          ```
+        why: "The test guards the cause: a screen that's closed has to go away. The count guards the effect, for causes that you haven't thought of. MetricKit reports come about once a day, so give a phased release a few days before you call it done."
+ending:
+  cause: "A task listened for new likes in a loop that never ends. A `guard let self` before the loop kept the photo screen alive after it was closed, with its decoded photo of 49 MB. After about 41 photos the app reached its memory limit, and iOS ended it. A crash tool inside the app can't see that."
+  tell: |
+    "People said the app vanished while they looked at photos, and our crash tool showed 99.9% without a crash. MetricKit, which counts from the system's side, showed 50 times more endings because of memory. A jetsam report from a phone said 2.2 GB. I opened and closed ten photos, and each left 49 MB behind. The memory graph showed closed screens, held by a task that never stopped listening for likes. We cancel it now when the screen goes, and a test counts the screens. The number fell to 0.5."
+  keep:
+    - "The dashboard shows endings by the system next to crashes, for each version."
+    - "A test opens and closes each important screen, and none may stay alive."
+    - "In review: a loop with `for await` needs a place where it ends, and no strong `self` around it."
+    - "New features that run all the time get a switch. With one, the likes could have been off on Monday."
+    - "Photos are decoded at the size they're shown."
+  lesson: "No crash report doesn't mean no crash. Ask the system, not only the app."

@@ -1,0 +1,291 @@
+title: "White screen, and nobody released anything"
+summary: "An Expo app goes white and closes for part of its users. The stores haven't changed for days."
+level: medium
+minutes: 10
+order: 7
+tracks: [react-native]
+topics:
+  - react-native/delivery-security/ota-updates-and-release-strategy
+  - react-native/delivery-security/observability-and-release-quality
+  - react-native/native-integration/expo-modules-api-and-nitro
+  - react-native/delivery-security/ci-cd-with-eas-fastlane-and-github-actions
+clock: "Wed 10:20"
+harm: { name: "Phones hit", rate: 40 }
+opening: |
+  You look after the app of a parcel service, on iOS and Android. It's built with React Native and Expo.
+
+  Support writes to you:
+
+  ```text
+  09:40  "I open the app, it goes white, then it closes.
+          Every time."
+  10:05  12 more of these
+  10:18  60 more. All of them had a working app yesterday.
+  ```
+
+  You open the app on your own phone. It works. The newest version in the stores is 3.8, and it came out last Thursday. Nobody has released anything there since.
+scenes:
+  look:
+    ask: "Where do you look first?"
+    options:
+      - do: "The servers: errors and response times since this morning"
+        turn: slow
+        minutes: 4
+        see: |
+          ```text
+                          yesterday    today
+          requests/s         410        395
+          errors             0.2%       0.2%
+          slowest 5%        380 ms     370 ms
+          ```
+        why: "A fair question, because an answer that the app doesn't expect can also give a white screen. But the servers are as healthy as yesterday. So the trouble is inside the app, and the app leaves its own traces when it closes."
+      - do: "The newest crash reports, and when the first of them came in"
+        turn: good
+        minutes: 3
+        to: changed
+        see: |
+          ```text
+          Error: Cannot find native module 'ExpoBrightness'
+
+          first seen   Wed 09:11
+          until 10:20  3,912 crashes on 1,460 phones
+          systems      Android and iOS
+          ```
+        why: "The JavaScript asks for a **native module**, a part written in Kotlin or Swift, and this app doesn't have it. Such parts come only with a build from the store. So on these phones, the JavaScript is newer than the app around it. And it began today at 09:11."
+      - do: "Only some phones have it. Ask support to collect phone models and system versions first"
+        turn: wrong
+        minutes: 25
+        see: |
+          ```text
+          iPhone 13, iOS 26     Galaxy A54, Android 16
+          iPhone 16, iOS 27     Pixel 8, Android 16
+          Redmi Note 13, Android 15          ... 19 more
+          ```
+        why: "Twenty-five minutes, 1,000 more phones, and a list with a bit of everything. People can tell you what they see, not why it happens. The crash tool already has model, system and build of each phone, and the text of the error on top."
+  changed:
+    say: "The JavaScript wants a part that isn't in the app, since 09:11 today. But the last store release was six days ago."
+    ask: "What has changed this morning?"
+    options:
+      - do: "Something in 3.8, of course. Stop the release in both stores"
+        turn: wrong
+        minutes: 12
+        see: |
+          ```text
+          Google Play   3.8.0   rollout halted
+          App Store     3.8.0   phased release paused
+          new phones hit: still about 40 a minute
+          ```
+        why: "It feels like the safe step, but 3.8 was fine for six days, and the trouble began this morning. Now fewer people can get the newest build, and you don't know yet if that's good or bad for them. Look for a change that fits the time first."
+      - do: "The Git history of the last two weeks, for the word \"brightness\""
+        turn: slow
+        minutes: 6
+        see: |
+          ```text
+          $ git log --oneline --since="2 weeks ago" \
+              | grep -i brightness
+          4e1c9d7 Pickup code in full brightness
+          a07b215 Add expo-brightness
+          ```
+        why: "Now you know the feature: when somebody picks up a parcel, the code on the screen gets brighter. But Git tells you what was written, not what runs on people's phones, and not since when. Which way can JavaScript reach a phone without a store?"
+      - do: "The list of over-the-air updates"
+        turn: good
+        minutes: 2
+        to: stop
+        see: |
+          ```text
+          $ eas update:list --branch production
+          Platforms        android, ios
+          Runtime Version  1.0.0
+          Message          "Pickup code in full brightness"
+                           (1 hour ago by mira)
+          Group ID         9b41c7e2-...
+
+          Platforms        android, ios
+          Runtime Version  1.0.0
+          Message          "Fix address search"
+                           (5 days ago by jonas)
+          Group ID         8f2a6c1d-...
+          ```
+        why: "There's the release that nobody thought of. An over-the-air update (OTA) replaces the JavaScript of the installed app, without the stores. Phones load it when the app starts and run it at the next start. Published at 09:05, first crash at 09:11: that fits."
+  stop:
+    say: "At 09:05, a colleague published the update \"Pickup code in full brightness\" for all phones. Before it, the newest one was \"Fix address search\" from Friday. Each minute, about 40 more phones start the new one and close."
+    ask: "How do you stop it?"
+    options:
+      - do: "Repair the code: do without the brightness if the module is missing, and publish that"
+        turn: slow
+        minutes: 35
+        see: |
+          ```tsx
+          // null instead of an error if the build doesn't have it
+          const brightness =
+            requireOptionalNativeModule('ExpoBrightness');
+          ```
+        why: "The code is right, and it's worth having later. But writing, review, a test on an old build and publishing take half an hour, and that's 1,400 more phones. It's also a second update in a hurry. First go back to what worked, then repair it in peace."
+      - do: "Wait a little: expo-updates goes back to the old update by itself if a new one crashes"
+        turn: wrong
+        minutes: 10
+        see: |
+          ```text
+          Android phones that closed, from the crash tool:  905
+
+          $ eas update:insights 9b41c7e2-...
+          android:
+          Failed launches  131
+          ```
+        why: "It does, but only if the error comes before the first screen has appeared. That helped 131 phones. On the others, the start screen was already there. Then expo-updates keeps the update, looks up to 5 seconds for a newer one, and lets the app close. That fits the white moment that people describe. At the next start it happens again."
+      - do: "Roll back: publish the update from Friday again, as the newest one"
+        turn: good
+        minutes: 3
+        harm: 0
+        to: echo
+        see: |
+          ```text
+          $ eas update:rollback 9b41c7e2-...
+          Branch           production
+          Runtime version  1.0.0
+          Platform         android, ios
+          Update group ID  e07b53aa-...
+          Message          Roll back to "Fix address search"
+                           (group: 8f2a6c1d-...)
+          ```
+        why: "With the ID of the bad update, the command publishes the one before it again. From now on, no phone loads the bad one. The price is small: the brighter code is gone for everybody, also where it worked. You didn't need the cause for this, only the change. Phones that have already loaded it are a different matter."
+      - do: "Let support tell people to delete the app and install it again"
+        turn: slow
+        minutes: 15
+        see: |
+          > **A customer:** "It opens again. But I had to sign in, and my saved addresses are gone."
+        why: "It helps one person at a time: they get the newest build from the store, and that one has the module. For somebody who stands at the counter without their code, it's good advice. For everybody else it's too slow, it deletes what the app had saved, and 40 more phones a minute join them."
+  echo:
+    say: "No phone loads the bad update any more. But support writes: \"People still call. They opened the app just now, and it closed again.\""
+    ask: "What do you do?"
+    options:
+      - do: "Run the rollback again, it doesn't seem to have worked"
+        turn: wrong
+        minutes: 4
+        see: |
+          ```text
+          $ eas update:rollback 9b41c7e2-...
+          Update group "9b41c7e2-..." is not the latest update
+          on branch "production" for runtime version "1.0.0"
+          (the latest is "e07b53aa-..."). Only the latest update
+          can be rolled back.
+          ```
+        why: "The command tells you that the first rollback is in place: the server already gives out the good update. The rest happens on the phones, and no command can start an app there. So the question is what a phone does when it's opened."
+      - do: "Follow the phones that crash after the rollback: what happens at their next start?"
+        turn: good
+        minutes: 20
+        to: who
+        see: |
+          ```text
+          the first 20 minutes after the rollback
+          phones that closed                       620
+            opened again, on the good update       571
+            not opened again yet                    41
+            closed a second time                     8
+          ```
+        why: "The rollback works, one start later. A phone still has the bad update, starts it and closes, but in these seconds it usually loads the good one. The next start is fine. So support gets one sentence for everybody who calls: \"Open the app once more, with a good connection.\""
+      - do: "Make each phone wait up to ten seconds for the newest update when the app starts"
+        turn: wrong
+        minutes: 30
+        see: |
+          ```json
+          "updates": {
+            "fallbackToCacheTimeout": 10000
+          }
+          ```
+        why: "The setting exists, but it's part of the build. Phones get it only with a new version from the store, so it can't help today. And after that, everybody with a slow network would look at the splash screen for up to ten seconds, at each start. Its default is 0 for a good reason."
+  who:
+    say: "It gets quiet. But your own phone had the bad update too, all morning, and never closed."
+    ask: "How do you find out which phones were hit?"
+    options:
+      - do: "Try the bad update on the oldest phone in the office"
+        turn: wrong
+        minutes: 20
+        see: |
+          ```text
+          Galaxy S9, Android 10
+          app: 3.8.0 (212), updated last night by Google Play
+          opened 10 times: works
+          ```
+        why: "An old phone, but the newest build. The store updates test phones too, so the office usually looks like the best case. What you need is an old build of the app. Keep the last few of them, so that you can install them when you need one."
+      - do: "The code of the bad update: who uses the module, and when?"
+        turn: slow
+        minutes: 15
+        see: |
+          ```tsx
+          // Home.tsx: loaded only if a parcel is waiting
+          const PickupCard = lazy(() => import('./PickupCard'));
+
+          // PickupCard.tsx
+          import * as Brightness from 'expo-brightness';
+          ```
+        why: "It explains a part: the module is needed only by people who have a parcel to pick up, and a moment after the first screen. That's why many people noticed nothing. But your phone shows this card too, and it works. Something else must differ, and the crash tool can count it in a minute."
+      - do: "Group this morning's crashes by the build number of the app"
+        turn: good
+        minutes: 3
+        to: fix
+        see: |
+          ```text
+          build         all phones   closed until 10:20
+          3.8.0 (212)      61%              0
+          3.7.2 (205)      27%          1,010
+          3.6.0 (198)      12%            450
+
+          runtime version of all three: 1.0.0
+          ```
+        why: "3.8 is the first build with the module, and 39% of the phones don't have it yet. The **runtime version** should have kept the update away from them: a phone only gets updates with the same one as its build. But all three builds say 1.0.0. Somebody typed that in long ago, and nobody has changed it since."
+  fix:
+    say: |
+      This line is in the app's config, and in every build of the last year:
+
+      ```json
+      "runtimeVersion": "1.0.0"
+      ```
+
+      The update needs a module that only 3.8 has. The line told the server that it fits everywhere.
+    ask: "What do you change, so that it can't happen again?"
+    options:
+      - do: "Write \"1.0.1\" there today, and publish the brightness update again"
+        turn: wrong
+        minutes: 20
+        see: |
+          ```text
+          Branch           production
+          Runtime version  1.0.1
+          Message          Pickup code in full brightness
+
+          after one hour: 0 phones have it
+          ```
+        why: "It harms nobody, and it reaches nobody. The runtime version is fixed in each build, and no build in the world says 1.0.1, not even 3.8. A new value starts to work with the next version in the stores. And with the one after that, somebody has to think of it again."
+      - do: "Let Expo work it out from the native code, from the next store version on"
+        turn: good
+        minutes: 90
+        to: end
+        see: |
+          ```json
+          "runtimeVersion": { "policy": "fingerprint" }
+          ```
+
+          ```bash
+          # first try it on the oldest build that can get it, then:
+          eas update --channel production --environment production \
+            --message "Pickup code in full brightness" \
+            --rollout-percentage=10
+          ```
+        why: "The **fingerprint** is a hash of the native part. A new module gives a new hash, so the update only reaches builds that have it. The price: older builds no longer get your newest updates. Until few people use 1.0.0, updates for it need code that runs on 3.6. And 10% first makes a mistake ten times smaller."
+      - do: "Add a line to the release checklist: \"New native module? Raise the runtime version\""
+        turn: slow
+        minutes: 15
+        see: |
+          > **Review:** "Agreed. And who notices when we forget it?"
+        why: "It's right, and with a small team that adds a module twice a year it can be enough. But it needs a person who thinks of it each time, and here nobody did for a year. A machine can compare the native code. Keep the line for the things a machine doesn't see."
+ending:
+  cause: "Version 3.8 brought a new native module. Six days later, an over-the-air update used it. The runtime version, which says which builds an update fits, was a fixed text and still the same for old and new builds. So 39% of the phones got JavaScript that asked for a part they didn't have. It hit those with a parcel to pick up."
+  tell: |
+    "The app went white and closed for some users, without any store release. The crash report said that a native module was missing, since that morning. A few minutes earlier, we had published an over-the-air update. I rolled it back first, and support told people to open the app once more. Then I grouped the crashes by build: only older builds were hit. The update needed a module that came with the newest version, but our runtime version was a fixed text, so every build took it. Now it's a fingerprint of the native code, and updates start with 10%."
+  keep:
+    - "The runtime version follows the native code. Nobody types it in."
+    - "Each update is tried on the oldest build that can get it, not only on the newest."
+    - "10% of the phones first, then a look at the crashes of exactly this update."
+    - "An alert for a new kind of crash. It came in at 09:11, and support called at 09:40."
+  lesson: "\"Nobody released anything\" is a claim. Look at every way that code can reach a phone."

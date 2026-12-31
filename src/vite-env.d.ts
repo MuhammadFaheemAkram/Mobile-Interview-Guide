@@ -8,6 +8,8 @@ declare module 'virtual:content-manifest' {
   export const comparisons: unknown;
   /** A summary of each career path. */
   export const paths: unknown;
+  /** The cases, without their scenes. */
+  export const cases: unknown;
 }
 
 declare module 'virtual:paths' {
@@ -38,6 +40,11 @@ declare module 'virtual:drill' {
 declare module 'virtual:plays' {
   /** Hard ideas to play step by step, one lazy loader for each. */
   export const plays: Record<string, () => Promise<{ default: unknown }>>;
+}
+
+declare module 'virtual:cases' {
+  /** Cases to solve, one lazy loader for each. */
+  export const cases: Record<string, () => Promise<{ default: unknown }>>;
 }
 
 declare module 'virtual:engines' {

@@ -18,6 +18,7 @@ import { MustKnowChip, primaryButton, secondaryButton, Segmented } from '../comp
 import { plural } from '../lib/day';
 import { CheckIcon, ChevronDown, ChevronRight, CloseIcon } from '../components/Icons';
 import { TestYourself } from '../components/TestYourself';
+import { TopicCases } from '../components/CaseLinks';
 import { exercisePath, TopicExercises } from '../components/ExerciseLinks';
 import { Markdown } from '../markdown/lazy';
 import { ProblemLinks } from '../markdown/problems';
@@ -464,6 +465,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
               </button>
               <TestYourself refInfo={refInfo} />
               <TopicExercises refInfo={refInfo} />
+              <TopicCases refInfo={refInfo} />
               <NextUp topicId={topic.id} />
 
               <JoinedLinks refInfo={refInfo} />

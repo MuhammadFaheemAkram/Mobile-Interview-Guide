@@ -41,6 +41,12 @@ A play shows a hard idea that moves: a board of named lanes, and small things th
 
 Things take about 320 ms to move, longer than anything else on the site, because the eye has to follow them. Readers who ask for less motion see them in the new place at once. All steps can be opened as plain text below. Next has an outline and not the solid blue, which belongs to the page's own button.
 
+## Cases
+
+A case is a story that grows down the page, like the log of a real evening. The reader chooses, and below the choice stands what came back, then a verdict in words with its mark: green for a good step, grey for one that costs time, red for a wrong turn. A thin bar under the header holds the clock of the story and what is being lost, because time is the price of a wrong turn. It's the only thing that stays in sight.
+
+Nothing is taken back and nobody fails. A choice that didn't help stays in the list, marked as tried. The end says how long it took beside the direct way, what happened, and how to tell it in an interview.
+
 ## Mock interview
 
 The question is the largest thing on the page, with the clock and one button. Nothing says whether an answer was right until the talk is over. The bar on top has one piece for each question, as wide as its minutes. When the time is short, the page says so in words and never cuts anybody off. Then each answer is checked on its own screen: the recording and the notes stand beside the points of a strong answer, on a phone above them. The score sheet says in a sentence what its number means.

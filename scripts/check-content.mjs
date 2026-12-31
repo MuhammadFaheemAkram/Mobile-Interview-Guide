@@ -8,11 +8,13 @@
  * Checks every `_quiz.yaml` and `_code.yaml`, see scripts/check-quiz.mjs, and every `_steps.yaml`, see scripts/check-steps.mjs.
  * Checks every page in `_compare`: its parts, its table and the questions it is built from.
  * Checks every play in `_plays`, see scripts/check-plays.mjs.
+ * Checks every case in `_cases`, see scripts/check-cases.mjs.
  * Checks every career path in `_paths`: its texts, and that each topic, section, stage and path it names exists.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { checkCases } from './check-cases.mjs';
 import { checkCode, checkQuiz } from './check-quiz.mjs';
 import { checkPlays } from './check-plays.mjs';
 import { checkSteps, stepSources } from './check-steps.mjs';
@@ -322,10 +324,18 @@ const compared = path.join(root, '_compare');
 if (fs.existsSync(compared)) for (const name of fs.readdirSync(compared)) if (name.endsWith('.md')) checkComparison(path.join(compared, name));
 const careers = path.join(root, '_paths');
 if (fs.existsSync(careers)) checkPaths(careers);
+const tracks = new Set(fs.readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !entry.name.startsWith('_')).map(({ name }) => name));
+const plainName = (name) => name.replace(/^\d+-/, '').replace(/\.md$/, '');
+const topicIds = new Set(
+  [...tracks].flatMap((track) =>
+    fs.readdirSync(path.join(root, track), { withFileTypes: true }).filter((entry) => entry.isDirectory()).flatMap(({ name: folder }) => fs.readdirSync(path.join(root, track, folder)).filter((name) => name.endsWith('.md') && !name.startsWith('_')).map((name) => `${track}/${plainName(folder)}/${plainName(name)}`)),
+  ),
+);
+const solved = checkCases(root, topicIds, tracks, (file, message) => problems.push(`${path.relative(root, file)}: ${message}`));
 const played = checkPlays(root, playPages, (file, message) => problems.push(`${path.relative(root, file)}: ${message}`));
 if (problems.length) {
   console.error(problems.join('\n'));
   console.error(`\n${problems.length} problem(s) in ${topics} topics.`);
   process.exit(1);
 }
-console.log(`OK: ${topics} topics, ${questions} questions, ${quizzes} quizzes, ${snippets} code questions, ${stepped} topics in short steps, ${played.plays} plays with ${played.guesses} guesses.`);
+console.log(`OK: ${topics} topics, ${questions} questions, ${quizzes} quizzes, ${snippets} code questions, ${stepped} topics in short steps, ${played.plays} plays with ${played.guesses} guesses, ${solved.cases} cases with ${solved.choices} choices.`);

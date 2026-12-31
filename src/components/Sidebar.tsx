@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Platform } from '../content/types';
 import { Link } from '../lib/router';
-import { findPath, paths, roundTracks } from '../content';
+import { cases, findPath, paths, roundTracks } from '../content';
 import { useDone, useMyPath } from '../lib/storage';
 import { CheckIcon, ChevronDown } from './Icons';
 import { TrackBadge } from './TrackBadge';
@@ -81,6 +81,11 @@ export function Sidebar({ platform, activeSection, activeTopic, onNavigate }: Si
         {platform.exercises.length > 0 && (
           <Link to={`/${platform.id}/exercises`} onClick={onNavigate} aria-current={activeSection === 'exercises' ? 'page' : undefined} className={shortcut}>
             Exercises
+          </Link>
+        )}
+        {cases.some(({ tracks }) => tracks.includes(platform.id)) && (
+          <Link to={`/cases?track=${platform.id}`} onClick={onNavigate} className={shortcut}>
+            Cases to solve
           </Link>
         )}
         {roundTracks.includes(platform) && (

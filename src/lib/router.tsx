@@ -8,6 +8,7 @@ import { useSyncExternalStore, type ComponentPropsWithRef, type MouseEvent } fro
  *   /today                         five minutes of questions from the tracks they follow
  *   /paths, /paths/:path           career paths and the questions that find one
  *   /compare, /compare/:page       one question answered for four platforms
+ *   /cases, /cases/:case           something is broken: what would you do next?
  *   /:platform                     platform overview
  *   /:platform/drill               quick drill
  *   /:platform/shared?q=           a set of questions someone shared

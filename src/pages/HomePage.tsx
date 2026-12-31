@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { comparisons, findPath, findPlatform, paths, platforms, platformStats, roundsOf, roundTracks } from '../content';
+import { cases, comparisons, findPath, findPlatform, paths, platforms, platformStats, roundsOf, roundTracks } from '../content';
 import { COMPARED } from '../content/compare';
 import { allTracks } from '../content/nav';
 import type { Platform } from '../content/types';
@@ -91,6 +91,16 @@ export function HomePage() {
             Take a mock interview
           </Link>{' '}
           in any track, 20 or 30 minutes long.
+          {cases.length > 0 && (
+            <>
+              {' '}
+              Or{' '}
+              <Link to="/cases" className="text-link">
+                solve a case
+              </Link>{' '}
+              where something is broken and you choose what to look at next.
+            </>
+          )}
         </p>
         <dl className="mt-8 grid gap-8 md:grid-cols-3 md:gap-12">
           {HOME_FEATURES.map(({ title, text }) => (

@@ -3,7 +3,8 @@ import { findPlatform, findTopic, platforms } from '../content';
 import { plural, today } from '../lib/day';
 import { Link } from '../lib/router';
 import { dueCards, useDrill, useLastRead, useMock, useQuick } from '../lib/storage';
-import { MIX, useFollowedTracks, useOpenExercise, useOpenSteps } from '../lib/today';
+import { MIX, useFollowedTracks, useOpenCase, useOpenExercise, useOpenSteps } from '../lib/today';
+import { casePath } from '../content/cases';
 import { exercisePath } from './ExerciseLinks';
 import { ChevronRight } from './Icons';
 import { useMyView } from './MyPath';
@@ -74,6 +75,7 @@ function NextRows() {
   const lastRead = useLastRead();
   const steps = useOpenSteps();
   const code = useOpenExercise();
+  const story = useOpenCase();
   const { view } = useMyView();
   const mock = useMock();
   const interview = findPlatform(mock?.track);
@@ -87,6 +89,8 @@ function NextRows() {
   if (mock && mock.phase !== 'done' && interview) rows.push({ key: 'mock', to: `/${interview.id}/mock`, badge: <TrackBadge platform={interview} size="sm" />, title: `${interview.name} mock interview`, note: mock.phase === 'talk' ? `Open at question ${mock.at + 1} of ${mock.items.length}` : 'Your answers are waiting to be checked' });
   if (steps) add(steps.ref.topic.id, steps.ref.topic.id, steps.step === steps.of ? 'Only the last part is left' : `Step ${steps.step + 1} of ${steps.of}`);
   if (code) rows.push({ key: 'exercise', to: exercisePath(code.platform.id, code.exercise.id), badge: <TrackBadge platform={code.platform} size="sm" />, title: code.exercise.title, note: 'Exercise, your code is kept' });
+  const home = findPlatform(story?.tracks[0]);
+  if (story && home) rows.push({ key: 'case', to: casePath(story.id), badge: <TrackBadge platform={home} size="sm" />, title: story.title, note: 'Case, your way is kept' });
   if (view?.next) add(view.next.topic.id, view.next.topic.id, `Next on your career path, stage ${view.current?.number} of ${view.stages.length}`);
   if (most) rows.push({ key: 'spoken', to: `/${most.platform.id}/drill?set=due`, badge: <TrackBadge platform={most.platform} size="sm" />, title: `Say ${plural(most.count, 'answer')} out loud again`, note: `${most.platform.name}, back from an earlier round` });
   for (const id of Object.values(lastRead).reverse()) {

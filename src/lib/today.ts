@@ -1,11 +1,12 @@
 /** What a returning reader sees first: what is due, where they stopped, and the days they practised. */
-import { findPath, findTopic, platforms } from '../content';
+import { cases, findPath, findTopic, platforms } from '../content';
+import type { CaseSummary } from '../content/cases';
 import type { ExerciseSummary } from '../content/exercises';
 import type { Platform, TopicRef } from '../content/types';
 import type { QuickQuestion } from '../content/quiz';
 import { dayOf, today } from './day';
 import { pickQuick } from './quick';
-import { dueCards, getDrill, getLastRead, getMyPath, getPlan, getQuick, useAttempts, useDone, useDrill, useLastRead, useMyPath, usePlan, useQuick, useStepProgress, type DrillState, type MyPath, type StepProgress } from './storage';
+import { dueCards, getDrill, getLastRead, getMyPath, getPlan, getQuick, useAttempts, useCases, useDone, useDrill, useLastRead, useMyPath, usePlan, useQuick, useStepProgress, type DrillState, type MyPath, type StepProgress } from './storage';
 import type { Plan } from './plan';
 
 /** About five minutes of quick questions. */
@@ -91,6 +92,12 @@ export function useOpenExercise(): { platform: Platform; exercise: ExerciseSumma
     })[0];
 }
 
+/** The case that the reader is in the middle of. */
+export function useOpenCase(): CaseSummary | undefined {
+  const ways = useCases();
+  return cases.filter(({ id }) => ways[id]?.picks.length && !ways[id].ended).sort((a, b) => ways[b.id].at - ways[a.id].at)[0];
+}
+
 /** False on a first visit: then the page has to say what the site is. */
 export function useReturning(): boolean {
   const done = useDone();
@@ -99,5 +106,6 @@ export function useReturning(): boolean {
   const lastRead = useLastRead();
   const path = useMyPath();
   const attempts = useAttempts();
-  return path !== null || [attempts, done, drill.cards, quick.cards, lastRead].some((record) => Object.keys(record).length > 0);
+  const ways = useCases();
+  return path !== null || [attempts, ways, done, drill.cards, quick.cards, lastRead].some((record) => Object.keys(record).length > 0);
 }

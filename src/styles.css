@@ -1279,6 +1279,107 @@ pre {
 }
 
 /* ---------------------------------------------------------------------------------------------
+ * Cases: something is broken, what would you do next?
+ * ------------------------------------------------------------------------------------------- */
+
+/* It takes the focus after a choice, so that the keyboard and a screen reader go on from there. */
+.case__part {
+  /* The page already keeps the header and 1.5rem free. */
+  scroll-margin-top: 2.25rem;
+}
+.case__part:focus-visible {
+  @apply outline-none ring-0 ring-offset-0;
+}
+.case__status {
+  @apply sticky z-10 -mx-5 mt-8 flex min-h-11 flex-wrap items-center gap-x-4 border-y px-5 py-2 text-sm tabular-nums sm:-mx-8 sm:px-8 sm:text-[0.9375rem];
+  top: var(--header-h);
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--ink-soft);
+}
+.case__status > span {
+  @apply whitespace-nowrap;
+}
+.case__status strong {
+  @apply font-semibold;
+  color: var(--ink);
+}
+.case__entry {
+  @apply mt-10;
+}
+.case__label {
+  @apply text-sm font-medium;
+  color: var(--ink-soft);
+}
+.case__chosen {
+  @apply mt-1 text-lg font-semibold leading-snug;
+  color: var(--ink);
+}
+.case__see {
+  @apply mt-4;
+}
+/* On a phone the output gets all the room there is. */
+@media (max-width: 639px) {
+  .case__part .code-block pre {
+    @apply px-3.5;
+    font-size: 0.8125rem;
+  }
+}
+/* The words after a choice belong to it: a line on the left, and the verdict on top. */
+.case__why {
+  @apply mt-4 border-l-2 pl-4 sm:pl-5;
+  border-color: var(--line-strong);
+}
+.case__why--good {
+  @apply border-emerald-600;
+}
+.case__why--wrong {
+  @apply border-rose-600;
+}
+.case__verdict {
+  @apply flex flex-wrap items-center gap-x-2.5 gap-y-1 pb-2;
+  color: var(--ink);
+}
+.case__verdict strong {
+  @apply font-semibold;
+}
+.case__cost {
+  @apply text-sm tabular-nums;
+  color: var(--ink-soft);
+}
+.case__mark {
+  @apply flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white;
+}
+.case__mark--good {
+  @apply bg-emerald-600;
+}
+.case__mark--slow {
+  @apply bg-slate-500;
+}
+.case__mark--wrong {
+  @apply bg-rose-600;
+}
+.case__ask {
+  @apply text-[1.375rem] font-semibold leading-snug tracking-tight sm:text-2xl;
+  color: var(--ink);
+}
+.case__tried {
+  @apply flex gap-3 px-4 py-2 leading-snug;
+  color: var(--ink-soft);
+}
+.case__tell {
+  @apply rounded-2xl border px-5 py-4 sm:px-7 sm:py-5;
+  border-color: var(--line);
+  background: var(--panel);
+}
+.case__others {
+  @apply mt-4;
+}
+.case__others > summary {
+  @apply flex min-h-11 cursor-pointer items-center font-semibold text-brand-700 dark:text-brand-300;
+}
+
+/* ---------------------------------------------------------------------------------------------
  * Home page
  * ------------------------------------------------------------------------------------------- */
 

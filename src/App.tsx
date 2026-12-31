@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState } from 'react';
-import { comparisons, findComparison, findPath, findPlatform, findSection, findTopic, paths, roundTracks } from './content';
+import { cases, comparisons, findCase, findComparison, findPath, findPlatform, findSection, findTopic, paths, roundTracks } from './content';
 import { useRoute } from './lib/router';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -11,7 +11,7 @@ import { PlatformPage } from './pages/PlatformPage';
 import { SectionPage } from './pages/SectionPage';
 import { TopicPage } from './pages/TopicPage';
 import { NotFound } from './pages/NotFound';
-import { CompareIndexPage, ComparePage, DrillPage, ExercisePage, ExercisesPage, MixPage, MockPage, MustKnowPage, PathPage, PathsIndexPage, PlanPage, ProgressPage, RoundPage } from './pages/split';
+import { CasePage, CasesPage, CompareIndexPage, ComparePage, DrillPage, ExercisePage, ExercisesPage, MixPage, MockPage, MustKnowPage, PathPage, PathsIndexPage, PlanPage, ProgressPage, RoundPage } from './pages/split';
 
 export default function App() {
   const route = useRoute();
@@ -22,6 +22,7 @@ export default function App() {
   const platform = findPlatform(platformId);
   const section = platform ? findSection(platform, sectionSlug) : undefined;
   const comparison = platformId === 'compare' ? findComparison(sectionSlug) : undefined;
+  const story = platformId === 'cases' ? findCase(sectionSlug) : undefined;
   const topic = topicSlug ? findTopic(`${platformId}/${sectionSlug}/${topicSlug}`) : undefined;
 
   const exercise = sectionSlug === 'exercises' ? platform?.exercises.find((item) => item.id === topicSlug) : undefined;
@@ -50,6 +51,8 @@ export default function App() {
   else if (route.path === '/mock') page = <MockPage />;
   else if (route.path === '/paths' && paths.length > 0) page = <PathsIndexPage />;
   else if (route.segments.length === 2 && platformId === 'paths' && findPath(sectionSlug)) page = <PathPage key={sectionSlug} slug={sectionSlug} />;
+  else if (route.path === '/cases' && cases.length > 0) page = <CasesPage />;
+  else if (route.segments.length === 2 && story) page = <CasePage key={story.id} summary={story} />;
   else if (route.path === '/compare' && comparisons.length > 0) page = <CompareIndexPage />;
   else if (route.segments.length === 2 && comparison) page = <ComparePage key={comparison.slug} page={comparison} />;
   else if (!platform) notFound = true;
@@ -66,8 +69,8 @@ export default function App() {
   else notFound = true;
   if (notFound) page = <NotFound />;
 
-  // The drill, an exercise, the mock interview and the timed round are quiet pages with one thing to do.
-  const focused = route.path === '/today' || route.path === '/mock' || Boolean(exercise) || Boolean(platform && ['drill', 'shared', 'mock', 'round'].includes(sectionSlug ?? ''));
+  // The drill, an exercise, a case, the mock interview and the timed round are quiet pages with one thing to do.
+  const focused = route.path === '/today' || route.path === '/mock' || Boolean(exercise) || Boolean(story) || Boolean(platform && ['drill', 'shared', 'mock', 'round'].includes(sectionSlug ?? ''));
   const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound && !focused);
 
   return (

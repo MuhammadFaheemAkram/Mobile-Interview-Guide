@@ -1,0 +1,277 @@
+title: "The files are locked, on a Friday night"
+summary: "A bakery wholesaler, a text file that asks for money, and trucks that load at two. A ransomware case."
+level: hard
+minutes: 12
+order: 10
+tracks: [cyber-security, devops]
+topics:
+  - cyber-security/incident-response/ransomware
+  - cyber-security/incident-response/incident-response-process
+  - cyber-security/incident-response/law-communication-and-lessons
+  - cyber-security/securing-systems/devices-patching-and-backups
+  - cyber-security/problem-solving/tabletop-exercises
+clock: "Fri 22:40"
+harm: { name: "Files locked", rate: 2000 }
+opening: |
+  A bakery wholesaler with 180 people and two warehouses. Shops order until 23:00, and the trucks load from 02:00. There are two IT people, and tonight it's you. You sit in the office above warehouse one.
+
+  The shift lead calls from downstairs:
+
+  > "The order program is gone, and there's a text file on the screen."
+
+  ```text
+  Your files are encrypted. Do not try to repair them.
+  Read this file to the end.
+  ```
+
+  Warehouse two is across town. It has its own server, connected to yours by a fixed line, and it still works. On the file share, about 2,000 files a minute get a new ending: `.locked`.
+scenes:
+  call:
+    ask: "What do you do first?"
+    options:
+      - do: "Look at what's running on the order server, and let the virus scanner clean it"
+        turn: wrong
+        minutes: 15
+        see: |
+          ```text
+          order server   1 threat removed, restart needed
+          old files      still .locked
+          file share     still 2,000 new .locked files a minute
+          ```
+        why: "The scanner removes a program, not the damage. Locked files stay locked, and another machine goes on with the work. You've also removed the best clue: responders use that program to find out which kind of ransomware it is, and whether there's a tool against it."
+      - do: "Cut the network everywhere: internet, office, both warehouses, the backup server"
+        turn: good
+        minutes: 15
+        harm: 0
+        to: account
+        see: |
+          ```text
+          pulled   internet line, backup server
+          pulled   fixed line to warehouse two
+          off      switches in the office and warehouse one
+          on       all computers, nobody restarts them
+          phoned   director, insurer's emergency number
+          ```
+        why: "Stop the spread before you understand it. Warehouse two is connected to the infected part, so it isn't safe, even where it still works. This costs you the last orders of the evening. The computers stay on, because their memory may hold traces and sometimes even a key. And you use the phone, since somebody may be reading your mail."
+      - do: "Cut off warehouse one only, so that warehouse two can take orders until 23:00"
+        turn: wrong
+        minutes: 6
+        harm: 2500
+        see: |
+          > **Warehouse two, by phone:** "The order program is slow now. And two of our screens have a text file. Is that from you?"
+        why: "It's a kind thought for the shops, and it's a bet that the attackers are only in one building. Your servers in the office were still connected to warehouse two. You can't know yet where they are, so a part that works is a part to protect."
+      - do: "Switch off all computers and servers, as fast as you can"
+        turn: slow
+        minutes: 12
+        see: |
+          ```text
+          after 12 minutes: 14 of 60 machines are off
+          file share: still 2,000 new .locked files a minute
+          ```
+        why: "It does stop a machine, and it's right for one that you can't disconnect. But you walk from desk to desk while the rest goes on, and each machine loses its memory, with the traces in it. A few cables stop the spread at once, and the memory stays."
+  account:
+    say: |
+      The network is cut, and the file share stands still, because another machine was locking its files. The warehouses work on paper. The insurer has put a response company on your phone.
+
+      They ask about your backups. You walk to the backup server and look at its own screen:
+
+      ```text
+      Restore points: 0
+
+      21:30  38 restore points deleted   user: adm-robin
+      ```
+
+      Robin is your colleague. `adm-robin` is their administrator account. It opens the servers, the backups and the mail. Robin's plane left at 20:10.
+    ask: "What do you do now?"
+    options:
+      - do: "Find out from the Windows logs where `adm-robin` came from"
+        turn: slow
+        minutes: 14
+        see: |
+          Your small log server kept a copy of the backup server's log:
+
+          ```text
+          21:12  4624  adm-robin logged on, type 10
+                       from 10.10.4.31, a packing table PC
+          21:28  4688  new process: vssadmin.exe
+                       delete shadows /for=d: /all /quiet
+          21:41  1102  the audit log was cleared
+          ```
+        why: "Good evidence. The four digits are Windows event ids. Type 10 is Remote Desktop, `vssadmin` deleted Windows' own snapshots, and then somebody emptied the log. (4688 shows the full command only if you switched that on before.) Keep that copy safe. But for these 14 minutes the account was still open. Mail is in the cloud, and your cables don't cut that. Block first, then read."
+      - do: "Log in to the other servers with your own administrator account and look for damage"
+        turn: wrong
+        minutes: 15
+        see: |
+          > **Response company, by phone:** "Which account did you use for that? Then we count it as stolen too. Please don't log in anywhere else with it."
+        why: "On a machine that somebody else controls, a login leaves traces in memory that can be stolen. The attackers may have had one administrator account. Now you've perhaps brought them a second one. From now on: only clean computers, and an emergency account that the attackers have never seen."
+      - do: "Block `adm-robin`, end its sessions, and treat every password here as stolen"
+        turn: good
+        minutes: 10
+        to: copies
+        see: |
+          From a new laptop, over your phone's connection, with the emergency account from the safe:
+
+          ```text
+          Update-MgUser -UserId $robin -AccountEnabled:$false
+          Revoke-MgUserSignInSession -UserId $robin
+          ```
+
+          On the domain controller's own screen, with a second emergency account that nobody uses after tonight: `Disable-ADAccount -Identity adm-robin`
+        why: "Somebody on a plane doesn't delete backups, so the login is probably stolen. It isn't proof, and it's no reason to blame Robin. Blocking stops new logins. Ending the sessions stops the open ones too, some only within the hour. An administrator can get at other people's logins, so yours is suspect as well."
+  copies:
+    say: |
+      `adm-robin` is blocked. The backups on the backup server are gone. Without another copy, most of the company's orders, customers and price lists are lost. The director is on the way to you.
+    ask: "How do you look for a copy?"
+    options:
+      - do: "Connect warehouse two for ten minutes and copy its order data over"
+        turn: wrong
+        minutes: 12
+        see: |
+          ```text
+          line to warehouse two   connected
+          after 2 minutes         new .locked files over there
+          line to warehouse two   pulled again
+          ```
+        why: "The idea behind it is right: there may be good data over there. The way is wrong, because the line works in both directions, and the attackers' programs are still running on your side. Data from warehouse two can leave on a new disk, by car, after somebody has checked the server."
+      - do: "Write down what `adm-robin` could never reach, and phone the people who have it"
+        turn: good
+        minutes: 35
+        to: pay
+        see: |
+          ```text
+          storage snapshots     same login, deleted
+          cloud folders         deleted files kept for 30 days:
+                                price lists, contracts
+          maker of the program  a test copy from spring
+          cupboard in finance   disk with the monthly offline
+                                copy, 9 days old
+          ```
+        why: "One question sorts all the places: could this login delete it? A disk in a cupboard has no login. The monthly copy was somebody's old habit, and tonight it's the most valuable thing in the building. Leave it unplugged for now."
+      - do: "Look for a free tool that opens the files, at No More Ransom"
+        turn: slow
+        minutes: 20
+        see: |
+          ```text
+          sent     the note, two locked files without private data
+          answer   no tool for this one
+          ```
+        why: "Always worth a try, and better before anybody talks about paying. The project is run by Europol and partners, and its tools are free. They mostly fit older families, though. Keep the locked files anyway: keys sometimes turn up months later. Tonight, a copy is the better bet."
+  pay:
+    say: |
+      The disk lies on your desk, unplugged: all data, nine days old.
+
+      The director has arrived. Together you read the note to its end:
+
+      ```text
+      We also copied your customer data.
+      Pay within 72 hours, or we publish it.
+      ```
+
+      "Can we just pay and open on Monday?"
+    ask: "What do you answer?"
+    options:
+      - do: "\"No. We don't pay criminals, and we have a disk.\""
+        turn: slow
+        minutes: 15
+        see: |
+          > **Director:** "The disk doesn't help with the customer data. What does the lawyer say? What does the insurer say? Who decides this here, you or me?"
+        why: "Many people would say it, and in the end the company may well agree. But it isn't your decision. A quick no also leaves out what the director needs: what paying would buy, what it wouldn't, and how long the other way takes. So you begin again, with facts."
+      - do: "\"You decide, with the lawyer, the insurer and the police. Here's what I know.\""
+        turn: good
+        minutes: 10
+        to: tell
+        see: |
+          ```text
+          if we pay    their tool may be slow, some files broken
+                       we rebuild anyway: they were inside
+                       no proof that they delete the copy
+                       may be illegal: sanctions, ask the lawyer
+          if we don't  data from 9 days ago
+                       first program in days, not on Monday
+          ```
+        why: "You bring facts, the director decides. The most important one: paying doesn't open the company on Monday, because you can't trust these machines in either case. And a paid promise about the stolen data can't be checked. Nobody has to decide tonight, so the time goes into the disk."
+      - do: "\"Let me write to them first. Asking for a price costs nothing.\""
+        turn: wrong
+        minutes: 15
+        see: |
+          > **Insurer, by phone:** "Please don't answer them. If anybody does that, it's a specialist, after the lawyer has said yes. Have you sent something already?"
+        why: "It costs more than it seems. They learn that you've read the note and that you're worried, and the insurance may have rules about who speaks. Sometimes contact makes sense, to win time or to check a claim. People who do it as a job decide that with the lawyer, not IT at midnight."
+  tell:
+    say: |
+      The director doesn't decide about money tonight, and first wants to hear the lawyer.
+
+      The order program knew the names, phones and addresses of people in the shops. The staff files were on the share too. The trucks still load at 02:00, with yesterday's delivery lists on paper.
+    ask: "Who has to hear what tonight?"
+    options:
+      - do: "The shops: \"We have a technical fault.\" The rest can wait until Monday"
+        turn: wrong
+        minutes: 15
+        see: |
+          > **A shop, by text:** "Your driver says you've been hacked. Is my data gone? Why do you call it a fault?"
+        why: "180 people know it, so it's out by breakfast. A wrong sentence tonight costs more trust than the attack does. And Monday is late: the legal clock for personal data probably runs already, over the weekend too. If you don't know something, say that you don't know it yet."
+      - do: "Nobody yet. First find out exactly which data was copied"
+        turn: slow
+        minutes: 45
+        see: |
+          ```text
+          firewall   220 GB went out on Wednesday night
+          to         an address that nobody knows
+          content    not visible
+          ```
+        why: "The lawyer will need that number, so write it down. But the full answer takes days or weeks, and nobody has to wait for it. In the EU, a first report may be incomplete and the rest follows. The shops need only one thing tonight: does the bread come?"
+      - do: "The lawyer now, and a short text to the shops before the trucks load"
+        turn: good
+        minutes: 25
+        to: disk
+        see: |
+          > **Lawyer:** "Personal data, so probably 72 hours to the authority, counted from tonight. Maybe a first warning within 24 hours to a second office. I'll check that and decide it with the director."
+
+          > **To the shops:** "Our computers were attacked. Your delivery comes, later than usual and on paper. Please check it with the driver. More at 10 in the morning."
+        why: "Two groups, two needs. The lawyer needs times and facts, and decides what the law asks for: in the EU, 72 hours under GDPR, and perhaps 24 under NIS2. The attackers' 72 hours have nothing to do with it. The staff files count too, so the lawyer also checks who else must hear it. The shops need the truth in four sentences and a time for the next message."
+  disk:
+    say: |
+      The first messages are out. Now the disk: 800 GB, nine days old, and the only copy you have. A new switch and three new laptops are ready, all still in their boxes.
+    ask: "What do you do with the disk?"
+    options:
+      - do: "Plug it into the order server. That one has no network any more, so nobody can reach it"
+        turn: wrong
+        minutes: 5
+        see: |
+          ```text
+          E:\photos    all files .locked
+          E:\archive   first files .locked
+          cable pulled after 40 seconds
+          ```
+        why: "The cable is out, but the attackers' program is still in the machine, and it needs no network to lock a new disk. You were quick, and the orders weren't touched. Nothing from the clean side goes into an old machine again, not even for a minute."
+      - do: "Start with the server images on it: login server first, then orders, in a new network"
+        turn: slow
+        minutes: 60
+        see: |
+          > **Response company:** "Stop there, please. They may have been inside for longer than nine days. Then they're in these images too. And is that your only disk?"
+        why: "A separate network is right, and so is the order. Two things are wrong with the rest. You're working on the only copy, and an old image may bring the attackers back in. So copy the disk first. Then take the data from it, and install the systems new."
+      - do: "Read-only on a new laptop without network. Copy the whole disk, then work with the copy"
+        turn: good
+        minutes: 190
+        to: end
+        see: |
+          ```text
+          $ sudo blockdev --setro /dev/sdb
+          $ sudo dd if=/dev/sdb of=/mnt/new/disk.img bs=4M conv=fsync
+          800166076416 bytes (800 GB, 745 GiB) copied,
+          5334.4 s, 150 MB/s
+          $ sudo sha256sum /dev/sdb /mnt/new/disk.img
+          6e6821aa57c2...  /dev/sdb
+          6e6821aa57c2...  /mnt/new/disk.img
+          ```
+        why: "Three slow hours, and now one mistake can't end the company. The two fingerprints match, and the disk goes back into the cupboard. Then you build in the new network, never next to the old one: a few new logins, the order program with the checked data, printing for delivery notes. Mail can wait."
+ending:
+  cause: "Attackers used a stolen administrator login. The same login opened the servers, the mail and the backups, so one password was enough to delete every copy that was connected. An old habit saved the company: once a month, somebody put a disk into a cupboard. The order program was back on Tuesday, and nine days of orders were typed in from confirmations."
+  tell: |
+    "Friday night, files were being encrypted at a food wholesaler. I cut the network everywhere, also the warehouse that still worked, and left the machines on for evidence. The backups had been deleted with the administrator account of a colleague who was on a plane. So I blocked the account and treated all passwords as stolen. We looked for copies that this login couldn't reach, and found an offline disk. I copied it first, read-only, and we rebuilt in a separate network. The director decided about paying, the lawyer about reporting. Since then, backups have their own login."
+  keep:
+    - "The backups have their own login, and one copy that no daily administrator can delete."
+    - "Administrator accounts need a second factor, and don't work from a packing table PC."
+    - "An alert when snapshots or restore points are deleted. It would have rung 70 minutes before the call."
+    - "The plan and the phone numbers lie on paper, at three people's homes."
+    - "Twice a year, somebody restores the order program for real, with a clock."
+  lesson: "First stop the spread, then protect the last copy. Only after that comes repair."

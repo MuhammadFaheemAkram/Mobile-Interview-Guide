@@ -1,0 +1,291 @@
+title: "The assistant got worse overnight"
+summary: "Nobody deployed anything, no error anywhere, and most answers are useless. An AI search case."
+level: hard
+minutes: 12
+order: 5
+tracks: [ai-engineering, python]
+topics:
+  - ai-engineering/rag/evaluating-and-debugging-rag
+  - ai-engineering/embeddings-and-search/embeddings-explained
+  - ai-engineering/rag/rag-in-production
+  - ai-engineering/production/releasing-and-changing-models
+clock: "Tue 09:30"
+harm: { name: "Bad answers", rate: 4 }
+opening: |
+  A company rents out bikes by the month. An assistant in its app answers questions from 40 help pages. For each question, a search finds the five best passages, and a chat model writes the answer from them. This is called **RAG**.
+
+  Since Monday, customers complain:
+
+  ```text
+                        last week   since Monday
+  questions per hour          330            330
+  "I don't know"               7%            61%
+  thumbs down                  4%            22%
+  errors                        0              0
+  ```
+
+  The last release of the app was twelve days ago. The status page of the model's provider is green.
+scenes:
+  look:
+    ask: "What do you look at first?"
+    options:
+      - do: "Try 40 real questions with a bigger chat model"
+        turn: wrong
+        minutes: 20
+        see: |
+          ```text
+                          right page among the 5 passages
+          small model     6 of 40
+          bigger model    6 of 40
+          ```
+        why: "The bigger model writes nicer sentences about the same wrong passages. The search runs before the chat model and doesn't change with it. In 34 of 40 cases the answer isn't in the text that the model gets, so no model can find it there. You'd pay more for each question and get the same complaint."
+      - do: "One bad answer from end to end: the question, the passages found, the prompt, the answer"
+        turn: good
+        minutes: 4
+        to: search
+        see: |
+          ```text
+          question  Can I pause my bike for two months
+                    while I travel?
+          passages  0.11  Invoice and receipts
+                    0.10  Invite a friend
+                    0.09  Price rise
+                    0.08  Opening hours of shops
+                    0.07  Student price
+          answer    I couldn't find that in our help pages.
+          ```
+        why: "The answer is honest: none of the five passages says anything about a pause. So the chat model did its job, and the search before it didn't. One complete example tells you which half is broken. The number is the **similarity score**: 1 means the same direction, and near 0 means unrelated."
+      - do: "Give the chat model the right help page by hand and ask the same question"
+        turn: slow
+        minutes: 8
+        see: |
+          > "Yes. You can pause once a year for one to three months. The bike stays with you, and you pay 5 euros per month."
+        why: "Useful: with the right text, the chat model answers well, so it isn't the problem. You found that by leaving out one half. But you still don't know what the search gives it in real life. The stored trace of one bad answer shows both at once, in less time."
+      - do: "Make the prompt stricter: \"Answer only from the passages\""
+        turn: wrong
+        minutes: 15
+        see: |
+          ```text
+          Can I pause my bike for two months while I travel?
+            before   I couldn't find that in our help pages.
+            after    I couldn't find that in our help pages.
+          ```
+        why: "At best, some wrong answers become \"I don't know\". That's more honest, but nobody gets help from it. A prompt decides what the model does with its passages. It can't bring in a passage that isn't there. And nobody changed the prompt on Monday, so why would it be the cause?"
+  search:
+    say: "The help page \"Pause your rental\" exists, and it answers the question. But the search came back with invoices and opening hours. So the chat model never saw the right text."
+    ask: "What do you want to know next?"
+    options:
+      - do: "Check if the help page is still in the search index"
+        turn: slow
+        minutes: 4
+        see: |
+          ```text
+          pages in the help centre   40
+          pages in the index         40
+          "Pause your rental"        found, text is current
+          ```
+        why: "A fair question, since a missing page would look just like this. But nothing is missing. The page is there, and the search doesn't think that it fits the question. So look at how the search measures \"fits\"."
+      - do: "Send 20 passages to the chat model in place of 5"
+        turn: wrong
+        minutes: 15
+        see: |
+          ```text
+          right page among the passages
+          top 5     6 of 40
+          top 20   17 of 40
+          ```
+        why: "It looks like progress, until you count. There are only 40 pages. If you took 20 of them blindly, you'd have the right one in half of the cases. So this search isn't better than chance. More passages help when the right one is in place 7. Here the order itself means nothing."
+      - do: "Compare the best similarity score of each question, day by day"
+        turn: good
+        minutes: 5
+        to: stop
+        see: |
+          ```text
+          best score, average of the day
+          Thu   0.39
+          Fri   0.39
+          Sat   0.40
+          Sun   0.40
+          Mon   0.11
+          Tue   0.11
+          ```
+        why: "It fell in one step, in one night, for all questions together. Customers don't change their way of asking like that, and help pages don't get old in one night. A step means that somebody or something switched over. Now you can look for a change between Sunday and Monday."
+  stop:
+    say: |
+      Between Sunday and Monday, the scores fell from 0.40 to 0.11. There was no release of the app, but one job ran:
+
+      ```text
+      Fri 15:10  help pages   two pages corrected
+      Sun 23:10  index job    built help_v8 from 40 pages
+      Sun 23:14  index job    alias help -> help_v8
+      ```
+
+      The app searches in `help`. That's an **alias**, a name that points to the current index. The old one, `help_v7`, is still there.
+    ask: "Every minute, four more people get a bad answer. What do you do now?"
+    options:
+      - do: "Run the index job again, perhaps it broke off in the middle"
+        turn: wrong
+        minutes: 10
+        see: |
+          ```text
+          index job   40 of 40 pages, 0 errors
+          best score  0.11
+          ```
+        why: "The job did all of its work the first time, and it does the same again. If a new version is broken and the old one is still there, don't build it once more. Go back first. You can look into the new index as long as you like, when nobody depends on it."
+      - do: "Switch the assistant off and send all questions to the support team"
+        turn: slow
+        minutes: 5
+        harm: 0
+        see: |
+          ```text
+          support chat, 6 people
+          waiting time    3 min  ->  50 min
+          ```
+        why: "The bad answers stop at once, so this is a real way out. If there were no old index, it would be the right one. But six people can't answer 330 questions an hour. You have something better, and it's one command away."
+      - do: "Point the alias back to `help_v7`"
+        turn: good
+        minutes: 2
+        harm: 0
+        to: compare
+        see: |
+          ```text
+          alias help -> help_v7
+
+          Can I pause my bike for two months while I travel?
+            0.39  Pause your rental
+            0.14  Cancel your rental
+            0.13  Buy the bike
+          ```
+        why: "The right page is back in first place, and you didn't need to know the cause for it. It has a small price: the two pages corrected on Friday are old again. You tell the support team which two. That's why the last index stays for a week and isn't deleted on the same night."
+  compare:
+    say: "Customers get good answers again, from last week's index. But the job runs every Sunday. If you don't find the cause, next Monday looks like this one."
+    ask: "How do you find out what's wrong with `help_v8`?"
+    options:
+      - do: "Check its vectors: is one empty, too short or broken?"
+        turn: slow
+        minutes: 8
+        see: |
+          ```text
+                     vectors  empty  numbers  length
+          help_v7         40      0      384    1.00
+          help_v8         40      0      384    1.00
+          ```
+        why: "A **vector** is the list of numbers that stands for the meaning of a text. All 40 look healthy, and both indexes look alike from outside. That's exactly why no error came. The vectors are fine for themselves. The question is whether they fit the vectors of the questions."
+      - do: "Put the settings of both builds side by side"
+        turn: good
+        minutes: 5
+        to: prove
+        see: |
+          ```text
+                              help_v7        help_v8
+          pages                    40             40
+          passage per page          1              1
+          embedding model  embed-small-2  embed-small-3
+          numbers                 384            384
+
+          app, for questions:  embed-small-2
+          ```
+        why: "One line differs. The team that looks after the help pages took a newer **embedding model** for the job on Friday. That's the model that turns text into numbers. The app still uses the old one for the questions. Each model has its own map, so a place on one means nothing on the other."
+      - do: "Delete `help_v8`, so that nobody switches to it by mistake"
+        turn: wrong
+        minutes: 2
+        see: |
+          ```text
+          deleted index help_v8 (40 vectors)
+          ```
+        why: "Now the evidence is gone, and you have to build it again before you can look at it. And next Sunday, the job makes a `help_v9` in the same way. Keep the broken version until you can explain it. It costs almost nothing, and no customer sees it."
+  prove:
+    say: "So `help_v8` was made with `embed-small-3`, and the app asks with `embed-small-2`. Both give 384 numbers, so the search compares them without a complaint."
+    ask: "You have a cause that sounds right. What do you do with it?"
+    options:
+      - do: "Set the app to `embed-small-3` too, so that both sides use the same model"
+        turn: wrong
+        minutes: 25
+        see: |
+          ```text
+          test before the release, index: help (help_v7)
+          right page in the top 5    4 of 40
+          STOP
+          ```
+        why: "The idea is right and the moment is wrong. Since your repair, the alias points to `help_v7`, and that one was made with the old model. So you'd have the same accident again, the other way round. App and index have to change in the same moment. Good that a test stood in front."
+      - do: "Try five of the bad questions by hand, with `help_v8` and `embed-small-3`"
+        turn: slow
+        minutes: 10
+        see: |
+          ```text
+          right page in place 1
+          pause for two months    yes
+          lost key                yes
+          squeaking brakes        yes
+          deposit back            yes
+          open on Saturday        yes
+          ```
+        why: "Good news: the new pair works. But the old pair gets all five right as well, so you still don't know if the new one is worse, the same or better. And you haven't seen that the mixed pair fails. Five easy questions can't show that."
+      - do: "Run your 40 test questions through all four pairs of index and model"
+        turn: good
+        minutes: 15
+        to: fix
+        see: |
+          ```text
+          right page in the top 5     question asked with
+          index                  embed-small-2  embed-small-3
+          help_v7 (small-2)           36 of 40        4 of 40
+          help_v8 (small-3)            6 of 40       39 of 40
+          ```
+        why: "That's the cause: each index is good with its own model and close to chance with the other. And you get a second answer for free: the new pair finds 39, the old one 36. Three questions more don't prove that the new model is better, but it isn't bad. It was only changed on one side."
+  fix:
+    say: "On your 40 questions, the new pair does as well as the old one: 39 against 36. It's a small test, but nothing speaks against the move. And you want to be sure that index and questions never use different models again."
+    ask: "What do you build?"
+    options:
+      - do: "At startup, the app checks that its vectors have the same size as those in the index"
+        turn: wrong
+        minutes: 30
+        see: |
+          ```text
+          size of a question   384
+          size in the index    384
+          check                OK
+          ```
+        why: "It passes, on exactly the index that broke everything. The size only says how many numbers there are, not what they mean. The check is worth having, because it finds models of different sizes. But many models give 384, 768 or 1,536 numbers. The name tells them apart, the size doesn't."
+      - do: "An alert when the best score of the day falls by a third"
+        turn: slow
+        minutes: 45
+        see: |
+          ```text
+          tried on this week
+          Mon, first 100 questions    0.11  (usual 0.40)   ALERT
+          ```
+        why: "You'd have heard of it on Monday morning and not on Tuesday, so build it too. It finds causes that nobody has thought of. But most of the first 100 customers still get a bad answer before it rings. And a new model has its own usual score, so the limit must be set again with each change."
+      - do: "The index carries its model's name, the app reads it there, and a test decides about the alias"
+        turn: good
+        minutes: 180
+        to: end
+        see: |
+          ```python
+          def find(question, name="help", k=5):
+              index = open_index(name)
+              vector = embed(question, model=index.model)
+              return index.nearest(vector, k)
+
+          def switch(alias, new):
+              if hits(new) < hits(alias):      # 40 test questions
+                  raise SystemExit(f"STOP, {alias} stays")
+              point(alias, new)
+          ```
+
+          ```text
+          help_v7  36 of 40
+          help_v8  39 of 40
+          alias help -> help_v8
+          ```
+        why: "Now there is one place that knows the model, and it travels with the index. If the app can't use that model, `embed` fails with a clear error, which is far better than quiet nonsense. The alias moves only after the test, so model and vectors change together, and going back is still one command."
+ending:
+  cause: "The weekly job built the search index with a newer embedding model, and the app still used the old one for the questions. Both gave 384 numbers, so nothing failed. But numbers from two models can't be compared, and the search returned pages almost by chance."
+  tell: |
+    "Our support assistant went from good to useless over a weekend, without a release and without an error. I took one bad answer and read its trace: the passages had nothing to do with the question, so it was the search and not the chat model. The similarity scores had fallen from 0.40 to 0.11 in one night, when a job had rebuilt the index. I pointed the alias back to the old index, and answers were fine again. The cause was a new embedding model in the job, while the app still used the old one. Now the index carries the model's name, and 40 test questions decide before the alias moves."
+  keep:
+    - "The model's name is stored with the index, and the app reads it from there."
+    - "Every new index has to pass the test questions before the alias points to it. A job doesn't decide that alone."
+    - "The last index stays for a week. It made it possible to go back in two minutes."
+    - "Each answer keeps its trace: passages, scores, index and model."
+  lesson: "When a RAG answer is bad, read the passages before you touch the prompt."

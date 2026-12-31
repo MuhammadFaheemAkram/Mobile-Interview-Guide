@@ -1,0 +1,249 @@
+title: "The checkout is failing"
+summary: "Four of ten orders end with an error, and every server looks bored. A backend and database case."
+level: medium
+minutes: 10
+order: 1
+tracks: [devops, python, sql-and-data, system-design]
+topics:
+  - devops/reliability/incidents-and-postmortems
+  - python/databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools
+  - sql-and-data/inside-the-database/locks-and-deadlocks
+  - python/caching-queues-and-integration/calling-external-services-reliably
+clock: "Thu 19:42"
+harm: { name: "Orders lost", rate: 130 }
+opening: |
+  You're on call for the backend of an online shop. The checkout is a Python service with four copies, called pods, and one Postgres database behind them. Customers start about five checkouts a second tonight.
+
+  Your phone rings:
+
+  ```text
+  19:41  ALERT  checkout: 42% of requests fail (HTTP 500)
+  19:41  ALERT  checkout: slowest 5% take over 30 s
+  ```
+
+  Other pages of the shop work. You open your laptop.
+scenes:
+  look:
+    ask: "What do you look at first?"
+    options:
+      - do: "The error text in the checkout's log"
+        turn: good
+        minutes: 2
+        to: pool
+        see: |
+          ```text
+          $ kubectl logs -l app=checkout --since=10m --tail=-1 \
+              | grep Error | sort | uniq -c
+              871 sqlalchemy.exc.TimeoutError: QueuePool limit of
+                  size 5 overflow 10 reached, connection timed out,
+                  timeout 30.00
+          ```
+        why: "One error, and it's exact. The requests don't fail in the database. They fail while they wait for a connection to it: each pod may hold 15, all 15 are taken, and after 30 seconds the request gives up."
+      - do: "CPU and memory of the pods and the database"
+        turn: slow
+        minutes: 4
+        see: |
+          ```text
+                       CPU    memory
+          checkout     11%    38%
+          postgres      7%    52%
+          ```
+        why: "Worth a look, and it tells you something: nobody is working hard, so everybody is waiting. But for what? A dashboard can't say. The error text can."
+      - do: "Nothing yet. Restart the four pods, so that customers can buy again"
+        turn: wrong
+        minutes: 6
+        see: |
+          ```text
+          $ kubectl rollout restart deploy/checkout
+          after 1 min  errors  3%
+          after 2 min  errors 40%
+          after 3 min  errors 43%
+          ```
+        why: "It helps for a minute, because new pods start with free connections. Then the same thing fills them again. You've lost six minutes and learned only that the cause is still there."
+      - do: "Go from 4 pods to 12, it's probably the evening rush"
+        turn: wrong
+        minutes: 5
+        see: |
+          ```text
+          $ kubectl scale deploy/checkout --replicas=12
+          ...
+          FATAL:  remaining connection slots are reserved for roles
+          with the SUPERUSER attribute
+          ```
+        why: "For a few minutes it's worse. Twelve pods want up to 180 connections, and this database allows 100. New pods fail at once, and other services can't log in either. You go back to four. Add servers when servers are busy. These aren't."
+  pool:
+    say: "So every connection is taken. Fifteen for each pod, 60 in all, and still the database is bored."
+    ask: "What do you want to know next?"
+    options:
+      - do: "What the 60 connections are doing right now, from `pg_stat_activity`"
+        turn: good
+        minutes: 3
+        to: stop
+        see: |
+          ```sql
+          SELECT state, count(*), max(now() - state_change) AS since
+          FROM pg_stat_activity
+          WHERE application_name LIKE 'checkout%'
+          GROUP BY state;
+          ```
+
+          ```text
+                  state        | count |  since
+          ---------------------+-------+----------
+           idle in transaction |    60 | 00:00:20
+          ```
+
+          The last statement of each one: `update stock set reserved = reserved + 1 …`, each for a different product.
+        why: "**Idle in transaction** is the key. The service has begun a transaction, reserved the stock, and then said nothing to the database for up to 20 seconds. Postgres waits for the app, not the other way round."
+      - do: "Which queries are slow, from `pg_stat_statements`"
+        turn: slow
+        minutes: 4
+        see: |
+          ```text
+           calls |  ms  | query
+          -------+------+------------------------------------
+           12010 | 2.50 | update stock set reserved = ...
+           11950 | 0.09 | insert into orders ...
+          ```
+        why: "No query is slow, so an index won't help. This table counts the time in which the database works. It can't show what happens between two queries, while a transaction is open and nobody asks for anything. Now look at the connections themselves."
+      - do: "How big the pool may be. Then raise it from 15 to 60 for each pod"
+        turn: wrong
+        minutes: 8
+        see: |
+          ```text
+          FATAL:  remaining connection slots are reserved for roles
+          with the SUPERUSER attribute
+          ```
+        why: "Four pods with 60 are 240 connections, and the database allows 100. And count what a bigger pool could give you: if each checkout keeps its connection for 20 seconds, five checkouts a second need 100 of them, all the time. The holding time is the problem, not the number."
+  stop:
+    say: |
+      The checkout holds a connection for 20 seconds and does something else in that time. You look at the list of changes:
+
+      ```text
+      11:05  shop      2.14   new product pictures
+      16:30  checkout  2.15   ask the fraud service before an order
+                              (flag: fraud_check, on)
+      19:30  marketing        newsletter to 80,000 customers
+      ```
+    ask: "Orders are still failing. What do you do now?"
+    options:
+      - do: "Switch the flag `fraud_check` off, and tell the team that orders go through unchecked"
+        turn: good
+        minutes: 3
+        harm: 0
+        to: why-now
+        see: |
+          ```text
+          flag fraud_check: off
+          after 1 min  errors 11%
+          after 2 min  errors  0%
+          ```
+        why: "The flag stops the damage in two minutes, and you can switch it back. It has a price: tonight's orders aren't checked for fraud. So you say it aloud, and somebody from the business agrees or not. Going back to 2.14 would have been right too, only slower."
+      - do: "Read the code of release 2.15 until you've found the bug"
+        turn: slow
+        minutes: 12
+        see: |
+          ```python
+          fraud = httpx.Client(base_url=FRAUD_URL, timeout=None)
+
+          with Session(engine) as session, session.begin():
+              reserve_stock(session, cart)
+              verdict = fraud.post("/check", json=cart).json()
+              create_order(session, cart, verdict)
+          ```
+        why: "You've found it: a call to another service in the middle of a transaction. Good reading, at the wrong time. For twelve more minutes, four of ten customers couldn't buy. You already knew which change it was, and it had a switch. First stop the damage, then understand it."
+      - do: "End the idle connections with `pg_terminate_backend`"
+        turn: wrong
+        minutes: 5
+        see: |
+          ```text
+          psycopg.errors.AdminShutdown: terminating connection due
+          to administrator command
+          ```
+        why: "Each connection you end is a customer in the middle of paying, who now sees an error. The pool fills again within half a minute. It treats the database, and the database isn't ill."
+  why-now:
+    say: "Customers can buy again. But release 2.15 ran for three hours without trouble. If you don't know why it broke at 19:35, you don't know if it's safe to switch the check on again."
+    ask: "What do you check?"
+    options:
+      - do: "How long the fraud service took to answer, over the whole day"
+        turn: good
+        minutes: 3
+        to: fix
+        see: |
+          ```text
+          16:30 to 19:33   0.18 s
+          19:34            6 s
+          19:36           21 s
+          ```
+        why: "Now it adds up. The newsletter brought more buyers, the fraud service got slow, and the checkout had no limit for waiting. At 0.18 seconds, five checkouts a second need one connection. At 21 seconds they need 105, and there are 60. Your service was as slow as the slowest thing it waited for."
+      - do: "Whether the stock is wrong now, after all those broken checkouts"
+        turn: slow
+        minutes: 6
+        see: |
+          ```sql
+          SELECT sum(reserved) FROM stock;         -- 14212
+          SELECT sum(quantity) FROM order_items;   -- 14212
+          ```
+        why: "A good thought, and the answer is calming: the numbers match. Reserving and ordering stand in one transaction, so a checkout that broke off left nothing behind. It doesn't tell you why it began at 19:35, though."
+      - do: "Nothing more. The error rate is zero, you can sleep"
+        turn: wrong
+        minutes: 1
+        see: |
+          ```text
+          Fri 08:55  fraud team: "we're fast again, please switch
+                      the check back on"
+          ```
+        why: "And then? The same code meets the same newsletter next Thursday. The incident is over for customers, not for you. Take three minutes for the question while the graphs are fresh."
+  fix:
+    say: |
+      Friday morning. This is the code of release 2.15:
+
+      ```python
+      fraud = httpx.Client(base_url=FRAUD_URL, timeout=None)
+
+      with Session(engine) as session, session.begin():
+          reserve_stock(session, cart)
+          verdict = fraud.post("/check", json=cart).json()
+          create_order(session, cart, verdict)
+      ```
+    ask: "Which change do you send for review?"
+    options:
+      - do: "Ask the fraud service before the transaction begins, wait two seconds at most, and decide what happens without an answer"
+        turn: good
+        minutes: 30
+        to: end
+        see: |
+          ```python
+          try:
+              answer = fraud.post("/check", json=cart, timeout=2)
+              verdict = answer.raise_for_status().json()
+          except httpx.HTTPError:         # too slow, down or broken
+              verdict = {"ok": None}      # a person looks at it later
+
+          with Session(engine) as session, session.begin():
+              reserve_stock(session, cart)
+              create_order(session, cart, verdict)
+          ```
+        why: "Three things in one: no waiting for others while you hold a connection, a limit for the wait, and a decision that somebody made on purpose. What to do without an answer is a question for the business, so ask it before you write the code."
+      - do: "Only add `timeout=2` to the call"
+        turn: slow
+        minutes: 20
+        see: |
+          > **Review:** "Better. But on a bad evening each checkout still holds a connection for two seconds and then fails with a timeout. Do we want to refuse the order then?"
+        why: "An important line, and the pool wouldn't run empty any more. But on Thursday the service needed 21 seconds, so every order would have failed after two, not four of ten. Nobody has decided what a missing answer means. And the transaction still waits for somebody else's service."
+      - do: "Rewrite the endpoint with `async`, so that it doesn't block"
+        turn: wrong
+        minutes: 60
+        see: |
+          > **Review:** "How many connections does it hold while it waits for the fraud service?"
+        why: "The same number. `async` frees the thread, not the database connection: the transaction stays open while the code waits. More requests would run at once and ask for the same 15 connections."
+ending:
+  cause: "A release put a call to another service inside a database transaction, without a time limit. That was invisible while the service answered in 0.18 seconds. When it slowed down to 21, each checkout kept its connection for as long, and the pool ran empty."
+  tell: |
+    "Four of ten checkouts failed, while all servers were bored. The log said that the connection pool was empty. In `pg_stat_activity` I saw 60 connections idle in transaction: the app held them while it waited for something else. The only change to the checkout that day was a new fraud check, behind a flag. I switched it off, and orders worked after eight minutes. The cause was an HTTP call inside a transaction without a timeout. We moved it out, gave it two seconds, and agreed with the business what happens without an answer."
+  keep:
+    - "Every call to another service has a timeout, checked in review."
+    - "No call over the network while a transaction is open."
+    - "An alert on `idle in transaction` over five seconds. It would have rung about five minutes earlier."
+    - "A new dependency starts behind a flag. That flag saved the evening."
+  lesson: "When everything is slow and nothing is busy, ask what everybody is waiting for."
