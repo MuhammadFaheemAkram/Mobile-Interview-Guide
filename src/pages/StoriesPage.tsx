@@ -54,7 +54,7 @@ function StoryList() {
         </p>
         <ProgressBar value={told} max={kinds.length} label="Stories written" />
       </div>
-      <ol className="mt-6 border-b border-slate-200 dark:border-slate-800">
+      <ol className="mt-6">
         {kinds.map((kind) => {
           const story = stories[kind.id];
           const done = isTold(story);
@@ -86,7 +86,7 @@ function StoryList() {
 
 function Example() {
   return (
-    <details className="help mt-6">
+    <details className="help">
       <summary>See an example, and how long each part is</summary>
       <div className="pb-6">
         <p className="text-[0.9375rem] text-slate-600 dark:text-slate-400">This one is invented. Yours have to be true, because the next question goes into the details.</p>
@@ -196,6 +196,7 @@ function WriteStory({ kind }: { kind: StoryKind }) {
   const [gone, setGone] = useState<Story | null>(null);
   const [copied, setCopied] = useState<boolean | null>(null);
   const [reading, setReading] = useState(false);
+  const top = useRef<HTMLHeadingElement>(null);
   const advice = adviceOn(story);
   const started = isStarted(story);
   const answers = questions[track].filter(({ fits }) => fits.includes(kind.id));
@@ -203,10 +204,19 @@ function WriteStory({ kind }: { kind: StoryKind }) {
   const next = [...kinds.slice(place + 1), ...kinds.slice(0, place)].find(({ id }) => !isTold(stories[id]));
 
   const copy = () => navigator.clipboard.writeText(storyAsText(kind, story)).then(() => setCopied(true), () => setCopied(false));
+  // The button that was pressed goes away and the page gets shorter, so start again at the title.
+  const toTop = () => {
+    top.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  };
+  const show = (asText: boolean) => {
+    setReading(asText);
+    toTop();
+  };
   const remove = () => {
     setGone(stories[kind.id]);
-    setReading(false);
     deleteStory(kind.id);
+    show(false);
   };
 
   return (
@@ -216,7 +226,7 @@ function WriteStory({ kind }: { kind: StoryKind }) {
           <ChevronLeft width={14} height={14} /> Your own stories
         </Link>
       </nav>
-      <h1 className="mt-3 text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.5rem]">{kind.title}</h1>
+      <h1 ref={top} tabIndex={-1} className="mt-3 text-[2rem] font-semibold leading-tight tracking-tight text-slate-900 !outline-none !ring-0 dark:text-slate-100 sm:text-[2.5rem]">{kind.title}</h1>
       <p className="lede mt-3">{kind.about}</p>
 
       {!started && !gone && (
@@ -248,7 +258,7 @@ function WriteStory({ kind }: { kind: StoryKind }) {
       {reading && started ? (
         <div className="mt-8">
           <StoryAsRead story={story} />
-          <button type="button" className={`${secondaryButton} mt-8 w-full sm:w-auto`} onClick={() => setReading(false)}>
+          <button type="button" className={`${secondaryButton} mt-8 w-full sm:w-auto`} onClick={() => show(false)}>
             Change it
           </button>
         </div>
@@ -275,7 +285,7 @@ function WriteStory({ kind }: { kind: StoryKind }) {
           {isTold(story) && advice.length === 0 && <p className="mt-3 leading-relaxed text-slate-800 dark:text-slate-200">Nothing stands out. Now say it out loud, without looking at the words.</p>}
           <p className="mt-3 flex flex-wrap gap-x-5">
             {!reading && (
-              <button type="button" className="quiet-action" onClick={() => setReading(true)}>
+              <button type="button" className="quiet-action" onClick={() => show(true)}>
                 Read it in one piece
               </button>
             )}
