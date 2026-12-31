@@ -75,6 +75,9 @@ export function Sidebar({ platform, activeSection, activeTopic, onNavigate }: Si
         <Link to={`/${platform.id}/drill`} onClick={onNavigate} className={shortcut}>
           Quick drill
         </Link>
+        <Link to={`/${platform.id}/mock`} onClick={onNavigate} className={shortcut}>
+          Mock interview
+        </Link>
         {platform.exercises.length > 0 && (
           <Link to={`/${platform.id}/exercises`} onClick={onNavigate} aria-current={activeSection === 'exercises' ? 'page' : undefined} className={shortcut}>
             Exercises

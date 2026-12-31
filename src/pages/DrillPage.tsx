@@ -1,7 +1,8 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { findTopic } from '../content';
 import type { Platform } from '../content/types';
-import { CheckIcon, ChevronLeft, ChevronRight, ClockIcon } from '../components/Icons';
+import { ChevronLeft, ChevronRight, ClockIcon } from '../components/Icons';
+import { Checklist, RATE_TONES, RateButton } from '../components/Checklist';
 import { FollowUps } from '../components/FollowUps';
 import { ReadinessPanel } from '../components/Readiness';
 import { ShareSet } from '../components/ShareSet';
@@ -128,6 +129,7 @@ function DrillStart({ platform }: { platform: Platform }) {
           {spoken.map(([to, title, text]) => (
             <StartRow key={to} to={`/${platform.id}/drill?${to}`} title={title} text={text} featured={quizzes === 0 && to === spoken[0][0]} />
           ))}
+          <StartRow to={`/${platform.id}/mock`} title="Mock interview" text="20 or 30 minutes with follow-ups, code and a story, then a score sheet" />
         </ul>
       </section>
 
@@ -513,55 +515,12 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
   );
 }
 
-const TONES: Record<DrillResult, string> = {
-  missed: 'bg-rose-100 text-rose-900 hover:bg-rose-200 dark:bg-rose-900/60 dark:text-rose-50 dark:hover:bg-rose-900',
-  almost: 'bg-amber-100 text-amber-900 hover:bg-amber-200 dark:bg-amber-900/60 dark:text-amber-50 dark:hover:bg-amber-900',
-  got: 'bg-emerald-100 text-emerald-900 hover:bg-emerald-200 dark:bg-emerald-900/60 dark:text-emerald-50 dark:hover:bg-emerald-900',
-};
-
 /** What the ticks add up to, in the same three steps as everywhere else in the drill. */
 const VERDICT: Record<DrillResult, string> = {
   missed: 'Counts as missed, back tomorrow',
   almost: 'Almost, back in two days',
   got: 'A good answer',
 };
-
-/** The points of a strong answer, to tick after speaking. */
-function Checklist({ points, ticked, onToggle }: { points: string[]; ticked: number[]; onToggle: (index: number) => void }) {
-  return (
-    <section aria-labelledby="checklist">
-      <h2 id="checklist" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-        Which of these did you say?
-      </h2>
-      <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">Be strict: an interviewer only counts what they heard.</p>
-      <ul className="card mt-3 divide-y divide-slate-100 dark:divide-slate-800">
-        {points.map((point, index) => {
-          const on = ticked.includes(index);
-          return (
-            <li key={point}>
-              <button type="button" role="checkbox" aria-checked={on} aria-keyshortcuts={String(index + 1)} onClick={() => onToggle(index)} className="flex min-h-14 w-full items-center gap-3.5 px-4 py-3 text-left sm:px-5">
-                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${on ? 'bg-emerald-600 text-white' : 'border-2 border-slate-400 dark:border-slate-500'}`}>
-                  {on && <CheckIcon width={16} height={16} strokeWidth={3.5} />}
-                </span>
-                <span className="min-w-0 flex-1 leading-snug text-slate-800 dark:text-slate-200">
-                  <InlineCode text={point} />
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-function RateButton({ tone, shortcut, onClick, children }: { tone: DrillResult; shortcut: string; onClick: () => void; children: string }) {
-  return (
-    <button type="button" onClick={onClick} aria-keyshortcuts={shortcut} className={`min-h-14 rounded-xl px-2 text-base font-semibold transition-colors ${TONES[tone]}`}>
-      {children}
-    </button>
-  );
-}
 
 function Timer() {
   const [left, setLeft] = useState(SECONDS);
@@ -668,7 +627,7 @@ function Summary({ platform, set, answers, onAgain }: { platform: Platform; set:
                       {due > 0 && ` · back ${relativeDayInline(due)}`}
                     </span>
                   </span>
-                  <span className={`chip shrink-0 ${TONES[result]}`}>{points ? `${points[0]} of ${points[1]} points` : result === 'missed' ? 'Missed' : 'Almost'}</span>
+                  <span className={`chip shrink-0 ${RATE_TONES[result]}`}>{points ? `${points[0]} of ${points[1]} points` : result === 'missed' ? 'Missed' : 'Almost'}</span>
                 </Link>
               </li>
             );

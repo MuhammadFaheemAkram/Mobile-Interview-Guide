@@ -7,6 +7,7 @@ import { InlineCode, primaryButton, quietButton, secondaryButton } from '../comp
 import { dayOf, relativeDayInline } from '../lib/day';
 import { usePageMeta } from '../lib/meta';
 import { Link, navigate, useRoute } from '../lib/router';
+import { useScreenOn } from '../lib/screen';
 import { dropRound, getActiveRound, roundTime, saveRound, startRound, updateRound, useActiveRound, usePlan, useRounds, type ActiveRound, type RoundResult } from '../lib/storage';
 import { Markdown } from '../markdown/lazy';
 import { pageText } from '../site';
@@ -78,6 +79,14 @@ function RoundIndex({ platform, cases }: { platform: Platform; cases: TopicRef[]
       <h1 className={`mt-3 text-[2rem] leading-tight sm:text-[2.625rem] ${heading}`}>Timed design round</h1>
       <p className="mt-3 lede">
         One question and {ROUND_MINUTES} minutes, like the real interview. The clock moves you through six steps while you type notes. The sample answer stays hidden until you stop, and then you score yourself against it.
+      </p>
+
+      <p className={`mt-3 leading-relaxed ${muted}`}>
+        Prefer many short questions?{' '}
+        <Link to={`/${platform.id}/mock`} className="text-link">
+          Take a mock interview
+        </Link>{' '}
+        of 20 or 30 minutes.
       </p>
 
       {running ? (
@@ -235,32 +244,6 @@ function RoundRun({ platform, refInfo, active }: { platform: Platform; refInfo: 
     );
   }
   return <RoundClock refInfo={refInfo} active={active} round={round} failed={failed} />;
-}
-
-/** Keeps the screen on while the clock runs: people draw on paper for minutes. Not every browser can. */
-function useScreenOn(on: boolean) {
-  useEffect(() => {
-    if (!on || !('wakeLock' in navigator)) return;
-    let lock: WakeLockSentinel | null = null;
-    let stopped = false;
-    const ask = () => {
-      if (document.visibilityState !== 'visible') return;
-      navigator.wakeLock.request('screen').then(
-        (next) => {
-          if (stopped) void next.release();
-          else lock = next;
-        },
-        () => undefined,
-      );
-    };
-    ask();
-    document.addEventListener('visibilitychange', ask);
-    return () => {
-      stopped = true;
-      document.removeEventListener('visibilitychange', ask);
-      void lock?.release();
-    };
-  }, [on]);
 }
 
 function RoundClock({ refInfo, active, round, failed }: { refInfo: TopicRef; active: ActiveRound; round: Round | null; failed: boolean }) {

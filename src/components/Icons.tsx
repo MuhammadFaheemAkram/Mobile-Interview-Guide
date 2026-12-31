@@ -114,6 +114,22 @@ export const LayersIcon = (p: IconProps) => (
     <path d="M3 13l9 5 9-5" />
   </Icon>
 );
+export const PlayIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M8 5.5v13l10.5-6.5z" fill="currentColor" />
+  </Icon>
+);
+export const PauseIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M9 6v12M15 6v12" strokeWidth={3} />
+  </Icon>
+);
+export const MicIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="9" y="3" width="6" height="11" rx="3" />
+    <path d="M5.5 11.5a6.5 6.5 0 0013 0M12 18v3" />
+  </Icon>
+);
 export const LogoMark = (p: IconProps) => (
   <svg viewBox="0 0 64 64" width="28" height="28" aria-hidden="true" {...p}>
     <rect width="64" height="64" rx="14" fill="#0468D7" />

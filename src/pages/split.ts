@@ -9,6 +9,7 @@ export const MustKnowPage = splitPage(() => import('./MustKnowPage').then((modul
 export const ComparePage = splitPage(() => import('./ComparePage').then((module) => module.ComparePage));
 export const CompareIndexPage = splitPage(() => import('./ComparePage').then((module) => module.CompareIndexPage));
 export const RoundPage = splitPage(() => import('./RoundPage').then((module) => module.RoundPage));
+export const MockPage = splitPage(() => import('./MockPage').then((module) => module.MockPage));
 export const MixPage = splitPage(() => import('./MixPage').then((module) => module.MixPage));
 export const ExercisesPage = splitPage(() => import('./ExercisesPage').then((module) => module.ExercisesPage));
 export const ExercisePage = splitPage(() => import('./ExercisePage').then((module) => module.ExercisePage));
@@ -19,10 +20,12 @@ export function preloadPage(segments: string[]): Promise<unknown> {
   const [first, second] = segments;
   if (segments.length === 1 && first === 'plan') return PlanPage.preload();
   if (segments.length === 1 && first === 'today') return MixPage.preload();
+  if (segments.length === 1 && first === 'mock') return MockPage.preload();
   if (segments.length === 1 && first === 'progress') return ProgressPage.preload();
   if (first === 'paths') return segments.length === 2 ? PathPage.preload() : PathsIndexPage.preload();
   if (first === 'compare') return segments.length === 2 ? ComparePage.preload() : CompareIndexPage.preload();
   if (segments.length === 2 && (second === 'drill' || second === 'shared')) return DrillPage.preload();
+  if (segments.length === 2 && second === 'mock') return MockPage.preload();
   if (segments.length === 2 && second === 'round') return RoundPage.preload();
   if (second === 'exercises') return segments.length === 3 ? ExercisePage.preload() : ExercisesPage.preload();
   if (segments.length === 2 && second === 'must-know') return MustKnowPage.preload();

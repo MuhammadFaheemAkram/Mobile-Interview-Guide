@@ -95,6 +95,10 @@ export function useLastRead() {
   return lastRead.use();
 }
 
+export function getLastRead() {
+  return lastRead.get();
+}
+
 export function rememberTopic(platformId: string, topicId: string) {
   if (lastRead.get()[platformId] === topicId) return;
   lastRead.set((previous) => ({ ...previous, [platformId]: topicId }));
@@ -354,6 +358,10 @@ export function usePlan() {
   return plan.use();
 }
 
+export function getPlan() {
+  return plan.get();
+}
+
 export function startPlan(input: PlanInput) {
   const next = buildPlan(input);
   if (next) plan.set(next);
@@ -406,6 +414,10 @@ const myPath = createStore<MyPath | null>('mig.path', null);
 
 export function useMyPath() {
   return myPath.use();
+}
+
+export function getMyPath() {
+  return myPath.get();
 }
 
 export function startPath(choice: PathChoice) {
@@ -483,7 +495,7 @@ export function dropRound() {
 }
 
 /** Time on the clock of a round, in ms. */
-export const roundTime = (round: ActiveRound, now = Date.now()) => round.used + (round.since === null ? 0 : Math.max(0, now - round.since));
+export const roundTime = (round: Pick<ActiveRound, 'used' | 'since'>, now = Date.now()) => round.used + (round.since === null ? 0 : Math.max(0, now - round.since));
 
 export interface RoundResult {
   at: number;
@@ -511,6 +523,108 @@ export function saveRound(topic: string, result: RoundResult) {
   if (item) tickPlanItem(item.id, true);
 }
 
+// ---- Mock interview -------------------------------------------------------------------------
+
+export type MockKind = 'warm' | 'main' | 'code' | 'story';
+export type MockPart = 'answers' | 'follow' | 'code' | 'story';
+
+interface MockQuestion {
+  id: string;
+  /** Topic id. */
+  topic: string;
+  number?: number;
+  text: string;
+}
+
+/** One question of an interview with its follow-ups, and what the reader did with them. Lists by part: the question first, then each follow-up. */
+export interface MockItem extends MockQuestion {
+  kind: MockKind;
+  /** What the clock allows for all of it. */
+  minutes: number;
+  next: MockQuestion[];
+  /** Time taken by each part, in ms. */
+  spent: number[];
+  notes: string;
+  /** Points of the checklist that the answer had, by their place. */
+  ticks: number[];
+  /** How close each part was, where there is no checklist. */
+  rates: (DrillResult | null)[];
+  /** Code questions: the text of the option, or the line. */
+  pick?: string | number;
+  right?: boolean;
+}
+
+/** The interview that is going on, or the last one. A reload keeps it. Recordings are apart, see src/lib/voice.ts. */
+export interface Mock {
+  /** When it started, in ms. Its recordings carry the same number. */
+  id: number;
+  track: string;
+  length: 20 | 30;
+  /** Talking, then checking the answers, then the score. */
+  phase: 'talk' | 'check' | 'done';
+  items: MockItem[];
+  /** The question on the screen, or the last one asked. */
+  at: number;
+  /** 0 for the question itself, then its follow-ups. */
+  part: number;
+  /** Time on the clock when this part began, in ms. */
+  mark: number;
+  /** The clock, as in the design round. */
+  used: number;
+  since: number | null;
+  seen: number;
+  /** The answer being checked. */
+  view: number;
+}
+
+const mock = createStore<Mock | null>('mig.mock', null);
+
+export function useMock() {
+  return mock.use();
+}
+
+export function getMock() {
+  return mock.get();
+}
+
+export function startMock(id: number, track: string, length: Mock['length'], items: MockItem[]) {
+  const now = Date.now();
+  mock.set({ id, track, length, phase: 'talk', items, at: 0, part: 0, mark: 0, used: 0, since: now, seen: now, view: 0 });
+}
+
+export function updateMock(change: Partial<Mock> | ((mock: Mock) => Partial<Mock>)) {
+  mock.set((current) => (current ? { ...current, ...(typeof change === 'function' ? change(current) : change) } : current));
+}
+
+export function updateMockItem(index: number, change: Partial<MockItem>) {
+  updateMock((current) => ({ items: current.items.map((item, at) => (at === index ? { ...item, ...change } : item)) }));
+}
+
+export function dropMock() {
+  mock.set(null);
+}
+
+export interface MockResult {
+  at: number;
+  length: number;
+  /** Out of 100. */
+  score: number;
+  parts: Partial<Record<MockPart, [got: number, of: number]>>;
+  reached: [number, number];
+}
+
+const MOCKS_KEPT = 10;
+/** Finished interviews by track, the newest first. */
+const mocks = createStore<Record<string, MockResult[]>>('mig.mocks', {});
+
+export function useMocks() {
+  return mocks.use();
+}
+
+export function saveMock(track: string, result: MockResult) {
+  mocks.set((previous) => ({ ...previous, [track]: [result, ...(previous[track] ?? [])].slice(0, MOCKS_KEPT) }));
+}
+
 // ---- Save and restore -----------------------------------------------------------------------
 
 export interface Backup {
@@ -525,6 +639,8 @@ export interface Backup {
   plan: Plan | null;
   /** Missing in files saved before the timed round existed. */
   rounds?: RoundHistory;
+  /** Missing in files saved before mock interviews existed. */
+  mocks?: Record<string, MockResult[]>;
   /** Missing in files saved before career paths existed. */
   path?: MyPath | null;
   builds?: Record<string, number>;
@@ -546,6 +662,7 @@ export function createBackup(): Backup {
     quiz: quick.get(),
     plan: plan.get(),
     rounds: rounds.get(),
+    mocks: mocks.get(),
     path: myPath.get(),
     builds: builds.get(),
     steps: stepProgress.get(),
@@ -585,6 +702,11 @@ const isRound = (value: unknown): value is RoundResult =>
   isCount(value.of) &&
   Array.isArray(value.notes) &&
   value.notes.every((note) => typeof note === 'string');
+
+const isPair = (value: unknown): value is [number, number] => Array.isArray(value) && value.length === 2 && value.every(isNumber);
+
+const isMockResult = (value: unknown): value is MockResult =>
+  isRecord(value) && isNumber(value.at) && isNumber(value.length) && isNumber(value.score) && isRecord(value.parts) && Object.values(value.parts).every(isPair) && isPair(value.reached);
 
 const isStepProgress = (value: unknown): value is StepProgress =>
   isRecord(value) && Number.isInteger(value.step) && (value.step as number) >= 0 && isNumber(value.at) && isRecord(value.answers) && Object.values(value.answers).every((right) => typeof right === 'boolean');
@@ -658,6 +780,7 @@ export function readBackup(text: string): Backup | null {
     quiz: { cards: pick(quizState.cards, isCard), log: pick(quizState.log, isNumber) },
     plan: isPlan(data.plan) ? data.plan : null,
     rounds: pick(data.rounds, (value): value is RoundResult[] => Array.isArray(value) && value.length > 0 && value.every(isRound)),
+    mocks: pick(data.mocks, (value): value is MockResult[] => Array.isArray(value) && value.length > 0 && value.every(isMockResult)),
     path: isMyPath(data.path) ? data.path : null,
     builds: pick(data.builds, isNumber),
     steps: pick(data.steps, isStepProgress),
@@ -689,14 +812,17 @@ export function restoreBackup(backup: Backup) {
   };
   drill.set(joined(backup.drill));
   quick.set(joined(backup.quiz));
-  rounds.set((here) => {
+  /** Both lists, the newest first. */
+  const merged = <T extends { at: number }>(saved: Record<string, T[]> | undefined, kept: number) => (here: Record<string, T[]>) => {
     const next = { ...here };
-    for (const [topic, saved] of Object.entries(backup.rounds ?? {})) {
-      const own = next[topic] ?? [];
-      next[topic] = [...own, ...saved.filter((round) => !own.some((other) => other.at === round.at))].sort((a, b) => b.at - a.at).slice(0, ROUNDS_KEPT);
+    for (const [key, list] of Object.entries(saved ?? {})) {
+      const own = next[key] ?? [];
+      next[key] = [...own, ...list.filter((entry) => !own.some((other) => other.at === entry.at))].sort((a, b) => b.at - a.at).slice(0, kept);
     }
     return next;
-  });
+  };
+  rounds.set(merged(backup.rounds, ROUNDS_KEPT));
+  mocks.set(merged(backup.mocks, MOCKS_KEPT));
   const current = plan.get();
   if (backup.plan && (!current || backup.plan.created > current.created)) plan.set(backup.plan);
   builds.set((here) => {

@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { findTopic, platforms } from '../content';
+import { findPlatform, findTopic, platforms } from '../content';
 import { plural, today } from '../lib/day';
 import { Link } from '../lib/router';
-import { dueCards, useDrill, useLastRead, useQuick } from '../lib/storage';
+import { dueCards, useDrill, useLastRead, useMock, useQuick } from '../lib/storage';
 import { MIX, useFollowedTracks, useOpenExercise, useOpenSteps } from '../lib/today';
 import { exercisePath } from './ExerciseLinks';
 import { ChevronRight } from './Icons';
@@ -75,6 +75,8 @@ function NextRows() {
   const steps = useOpenSteps();
   const code = useOpenExercise();
   const { view } = useMyView();
+  const mock = useMock();
+  const interview = findPlatform(mock?.track);
   const spoken = platforms.map((platform) => ({ platform, count: dueCards(drill, platform.id).length })).filter(({ count }) => count > 0);
   const most = spoken.sort((a, b) => b.count - a.count)[0];
   const rows: { key: string; to: string; badge: ReactNode; title: string; note: string }[] = [];
@@ -82,6 +84,7 @@ function NextRows() {
     const ref = findTopic(id);
     if (ref && rows.length < ROWS && !rows.some((row) => row.key === id)) rows.push({ key, to: `/${id}`, badge: <TrackBadge platform={ref.platform} size="sm" />, title: ref.topic.title, note });
   };
+  if (mock && mock.phase !== 'done' && interview) rows.push({ key: 'mock', to: `/${interview.id}/mock`, badge: <TrackBadge platform={interview} size="sm" />, title: `${interview.name} mock interview`, note: mock.phase === 'talk' ? `Open at question ${mock.at + 1} of ${mock.items.length}` : 'Your answers are waiting to be checked' });
   if (steps) add(steps.ref.topic.id, steps.ref.topic.id, steps.step === steps.of ? 'Only the last part is left' : `Step ${steps.step + 1} of ${steps.of}`);
   if (code) rows.push({ key: 'exercise', to: exercisePath(code.platform.id, code.exercise.id), badge: <TrackBadge platform={code.platform} size="sm" />, title: code.exercise.title, note: 'Exercise, your code is kept' });
   if (view?.next) add(view.next.topic.id, view.next.topic.id, `Next on your career path, stage ${view.current?.number} of ${view.stages.length}`);

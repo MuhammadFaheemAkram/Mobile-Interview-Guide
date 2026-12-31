@@ -98,7 +98,7 @@ function checkMustKnow(track) {
   const files = new Map();
   for (const folder of fs.readdirSync(path.join(root, track), { withFileTypes: true })) {
     if (!folder.isDirectory()) continue;
-    if (['drill', 'must-know', 'shared', 'round'].includes(plain(folder.name))) problems.push(`${track}/${folder.name}: this address belongs to a page of the site, rename the folder`);
+    if (['drill', 'must-know', 'shared', 'mock', 'round'].includes(plain(folder.name))) problems.push(`${track}/${folder.name}: this address belongs to a page of the site, rename the folder`);
     for (const name of fs.readdirSync(path.join(root, track, folder.name))) {
       files.set(`${plain(folder.name)}/${plain(name)}`, path.join(root, track, folder.name, name));
     }

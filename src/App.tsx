@@ -11,7 +11,7 @@ import { PlatformPage } from './pages/PlatformPage';
 import { SectionPage } from './pages/SectionPage';
 import { TopicPage } from './pages/TopicPage';
 import { NotFound } from './pages/NotFound';
-import { CompareIndexPage, ComparePage, DrillPage, ExercisePage, ExercisesPage, MixPage, MustKnowPage, PathPage, PathsIndexPage, PlanPage, ProgressPage, RoundPage } from './pages/split';
+import { CompareIndexPage, ComparePage, DrillPage, ExercisePage, ExercisesPage, MixPage, MockPage, MustKnowPage, PathPage, PathsIndexPage, PlanPage, ProgressPage, RoundPage } from './pages/split';
 
 export default function App() {
   const route = useRoute();
@@ -47,6 +47,7 @@ export default function App() {
   else if (route.path === '/plan') page = <PlanPage />;
   else if (route.path === '/progress') page = <ProgressPage />;
   else if (route.path === '/today') page = <MixPage />;
+  else if (route.path === '/mock') page = <MockPage />;
   else if (route.path === '/paths' && paths.length > 0) page = <PathsIndexPage />;
   else if (route.segments.length === 2 && platformId === 'paths' && findPath(sectionSlug)) page = <PathPage key={sectionSlug} slug={sectionSlug} />;
   else if (route.path === '/compare' && comparisons.length > 0) page = <CompareIndexPage />;
@@ -55,6 +56,7 @@ export default function App() {
   else if (route.segments.length === 1) page = <PlatformPage platform={platform} />;
   else if (route.segments.length === 2 && sectionSlug === 'drill' && platform.sections.length > 0) page = <DrillPage key={platform.id} platform={platform} />;
   else if (route.segments.length === 2 && sectionSlug === 'shared' && platform.sections.length > 0) page = <DrillPage key={`${platform.id}-shared`} platform={platform} shared />;
+  else if (route.segments.length === 2 && sectionSlug === 'mock' && platform.sections.length > 0) page = <MockPage platform={platform} />;
   else if (route.segments.length === 2 && sectionSlug === 'round' && roundTracks.includes(platform)) page = <RoundPage platform={platform} />;
   else if (route.segments.length === 2 && sectionSlug === 'must-know' && platform.critical.length > 0) page = <MustKnowPage key={platform.id} platform={platform} />;
   else if (route.segments.length === 2 && sectionSlug === 'exercises' && platform.exercises.length > 0) page = <ExercisesPage platform={platform} />;
@@ -64,8 +66,8 @@ export default function App() {
   else notFound = true;
   if (notFound) page = <NotFound />;
 
-  // The drill, an exercise and the timed round are quiet pages with one thing to do.
-  const focused = route.path === '/today' || Boolean(exercise) || Boolean(platform && ['drill', 'shared', 'round'].includes(sectionSlug ?? ''));
+  // The drill, an exercise, the mock interview and the timed round are quiet pages with one thing to do.
+  const focused = route.path === '/today' || route.path === '/mock' || Boolean(exercise) || Boolean(platform && ['drill', 'shared', 'mock', 'round'].includes(sectionSlug ?? ''));
   const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound && !focused);
 
   return (

@@ -8,10 +8,10 @@ export function useReadiness(platform: Platform): Readiness {
 }
 
 /** The score as a ring with its number inside. */
-export function ReadinessRing({ score, size = 104 }: { score: number; size?: number }) {
+export function ReadinessRing({ score, size = 104, label = 'Readiness' }: { score: number; size?: number; label?: string }) {
   const length = 2 * Math.PI * 42;
   return (
-    <span className="readiness-ring" style={{ width: size, height: size }} role="img" aria-label={`Readiness ${score} of 100`}>
+    <span className="readiness-ring" style={{ width: size, height: size }} role="img" aria-label={`${label} ${score} of 100`}>
       <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden="true">
         <circle cx="50" cy="50" r="42" className="readiness-ring__track" />
         {score > 0 && <circle cx="50" cy="50" r="42" className="readiness-ring__value"  strokeDasharray={length} strokeDashoffset={length * (1 - score / 100)} />}

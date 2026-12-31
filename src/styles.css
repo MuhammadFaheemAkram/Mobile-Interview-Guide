@@ -757,6 +757,13 @@ pre {
 .quiz-option--open:hover .quiz-option__mark {
   @apply bg-brand-600 text-white;
 }
+/* Chosen, and not checked yet. */
+.quiz-option--chosen {
+  @apply border-brand-700 ring-1 ring-brand-700 dark:border-brand-300 dark:ring-brand-300;
+}
+.quiz-option--chosen .quiz-option__mark {
+  @apply bg-brand-700 text-white dark:bg-brand-600;
+}
 .quiz-option__tag {
   @apply mb-1 block text-sm font-extrabold;
 }
@@ -1431,4 +1438,10 @@ pre {
   .article .reveal {
     break-inside: avoid;
   }
+}
+
+/* The place in a recording. Its thumb is large enough for a finger. */
+.voice-range {
+  @apply h-11 min-w-0 flex-1 cursor-pointer bg-transparent;
+  accent-color: var(--accent);
 }

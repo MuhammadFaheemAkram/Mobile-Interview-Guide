@@ -62,6 +62,7 @@ export function PlatformPage({ platform }: { platform: Platform }) {
       : [`/plan?track=${platform.id}`, 'Make a plan', 'Say how many days you have and get a list for each one.'],
     [`/${platform.id}/must-know`, 'What you must know', `${mustKnow.length} topics and ${platform.critical.length} questions, most important first.`],
     [`/${platform.id}/drill`, 'Quick drill', due > 0 ? `${plural(due, 'question is', 'questions are')} back today.` : 'Tap the right answer, find the bug, or say it out loud. Earn stars and a readiness score.'],
+    [`/${platform.id}/mock`, 'Mock interview', '20 or 30 minutes out loud, with follow-ups. A score sheet at the end.'],
     ...(written ? [[`/${platform.id}/exercises`, 'Write it and run it', solved ? `${solved} of ${written} exercises solved.` : `${written} exercises. Your code runs on the page and is checked at once.`] as [string, string, string]] : []),
   ];
 

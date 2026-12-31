@@ -106,13 +106,12 @@ export function QuestionView({ question, pick, onPick, line, onLine, inPage = fa
 /** "It doesn't compile" is a sentence between outputs, so it reads like one. */
 const isSentence = (text: string) => /^(It|Nothing|The program|An error)\b/.test(text) && !text.includes('\n');
 
+export function OptionText({ text, output }: { text: string; output: boolean }) {
+  return output && !isSentence(text) ? <code className="block whitespace-pre-wrap break-words font-mono text-[0.92em] leading-relaxed">{text}</code> : <InlineCode text={text} />;
+}
+
 function OptionCard({ option, letter, keys, output, state, picked, onPick }: { option: QuizOption; letter: string; keys: boolean; output: boolean; state: 'open' | 'right' | 'picked' | 'other'; picked: boolean; onPick: () => void }) {
-  const text =
-    output && !isSentence(option.text) ? (
-      <code className="block whitespace-pre-wrap break-words font-mono text-[0.92em] leading-relaxed">{option.text}</code>
-    ) : (
-      <InlineCode text={option.text} />
-    );
+  const text = <OptionText text={option.text} output={output} />;
   if (state === 'open') {
     return (
       <button type="button" onClick={onPick} aria-keyshortcuts={keys ? letter : undefined} className="quiz-option quiz-option--open">

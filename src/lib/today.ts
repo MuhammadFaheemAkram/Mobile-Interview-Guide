@@ -5,7 +5,7 @@ import type { Platform, TopicRef } from '../content/types';
 import type { QuickQuestion } from '../content/quiz';
 import { dayOf, today } from './day';
 import { pickQuick } from './quick';
-import { dueCards, getQuick, useAttempts, useDone, useDrill, useLastRead, useMyPath, usePlan, useQuick, useStepProgress, type DrillState, type MyPath, type StepProgress } from './storage';
+import { dueCards, getDrill, getLastRead, getMyPath, getPlan, getQuick, useAttempts, useDone, useDrill, useLastRead, useMyPath, usePlan, useQuick, useStepProgress, type DrillState, type MyPath, type StepProgress } from './storage';
 import type { Plan } from './plan';
 
 /** About five minutes of quick questions. */
@@ -26,6 +26,9 @@ export function followedTracks(plan: Plan | null, drill: DrillState, quick: Dril
   const ids = new Set([...(plan ? [plan.track] : []), ...recent, ...(findPath(path?.slug)?.tracks ?? []), ...Object.keys(lastRead)]);
   return [...ids].flatMap((id) => platforms.find((platform) => platform.id === id && platform.critical.length > 0) ?? []).slice(0, TRACKS_IN_MIX);
 }
+
+/** The same outside a component, as it stands now. */
+export const followedNow = (): Platform[] => followedTracks(getPlan(), getDrill(), getQuick(), getLastRead(), getMyPath());
 
 export function useFollowedTracks(): Platform[] {
   return followedTracks(usePlan(), useDrill(), useQuick(), useLastRead(), useMyPath());

@@ -154,6 +154,15 @@ cases:                  # the two design cases asked most often, the likelier on
 - Copy the question word for word, without its `Q` number. If you reword a question in a topic, change it here too: `npm run check:content` fails and names the line.
 - A critical question appears on its own in the drill, so it must make sense without the page around it, and its answer should be something a person can say in 90 seconds.
 
+## What a mock interview asks
+
+`/<track>/mock` builds an interview from what is there, so a new track has one as soon as it has critical questions, follow-ups, checklists and code questions. The rules are in `src/lib/mock.ts`:
+
+- **Warm-up:** a short, basic question from the first 60 critical ones.
+- **Big questions:** critical questions from different sections, each with its first two follow-ups. The higher ones come more often, and what was answered in the last week waits.
+- **Code:** one of the code questions.
+- **Story:** a question from the track's behavioural page (`behavioral-star` or `behavioral-questions-with-star`) that asks for something the reader did, like "Tell me about…". Without its own checklist it gets a general one. System design has no such page and asks a story of another track.
+
 ## Follow-up questions
 
 `_follow-ups.yaml`, next to `_must-know.yaml`, says what an interviewer asks after each critical question. The reader opens them under the question on its page, and one after the other in the drill.

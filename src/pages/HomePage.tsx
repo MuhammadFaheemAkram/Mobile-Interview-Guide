@@ -85,6 +85,13 @@ export function HomePage() {
         <h2 id="how-heading" className="section-title">
           How the guide works
         </h2>
+        <p className="mt-3 max-w-[42rem] leading-relaxed text-slate-600 dark:text-slate-300">
+          Want to know where you stand?{' '}
+          <Link to="/mock" className="text-link">
+            Take a mock interview
+          </Link>{' '}
+          in any track, 20 or 30 minutes long.
+        </p>
         <dl className="mt-8 grid gap-8 md:grid-cols-3 md:gap-12">
           {HOME_FEATURES.map(({ title, text }) => (
             <div key={title}>

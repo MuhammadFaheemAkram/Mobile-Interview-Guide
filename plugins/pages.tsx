@@ -189,6 +189,7 @@ function pagesOf(content: Content, base: string): Page[] {
     </Listing>,
   );
   render({ path: '/plan', ...pageText.plan, image: image() }, <Listing title={pageText.plan.title} text={pageText.plan.description} />);
+  render({ path: '/mock', ...pageText.mock, image: image() }, <Listing title={pageText.mock.title} text={pageText.mock.description} />);
   render({ path: '/today', ...pageText.today, image: image() }, <Listing title={pageText.today.title} text={pageText.today.description} />);
   render({ path: '/progress', ...pageText.progress, image: image() }, <Listing title={pageText.progress.title} text={pageText.progress.description} />);
 
@@ -344,6 +345,9 @@ function pagesOf(content: Content, base: string): Page[] {
           <li>
             <a href={link(`/${platform.id}/drill`)}>Quick drill</a>
           </li>
+          <li>
+            <a href={link(`/${platform.id}/mock`)}>Mock interview</a>
+          </li>
           {platform.exercises.length > 0 && (
             <li>
               <a href={link(`/${platform.id}/exercises`)}>Exercises that run on the page</a>
@@ -448,6 +452,9 @@ function pagesOf(content: Content, base: string): Page[] {
           </div>,
         );
     }
+
+    const interview = pageText.mockOf(platform.name);
+    render({ path: `/${platform.id}/mock`, ...interview, image: common.image }, <Listing title={interview.title} text={interview.description} />);
 
     const rounds = topics.filter((topic) => topic.round);
     if (rounds.length) {

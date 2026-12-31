@@ -37,6 +37,14 @@ export const pageText = {
     title: `${track} quiz and quick drill`,
     description: `Test yourself on ${track} interview questions: a quick quiz marked at once, code questions where you find the bug, and a spoken drill with a checklist. Earn stars for each topic and a readiness score.`,
   }),
+  mock: {
+    title: 'Mock interview, 20 or 30 minutes',
+    description: 'A mock interview you take alone: a warm-up, big questions with follow-ups, code and a story, against the clock. No answers until the end, then a score sheet and what to read next. Recording your voice is optional and stays on your device.',
+  },
+  mockOf: (track: string) => ({
+    title: `${track} mock interview`,
+    description: `A ${track} mock interview you take alone, in 20 or 30 minutes: a warm-up, big questions with follow-ups, code and a story. Then check your answers and see your score and what to read next.`,
+  }),
   round: {
     title: 'Timed system design round',
     description: 'Practise a 45-minute system design interview. A clock moves you through six steps, you type your notes, then score them against what a mid-level, senior and staff answer covers.',

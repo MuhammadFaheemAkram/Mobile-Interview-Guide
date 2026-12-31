@@ -6,14 +6,16 @@ import { Week } from '../components/Week';
 import { dayLabel, dayOf, isoDay, plural, today } from '../lib/day';
 import { usePageMeta } from '../lib/meta';
 import { pageText } from '../site';
-import { createBackup, readBackup, restoreBackup, useBuilds, useDone, useDrill, useMyPath, usePlan, useQuick, useRounds, type Backup } from '../lib/storage';
+import { createBackup, readBackup, restoreBackup, useBuilds, useDone, useDrill, useMyPath, usePlan, useQuick, useMocks, useRounds, type Backup } from '../lib/storage';
 
-function describe(backup: Pick<Backup, 'done' | 'drill' | 'quiz' | 'plan' | 'rounds' | 'path' | 'builds'>): string {
+function describe(backup: Pick<Backup, 'done' | 'drill' | 'quiz' | 'plan' | 'rounds' | 'mocks' | 'path' | 'builds'>): string {
   const parts = [plural(Object.keys(backup.done).length, 'topic') + ' done', plural(Object.keys(backup.drill.cards).length, 'spoken answer')];
   const marked = Object.keys(backup.quiz?.cards ?? {}).length;
   if (marked) parts.push(plural(marked, 'quiz answer'));
   const practised = Object.values(backup.rounds ?? {}).reduce((sum, list) => sum + list.length, 0);
   if (practised) parts.push(plural(practised, 'design round'));
+  const interviews = Object.values(backup.mocks ?? {}).reduce((sum, list) => sum + list.length, 0);
+  if (interviews) parts.push(plural(interviews, 'mock interview'));
   const projects = Object.keys(backup.builds ?? {}).length;
   if (projects) parts.push(plural(projects, 'project'));
   const path = findPath(backup.path?.slug);
@@ -31,12 +33,13 @@ export function ProgressPage() {
   const quiz = useQuick();
   const plan = usePlan();
   const rounds = useRounds();
+  const mocks = useMocks();
   const path = useMyPath();
   const builds = useBuilds();
   const input = useRef<HTMLInputElement>(null);
   const [found, setFound] = useState<Backup | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const empty = Object.keys(done).length === 0 && Object.keys(drill.cards).length === 0 && Object.keys(quiz.cards).length === 0 && Object.keys(rounds).length === 0 && Object.keys(builds).length === 0 && !plan && !path;
+  const empty = Object.keys(done).length === 0 && Object.keys(drill.cards).length === 0 && Object.keys(quiz.cards).length === 0 && Object.keys(rounds).length === 0 && Object.keys(mocks).length === 0 && Object.keys(builds).length === 0 && !plan && !path;
 
   const save = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(createBackup())], { type: 'application/json' }));
@@ -71,13 +74,13 @@ export function ProgressPage() {
         There is no account. Your progress stays in this browser, so a new phone or a cleared browser starts empty. Save a copy now and then, and restore it anywhere.
       </p>
       <p className="mt-4 font-semibold text-slate-900 dark:text-slate-100">
-        {empty ? 'Nothing to save on this device yet.' : `On this device: ${describe({ done, drill, quiz, plan, rounds, path, builds })}.`}
+        {empty ? 'Nothing to save on this device yet.' : `On this device: ${describe({ done, drill, quiz, plan, rounds, mocks, path, builds })}.`}
       </p>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <section className="card flex flex-col p-5">
           <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Save a copy</h3>
-          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Downloads one small file with your finished topics, quiz and drill answers, design rounds, plan, career path and reading settings.</p>
+          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Downloads one small file with your finished topics, quiz and drill answers, design rounds, mock interview scores, plan, career path and reading settings.</p>
           <button type="button" className={`${primaryButton} mt-auto`} disabled={empty} onClick={save}>
             Save progress
           </button>

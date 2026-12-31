@@ -35,6 +35,12 @@ A step is one part of a page, a thin line, and one question. Marks on top show h
 
 The task stands on the left and the work on the right. On a phone the work follows the task. The editor is quiet: the colours of the code blocks, line numbers, one blue button. The answer to a run starts with a verdict in words, then shows the reader's own result, then each case by name. Only the first failed case is open. Hints come one by one, and the full answer stays closed until it is asked for or the exercise is solved.
 
+## Mock interview
+
+The question is the largest thing on the page, with the clock and one button. Nothing says whether an answer was right until the talk is over. The bar on top has one piece for each question, as wide as its minutes. When the time is short, the page says so in words and never cuts anybody off. Then each answer is checked on its own screen: the recording and the notes stand beside the points of a strong answer, on a phone above them. The score sheet starts with a sentence, not with the number.
+
+The microphone is an offer. The browser asks for it only when the reader switches it on, a green bar shows that it hears them, and without it every screen works the same.
+
 ## Home and progress
 
 A first visit sees what the site is for. After that the same place holds today: what is due, one button for a five-minute mix, the days practised this week, and where the reader stopped. It counts what was done and never what was missed: no streak to lose.
