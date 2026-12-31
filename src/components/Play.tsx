@@ -120,11 +120,15 @@ function Player({ play }: { play: PlayData }) {
     question.current?.focus({ preventScroll: true });
     words.current?.scrollIntoView?.({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
   }, [asking]);
-  // After the answer, the board shows what happened and the text says why, so both come back into view. On a small screen the text comes first.
+  // After the answer, the board shows what happened and the text says why, so both come back into view, and the code as well where it fits.
+  // On a small screen the text comes first.
   useEffect(() => {
-    if (answer === undefined || !stage.current) return;
-    const fits = stage.current.offsetHeight < window.innerHeight - 96;
-    stage.current.scrollIntoView?.({ block: fits ? 'nearest' : 'end', behavior: calm() ? 'auto' : 'smooth' });
+    const [all, part] = [codeBox.current, stage.current];
+    if (answer === undefined || !part) return;
+    const room = window.innerHeight - 88;
+    const behavior = calm() ? 'auto' : 'smooth';
+    if (all && all.offsetHeight + part.offsetHeight < room) all.scrollIntoView?.({ block: 'start', behavior });
+    else part.scrollIntoView?.({ block: part.offsetHeight < room ? 'nearest' : 'end', behavior });
   }, [answer]);
 
   const onKey = (event: KeyboardEvent) => {

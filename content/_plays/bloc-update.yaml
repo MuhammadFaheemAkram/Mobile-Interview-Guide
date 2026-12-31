@@ -28,7 +28,7 @@ tokens:
 states:
   new: { word: "new" }
   works: { word: "running", tone: on }
-  waits: { word: "waits for the server", tone: wait }
+  waits: { word: "waiting", tone: wait }
 facts:
   builds: "Rebuilds"
 frames:
