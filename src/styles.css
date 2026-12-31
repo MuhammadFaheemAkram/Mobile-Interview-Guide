@@ -1820,6 +1820,9 @@ pre {
 .writing-field {
   @apply block w-full resize-y rounded-xl border border-slate-300 bg-panel px-4 py-3 font-sans text-base leading-relaxed text-slate-900 placeholder:text-slate-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400;
 }
+.writing-field--grows {
+  @apply resize-none overflow-hidden;
+}
 .story {
   @apply mt-5 font-serif text-[1.125rem] leading-[1.7];
   color: var(--ink-body);

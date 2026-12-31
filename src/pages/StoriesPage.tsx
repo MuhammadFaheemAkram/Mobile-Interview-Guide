@@ -42,7 +42,7 @@ function StoryList() {
     <div className={wrap}>
       <h1 className="text-[2.25rem] font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[2.875rem]">Your own stories</h1>
       <p className="lede mt-3">“Tell me about a time when…” Six true stories from your work answer nearly all of these questions. Write each one down once, in short notes.</p>
-      <p className="mt-4 leading-relaxed text-slate-600 dark:text-slate-300">Nobody else sees them: they stay on this device. Leave out names of clients and other secrets all the same.</p>
+      <p className="mt-4 leading-relaxed text-slate-600 dark:text-slate-300">They stay on this device and are never sent anywhere. Leave out names of clients and other secrets all the same.</p>
       {next && (
         <Link to={addressOf(next.id)} className={`${primaryButton} mt-6 w-full sm:w-auto`}>
           {isStarted(stories[next.id]) ? 'Go on with' : told ? 'Next' : 'Start with'}: {next.title}
@@ -128,7 +128,7 @@ function Questions({ stories }: { stories: Record<string, Story> }) {
       </h2>
       <p className="mt-2 leading-relaxed text-slate-600 dark:text-slate-300">
         {written.length === 0
-          ? 'These are asked in real interviews. Under each one stands the kind of story that answers it.'
+          ? 'Under each question stands the kind of story that answers it.'
           : open === 0
             ? 'You have a story for every one of them. Change a match if another story of yours fits better.'
             : `You have a story for ${rows.length - open} of ${rows.length}. Change a match if another story of yours fits better.`}
@@ -181,7 +181,7 @@ function QuestionRow({ question, kind, written, stories }: { question: StoryQues
           </>
         ) : (
           <Link to={addressOf(question.fits[0])} className="inline-flex min-h-11 items-center hover:text-brand-700 dark:hover:text-brand-300">
-            No story yet. It asks for: {kinds.find(({ id }) => id === question.fits[0])?.title.toLowerCase()}
+            No story yet. What fits: “{kinds.find(({ id }) => id === question.fits[0])?.title}”
           </Link>
         )}
       </p>
@@ -362,7 +362,7 @@ function Field({ label, hint, value, onChange, lines }: { label: string; hint: s
       <p id={`${id}-hint`} className="mt-0.5 text-[0.9375rem] leading-relaxed text-slate-600 dark:text-slate-400">
         {hint}
       </p>
-      <textarea ref={field} id={id} aria-describedby={`${id}-hint`} className="writing-field mt-2 resize-none overflow-hidden" rows={lines} maxLength={LONGEST_PART} value={value} onChange={(event) => onChange(event.target.value)} />
+      <textarea ref={field} id={id} aria-describedby={`${id}-hint`} className="writing-field writing-field--grows mt-2" rows={lines} maxLength={LONGEST_PART} value={value} onChange={(event) => onChange(event.target.value)} />
     </div>
   );
 }
