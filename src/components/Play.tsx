@@ -45,6 +45,7 @@ function Player({ play }: { play: PlayData }) {
   const titleId = useId();
   const board = useRef<HTMLDivElement>(null);
   const words = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const question = useRef<HTMLParagraphElement>(null);
   const forward = useRef<HTMLButtonElement>(null);
   const codeBox = useRef<HTMLDivElement>(null);
@@ -119,9 +120,11 @@ function Player({ play }: { play: PlayData }) {
     question.current?.focus({ preventScroll: true });
     words.current?.scrollIntoView?.({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
   }, [asking]);
-  // After the answer, the board shows what happened, so it comes back into view.
+  // After the answer, the board shows what happened and the text says why, so both come back into view. On a small screen the text comes first.
   useEffect(() => {
-    if (answer !== undefined) board.current?.scrollIntoView?.({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
+    if (answer === undefined || !stage.current) return;
+    const fits = stage.current.offsetHeight < window.innerHeight - 96;
+    stage.current.scrollIntoView?.({ block: fits ? 'nearest' : 'end', behavior: calm() ? 'auto' : 'smooth' });
   }, [answer]);
 
   const onKey = (event: KeyboardEvent) => {
@@ -154,110 +157,112 @@ function Player({ play }: { play: PlayData }) {
         </div>
       )}
 
-      <div ref={board} className="play__board">
-        {lanes.map((lane, index) => (
-          <div key={lane.name} className="play__lane">
-            <p id={`${titleId}-${index}`} className="play__lane-name">
-              {lane.name}
-            </p>
-            <div className="play__lane-body">
-              {/* Every state of the lane lies here unseen, so the lane is as high as its fullest one and nothing jumps. */}
-              {steps.map(({ board: other }, number) => (
-                <div key={number} className="play__things play__things--size" aria-hidden="true">
-                  {other[index].map((thing) => (
-                    <Thing key={thing.key} thing={thing} />
-                  ))}
+      <div ref={stage} className="play__stage">
+        <div ref={board} className="play__board">
+          {lanes.map((lane, index) => (
+            <div key={lane.name} className="play__lane">
+              <p id={`${titleId}-${index}`} className="play__lane-name">
+                {lane.name}
+              </p>
+              <div className="play__lane-body">
+                {/* Every state of the lane lies here unseen, so the lane is as high as its fullest one and nothing jumps. */}
+                {steps.map(({ board: other }, number) => (
+                  <div key={number} className="play__things play__things--size" aria-hidden="true">
+                    {other[index].map((thing) => (
+                      <Thing key={thing.key} thing={thing} />
+                    ))}
+                  </div>
+                ))}
+                {step.board[index].length > 0 ? (
+                  <ul className="play__things" aria-labelledby={`${titleId}-${index}`}>
+                    {step.board[index].map((thing) => (
+                      <li key={thing.key} data-thing={thing.key}>
+                        <Thing thing={thing} changed={changed(thing, index)} />
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="play__empty">{lane.empty}</p>
+                )}
+              </div>
+            </div>
+          ))}
+          {facts.length > 0 && (
+            <dl className="play__facts">
+              {facts.map((name, index) => (
+                <div key={name}>
+                  <dt>{name}</dt>
+                  <dd>{step.facts[index]}</dd>
                 </div>
               ))}
-              {step.board[index].length > 0 ? (
-                <ul className="play__things" aria-labelledby={`${titleId}-${index}`}>
-                  {step.board[index].map((thing) => (
-                    <li key={thing.key} data-thing={thing.key}>
-                      <Thing thing={thing} changed={changed(thing, index)} />
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="play__empty">{lane.empty}</p>
-              )}
-            </div>
-          </div>
-        ))}
-        {facts.length > 0 && (
-          <dl className="play__facts">
-            {facts.map((name, index) => (
-              <div key={name}>
-                <dt>{name}</dt>
-                <dd>{step.facts[index]}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-      </div>
+            </dl>
+          )}
+        </div>
 
-      <div className="play__bar no-print">
-        <button type="button" className="play__button" onClick={back} disabled={at === 0 && !asking}>
-          <ChevronLeft width={16} height={16} aria-hidden="true" /> Back
-        </button>
-        <span className="play__count">
-          Step {at + 1} of {steps.length}
-        </span>
-        {last ? (
-          <button ref={forward} type="button" className="play__button" onClick={restart}>
-            Start again
+        <div className="play__bar no-print">
+          <button type="button" className="play__button" onClick={back} disabled={at === 0 && !asking}>
+            <ChevronLeft width={16} height={16} aria-hidden="true" /> Back
           </button>
-        ) : (
-          <button ref={forward} type="button" className="play__button play__button--next" onClick={next} disabled={asking}>
-            Next <ChevronRight width={16} height={16} aria-hidden="true" />
-          </button>
-        )}
-      </div>
-
-      <div ref={words} className="play__words" aria-live="polite">
-        {guess ? (
-          <div key="guess">
-            <p className="play__label">Your guess</p>
-            <p ref={question} tabIndex={-1} className="play__ask">
-              <InlineCode text={guess.ask} />
-            </p>
-            <ul className="play__options">
-              {guess.options.map((option) => (
-                <li key={option.text}>
-                  <button type="button" className="quiz-option quiz-option--open" onClick={() => say(option)}>
-                    <span className="min-w-0 flex-1 self-center">
-                      <InlineCode text={option.text} />
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <button type="button" className={`${quietButton} -ml-3 mt-2`} onClick={() => say(null)}>
-              Just show me
+          <span className="play__count">
+            Step {at + 1} of {steps.length}
+          </span>
+          {last ? (
+            <button ref={forward} type="button" className="play__button" onClick={restart}>
+              Start again
             </button>
-          </div>
-        ) : (
-          <div key="step">
-            {answer && right && (
-              <p className={`play__verdict ${answer.right ? 'play__verdict--right' : 'play__verdict--wrong'}`}>
-                <span className="play__mark" aria-hidden="true">
-                  {answer.right ? <CheckIcon width={13} height={13} strokeWidth={3.5} /> : <CloseIcon width={13} height={13} strokeWidth={3.5} />}
-                </span>
-                <span>
-                  <strong>{answer.right ? 'Right.' : 'Not this time.'}</strong> <InlineCode text={answer.why} />
-                  {!answer.right && (
-                    <>
-                      {' '}
-                      The answer is: <InlineCode text={right.text} />.
-                    </>
-                  )}
-                </span>
+          ) : (
+            <button ref={forward} type="button" className="play__button play__button--next" onClick={next} disabled={asking}>
+              Next <ChevronRight width={16} height={16} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        <div ref={words} className="play__words" aria-live="polite">
+          {guess ? (
+            <div key="guess">
+              <p className="play__label">Your guess</p>
+              <p ref={question} tabIndex={-1} className="play__ask">
+                <InlineCode text={guess.ask} />
               </p>
-            )}
-            <p className="play__say">
-              <InlineCode text={step.say} />
-            </p>
-          </div>
-        )}
+              <ul className="play__options">
+                {guess.options.map((option) => (
+                  <li key={option.text}>
+                    <button type="button" className="quiz-option quiz-option--open" onClick={() => say(option)}>
+                      <span className="min-w-0 flex-1 self-center">
+                        <InlineCode text={option.text} />
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button type="button" className={`${quietButton} -ml-3 mt-2`} onClick={() => say(null)}>
+                Just show me
+              </button>
+            </div>
+          ) : (
+            <div key="step">
+              {answer && right && (
+                <p className={`play__verdict ${answer.right ? 'play__verdict--right' : 'play__verdict--wrong'}`}>
+                  <span className="play__mark" aria-hidden="true">
+                    {answer.right ? <CheckIcon width={13} height={13} strokeWidth={3.5} /> : <CloseIcon width={13} height={13} strokeWidth={3.5} />}
+                  </span>
+                  <span>
+                    <strong>{answer.right ? 'Right.' : 'Not this time.'}</strong> <InlineCode text={answer.why} />
+                    {!answer.right && (
+                      <>
+                        {' '}
+                        The answer is: <InlineCode text={right.text} />.
+                      </>
+                    )}
+                  </span>
+                </p>
+              )}
+              <p className="play__say">
+                <InlineCode text={step.say} />
+              </p>
+            </div>
+          )}
+        </div>
       </div>
 
       <details className="play__all">

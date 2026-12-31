@@ -1114,14 +1114,16 @@ pre {
 .play__board {
   @apply border-t px-4 sm:px-6;
   border-color: var(--line);
-  scroll-margin-top: calc(var(--header-h) + 0.75rem);
+}
+.play__stage {
+  scroll-margin: calc(var(--header-h) + 0.5rem) 0 0.5rem;
 }
 .play__lane {
-  @apply grid gap-x-4 gap-y-1.5 border-b py-3 sm:grid-cols-[9.5rem_1fr] sm:items-center;
+  @apply grid gap-x-4 gap-y-1 border-b py-2.5 sm:py-3 sm:grid-cols-[9.5rem_1fr];
   border-color: var(--line);
 }
 .play__lane-name {
-  @apply text-sm font-medium leading-snug;
+  @apply text-sm font-medium leading-snug sm:pt-2;
   color: var(--ink-soft);
 }
 .play__lane-body {
@@ -1132,17 +1134,17 @@ pre {
   grid-area: 1 / 1;
 }
 .play__things {
-  @apply flex min-h-9 flex-wrap items-center gap-2 self-start;
+  @apply flex min-h-8 flex-wrap items-center gap-1.5 self-start sm:min-h-9 sm:gap-2;
 }
 .play__things--size {
   visibility: hidden;
 }
 .play__empty {
-  @apply flex min-h-9 items-center self-start text-[0.9375rem];
+  @apply flex min-h-8 items-center self-start text-[0.9375rem] sm:min-h-9;
   color: var(--ink-faint);
 }
 .play-thing {
-  @apply inline-flex min-h-9 flex-wrap items-center gap-x-1.5 rounded-lg border px-2.5 py-1 text-[0.9375rem] font-medium leading-snug;
+  @apply inline-flex min-h-8 flex-wrap items-center gap-x-1.5 rounded-lg border px-2 py-0.5 text-sm font-medium leading-snug sm:min-h-9 sm:px-2.5 sm:py-1 sm:text-[0.9375rem];
   border-color: var(--line-strong);
   background: var(--paper);
   color: var(--ink);
@@ -1181,7 +1183,7 @@ pre {
   @apply bg-brand-100 dark:bg-brand-900/60;
 }
 .play__facts {
-  @apply flex flex-wrap gap-x-8 gap-y-1 py-3 text-sm;
+  @apply flex flex-wrap gap-x-8 gap-y-1 py-2 text-sm sm:py-3;
 }
 .play__facts > div {
   @apply flex items-baseline gap-2;

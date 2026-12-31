@@ -16,7 +16,7 @@ tokens:
   check: "limits checked"
   final: "Hour 2: Okafor. Hour 5: only Berg (art) is free, please decide."
 states:
-  call: { word: "tool call" }
+  call: { word: "call" }
   works: { word: "running", tone: on }
   failed: { word: "failed", tone: bad }
   result: { word: "result", tone: good }
