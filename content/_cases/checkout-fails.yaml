@@ -190,13 +190,14 @@ scenes:
         minutes: 1
         see: |
           ```text
-          Fri 08:55  fraud team: "we're fast again, please switch
-                      the check back on"
+          tomorrow, 08:55
+          fraud team: "We're fast again, please switch the check
+                       back on."
           ```
         why: "And then? The same code meets the same newsletter next Thursday. The incident is over for customers, not for you. Take three minutes for the question while the graphs are fresh."
   fix:
     say: |
-      Friday morning. This is the code of release 2.15:
+      The shop is calm. You open the code of release 2.15:
 
       ```python
       fraud = httpx.Client(base_url=FRAUD_URL, timeout=None)

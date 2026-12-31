@@ -1324,6 +1324,9 @@ pre {
     @apply px-3.5;
     font-size: 0.8125rem;
   }
+  .case__part .code-block__bar {
+    @apply px-3.5;
+  }
 }
 /* The words after a choice belong to it: a line on the left, and the verdict on top. */
 .case__why {
