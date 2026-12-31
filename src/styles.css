@@ -1231,6 +1231,10 @@ pre {
   @apply pt-1 text-lg font-semibold leading-snug outline-none;
   color: var(--ink);
 }
+/* It takes the focus so that a screen reader reads it. There is nothing to press, so it shows no ring. */
+.play__ask:focus-visible {
+  @apply ring-0 ring-offset-0;
+}
 .play__say,
 .play__all li {
   @apply font-serif;
