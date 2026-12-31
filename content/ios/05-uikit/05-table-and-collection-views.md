@@ -85,7 +85,7 @@ flowchart LR
 
 Rules worth saying out loud:
 
-- **Identifiers must be unique** across the whole snapshot. Duplicates make UIKit assert or crash.
+- **Identifiers must be unique** across the whole snapshot. The same one twice in a single `appendItems` call crashes. One that is already in the snapshot doesn't: its item moves to the new place, and UIKit only logs a message.
 - **Identity is the hash and equality of the identifier.** If your item type is the full model and `Hashable` is synthesised from all its fields, then changing `isFavourite` produces a *different* item: the diff sees a delete plus an insert, the cell is replaced instead of updated, selection and scroll anchors are lost, and animations look wrong. Worse, the old model stays captured in the data source.
 - So: **put stable IDs in snapshots and look up the current model from a store** in the cell provider. To tell the list an item's content changed, call `reconfigureItems` (iOS 15+) or `reloadItems` with its ID.
 - Apply snapshots consistently from one queue. The main queue is the simplest; applying from a single background queue is allowed but you must never mix queues.
@@ -391,7 +391,7 @@ protocol ImageLoader {
 > "`cellForItemAt` is called when the cell becomes visible, so I start the video there." With cell prefetching, cells are configured ahead of time and some are never shown. Use `willDisplay` and `didEndDisplaying` for visibility.
 
 > [!WARNING]
-> Duplicate identifiers in a snapshot crash or assert at apply time. Data from paginated APIs often contains duplicates at page boundaries; de-duplicate before appending.
+> Two equal identifiers in one `appendItems` call crash right there. An identifier that is already in the snapshot is harder to notice: UIKit moves the existing item and only logs a message, so a row jumps. Data from paginated APIs often contains duplicates at page boundaries; de-duplicate before appending.
 
 > [!TRAP]
 > "Diffable data sources make `reloadData` unnecessary, so I call `apply` with the full list on every tiny change." Each apply diffs the whole snapshot. For one changed item, mutate the current snapshot with `reconfigureItems` instead of rebuilding everything, and avoid applying identical snapshots in tight loops.

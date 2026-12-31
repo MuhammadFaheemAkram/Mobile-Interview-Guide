@@ -309,7 +309,7 @@ struct ShakeOnError: ViewModifier {
                 CubicKeyframe(-10, duration: 0.07)
                 CubicKeyframe(10, duration: 0.07)
                 CubicKeyframe(-6, duration: 0.07)
-                SpringKeyframe(0, duration: 0.2)
+                SpringKeyframe(0)          // no duration: it runs until the view is back at 0
             }
         }
     }

@@ -80,7 +80,7 @@ sequenceDiagram
 
 - **`makeCoordinator()`**: called first, once per identity. The coordinator is a class you define; it is the long-lived object that UIKit can hold a reference to as a delegate, data source or target.
 - **`makeUIView(context:)`**: called once per identity to create the view. Configure things that never change here, and connect delegates to `context.coordinator`.
-- **`updateUIView(_:context:)`**: called right after creation and then whenever the representable's inputs change: a new struct value with different properties, a changed binding source, a changed environment value it reads. Push the current SwiftUI state into the view. It must be **idempotent** and should avoid redundant writes, because writing to some UIKit properties has side effects (setting `text` on a `UITextView` resets the selection).
+- **`updateUIView(_:context:)`**: called right after creation and then whenever the representable's inputs change: a new struct value with different properties, a changed binding source, a changed environment value it reads. Push the current SwiftUI state into the view. It must be **idempotent** and should avoid redundant writes, because writing to some UIKit properties has side effects (setting a different `text` on a `UITextView` moves the cursor to the end).
 - **`dismantleUIView(_:coordinator:)`**: a static method called when the identity is removed. Remove observers, invalidate timers, cancel tasks.
 - **`sizeThatFits(_:uiView:context:)`** (iOS 16): lets the representable answer SwiftUI's size proposal. Return `nil` to fall back to the default behaviour (which uses the view's intrinsic content size and compression and hugging priorities).
 
@@ -102,7 +102,7 @@ SwiftUI's environment is not UIKit's trait collection, but they are bridged:
 
 - A hosting controller derives SwiftUI environment values (colour scheme, Dynamic Type size, size classes, layout direction) from its trait collection.
 - A representable sees the SwiftUI environment in `context.environment`, and its UIKit view gets traits from the hosting view hierarchy.
-- **Custom** SwiftUI environment values do not cross automatically. A `UIHostingController` created inside a representable starts a new SwiftUI root, so custom values, `@Observable` objects injected with `.environment(_:)` and environment objects must be passed in again. Since iOS 17, `UITraitBridgedEnvironmentKey` lets a custom UIKit trait and a custom SwiftUI environment value mirror each other.
+- **Custom** SwiftUI environment values and injected objects travel down the view hierarchy, also through UIKit views. A `UIHostingController` or a `UIHostingConfiguration` cell inside a representable inherits all of them. A hosting controller that UIKit code pushes or presents has no SwiftUI view above it and starts a new root, so custom values, `@Observable` objects injected with `.environment(_:)` and environment objects must be passed in again. Since iOS 17, `UITraitBridgedEnvironmentKey` lets a custom UIKit trait and a custom SwiftUI environment value mirror each other.
 
 ### Sharing state across the boundary
 
@@ -285,10 +285,8 @@ struct PhotoPicker: UIViewControllerRepresentable {
         var parent: PhotoPicker
         init(parent: PhotoPicker) { self.parent = parent }
 
-        nonisolated func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            MainActor.assumeIsolated {      // PhotosUI calls this on the main thread
-                parent.onPick(results)
-            }
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            parent.onPick(results)          // the delegate protocol belongs to the main actor
         }
     }
 }
@@ -354,7 +352,7 @@ The diffable data source holds only IDs, so it handles inserts, deletes and move
 > A coordinator that captures the UIView strongly in a closure stored on the view (for example a gesture handler) creates a retain cycle. Use `[weak]` captures, and clean up in `dismantleUIView`.
 
 > [!TRAP]
-> "Environment values flow into any SwiftUI view." A `UIHostingController` created from UIKit starts a new root; custom environment values and injected observable objects must be passed again.
+> "Environment values flow into any SwiftUI view." Only down the view hierarchy. A `UIHostingController` that UIKit code pushes or presents starts a new root; custom environment values and injected observable objects must be passed again.
 
 > [!WARNING]
 > A `NavigationStack` inside a hosting controller that is pushed on a `UINavigationController` gives you two navigation bars and two back stacks.
@@ -375,7 +373,7 @@ UIKit's patterns (delegates, data sources, target-action, KVO) need a long-lived
 
 ### Q4. Why might a cursor jump to the end while typing in a wrapped `UITextView`, and how do you fix it?
 
-Because `updateUIView` assigns `uiView.text = text` on every update. Typing calls the delegate, which writes to the binding, which invalidates the representable, which calls `updateUIView`, which assigns the same text again; assigning `text` resets the selection to the end. The fix is to compare before writing (`if uiView.text != text`), and for attributed text compare the underlying string or keep a flag in the coordinator that marks the change as user-originated. The general lesson: `updateUIView` must be idempotent and minimal, because it runs far more often than you expect.
+Because `updateUIView` assigns a text that differs from what the view shows, and that puts the cursor at the end. Typing calls the delegate, which writes to the binding, which invalidates the representable, which calls `updateUIView`. If the text comes back changed, because the model upper-cases, trims or limits it, or if it comes back late, the assignment replaces what the user just typed. (Current iOS versions leave the cursor alone when you assign exactly the same text, but don't build on that.) The fix is to compare before writing (`if uiView.text != text`), so plain typing assigns nothing, and to save `selectedRange` and set it again when the text really has to change. For attributed text compare the underlying string or keep a flag in the coordinator that marks the change as user-originated. The general lesson: `updateUIView` must be idempotent and minimal, because it runs far more often than you expect.
 
 ### Q5. How do you size a representable whose height depends on its width?
 
@@ -395,7 +393,7 @@ It is a new update step on `UIView` and `UIViewController` that runs before layo
 
 ### Q9. Why don't my custom environment values reach a SwiftUI view inside a `UIHostingController`?
 
-A hosting controller starts a new SwiftUI root. It derives system environment values from its UIKit trait collection (colour scheme, Dynamic Type, size classes, layout direction), but it has no connection to the SwiftUI environment of any SwiftUI view that might be above it in the UIKit hierarchy. Custom `@Entry` values, `.environment(model)` objects and environment objects must be injected again on the hosting controller's root view. For values that should flow both ways through UIKit, iOS 17's custom traits with `UITraitBridgedEnvironmentKey` can bridge a UIKit trait to a SwiftUI environment value. In a large app, a small helper that builds hosting controllers with the standard environment applied avoids forgetting this.
+Because the environment travels down the view hierarchy, and no SwiftUI view is above this controller. A hosting controller that UIKit code pushes or presents starts a new SwiftUI root, even if the screen that opened it is SwiftUI. It derives system environment values from its UIKit trait collection (colour scheme, Dynamic Type, size classes, layout direction), and everything else has its default. Custom `@Entry` values, `.environment(model)` objects and environment objects must be injected again on its root view. A hosting controller inside a representable is different: it has a SwiftUI view above it and inherits the whole environment, custom values and objects included. For values that should flow both ways through UIKit, iOS 17's custom traits with `UITraitBridgedEnvironmentKey` can bridge a UIKit trait to a SwiftUI environment value. In a large app, a small helper that builds hosting controllers with the standard environment applied avoids forgetting this.
 
 ### Q10. When would you use `UIViewControllerRepresentable` instead of `UIViewRepresentable`?
 
@@ -571,7 +569,7 @@ Expansion state lives in a per-order model kept by the controller, keyed by ID, 
 - SwiftUI in UIKit: `UIHostingController` with proper containment, `sizingOptions` for self-sizing, `safeAreaRegions` for inline use; `UIHostingConfiguration` for cells.
 - UIKit in SwiftUI: representables with `makeCoordinator`, `make`, `update` (idempotent, compare before writing), static `dismantle`, and `sizeThatFits` for width-dependent heights.
 - Refresh `context.coordinator.parent = self` in every update to avoid stale closures.
-- Custom environment values do not cross into a new hosting root; re-inject them or bridge with `UITraitBridgedEnvironmentKey`.
+- The environment follows the view hierarchy: a hosting controller inside a representable inherits it, one that UIKit pushes or presents does not. Re-inject custom values there or bridge with `UITraitBridgedEnvironmentKey`.
 - Share state with one `@Observable` main-actor model; UIKit tracks it automatically from iOS 26 via `updateProperties()` and layout methods.
 - iOS 18 lets both sides share animations: `context.animate` and `UIView.animate` with a SwiftUI `Animation`.
 - One framework owns each navigation stack; SwiftUI screens request navigation through injected intents.

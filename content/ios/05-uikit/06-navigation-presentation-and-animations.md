@@ -428,7 +428,7 @@ func keyboardAnimation(from note: Notification) -> (duration: TimeInterval, opti
 > "Use `fillMode = .forwards` and `isRemovedOnCompletion = false` to keep the end state." It keeps the *presentation* at the end value while the *model* still has the old one; hit testing, later animations and layout use the wrong value, and the animation object stays on the layer. Set the model value and animate from the old value.
 
 > [!WARNING]
-> Presenting from a controller that is already presenting, or presenting while a dismissal is still animating, fails with a console warning and nothing appears. Present from the top-most presented controller, or present in the completion of the dismissal.
+> Presenting from a controller that is already presenting fails with a console warning and nothing appears. Present from the top-most presented controller. While a dismissal is still animating, iOS 26 and 27 present the new screen all the same, but older versions could drop it, so present in the completion of the dismissal.
 
 > [!TRAP]
 > "The zoom transition source view can be captured when the detail is pushed." It is asked for again on dismiss, after the user may have scrolled the grid or paged the detail. Capture the item ID and look up the current cell each time.
@@ -604,6 +604,7 @@ A compact player card at the bottom expands to full screen. The user can drag it
 ```swift
 import UIKit
 
+@MainActor
 final class ExpandableCardController {
     private let card: UIView
     private let container: UIView

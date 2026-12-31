@@ -333,13 +333,13 @@ height.isActive = true
 > "Content hugging stops a view from shrinking." Hugging resists *growing* beyond the intrinsic size; compression resistance resists *shrinking*. Mixing them up is the most common Auto Layout interview mistake.
 
 > [!WARNING]
-> Changing a constraint's priority from required to optional (or back) while it is installed throws an exception. Create it with the final priority, or deactivate it before changing.
+> Don't change a constraint's priority from required to optional (or back) while it is installed. Apple's documentation says that this throws an exception. Up to iOS 12 it did; current versions accept the change without a word. Create it with the final priority, or deactivate it before changing.
 
 > [!WARNING]
 > Removing and recreating constraints in a cell's `configure` method on every reuse is constraint churn. It is the most common Auto Layout performance bug in feeds. Create once, then change constants or toggle `isActive`.
 
 > [!TRAP]
-> "The self-sizing cell log shows `UIView-Encapsulated-Layout-Height`, so Auto Layout is broken." The table set the cell's height during an estimate pass, and your required vertical chain disagrees for a moment. Lower the priority of one vertical constraint (for example the bottom) to 999 so the temporary height wins without a log.
+> "The self-sizing cell log shows `UIView-Encapsulated-Layout-Height`, so Auto Layout is broken." The table gave the cell another height than your required vertical chain asks for: the default 44 points before the cell was measured, or one extra point for the separator (iOS 26 and 27). Lower the priority of one vertical constraint (for example the bottom) to 999 so the table's height wins without a log.
 
 > [!TRAP]
 > "Multiplier can be changed later." `multiplier` is read-only. To change it, deactivate the constraint and create a new one, or express the ratio with a layout guide or constant instead.
@@ -472,7 +472,7 @@ Will attempt to recover by breaking constraint
 
 #### Solution
 
-The vertical chain requires the content view to be 12 + 200 + 12 = 224 points tall, but the table temporarily sized the cell to 44 (its estimate) with `UIView-Encapsulated-Layout-Height`, which is also required. Usually the cell is measured and resized right after, but the log appears and you do not control which constraint is broken. Fix it by making one constraint in the chain slightly optional so the temporary height can win without a conflict:
+The vertical chain requires the content view to be 12 + 200 + 12 = 224 points tall, but the cell was laid out before the table had measured it, for example by a `layoutIfNeeded()` in `cellForRowAt`. Until then it has the default height of a new cell, 44 points, and `UIView-Encapsulated-Layout-Height` is required too. The cell is measured and resized right after, but the log appears and you do not control which constraint is broken. Fix it by making one constraint in the chain slightly optional so the table's height can win without a conflict:
 
 ```swift
 let height = imageView.heightAnchor.constraint(equalToConstant: 200)
@@ -481,7 +481,7 @@ height.identifier = "cell.image.height"
 height.isActive = true
 ```
 
-Also set a realistic `estimatedRowHeight` (around 224) so the estimate is closer, which reduces jumpy scroll indicators. If the log persists after the first layout, the table is not self-sizing at all: check that `rowHeight` is `automaticDimension` and that the delegate does not return a fixed height.
+The same fix covers a log that says `height == 225`: on iOS 26 and 27 a table with separators makes the cell one point taller than your chain, and a required chain then conflicts for good. Also set a realistic `estimatedRowHeight` (around 224), which reduces jumpy scroll indicators. If the cell stays 44 points tall, the table is not self-sizing at all: check that `rowHeight` is `automaticDimension` and that the delegate does not return a fixed height.
 
 ### Problem 3: An expandable description cell
 

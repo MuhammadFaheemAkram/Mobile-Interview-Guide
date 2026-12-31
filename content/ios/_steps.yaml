@@ -42,7 +42,7 @@
       ask: "A `@MainActor` view model has a plain `deinit`. A background task lets go of the last reference to it. Where does `deinit` run?"
       right:
         text: "On the background thread, at the moment when the task lets go of it"
-        why: "The last release runs `deinit` itself. If it needs the main actor, write `isolated deinit` (Swift 6.2, iOS 18.4 and later)."
+        why: "The last release runs `deinit` itself. If it needs the main actor, write `isolated deinit` (Swift 6.2 and later)."
       wrong:
         - text: "On the main thread, because the whole class belongs to the main actor"
           why: "A plain `deinit` isn't isolated, even in a `@MainActor` class. Only `isolated deinit` moves to the actor."
