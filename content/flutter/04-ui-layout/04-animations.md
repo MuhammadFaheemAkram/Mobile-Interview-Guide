@@ -396,7 +396,7 @@ It lets you pass a subtree that does not depend on the animation. The parent bui
 
 ### Q7. Why prefer FadeTransition over animating an Opacity widget with setState?
 
-`FadeTransition` passes the animation to its render object, which updates the opacity on its layer each frame without rebuilding any widgets. Animating `Opacity` through `setState` rebuilds the subtree every frame and can also force the content to be re-recorded. `AnimatedOpacity` is the implicit equivalent and also uses the efficient path. For a single image or colour, painting with an alpha colour is cheaper still.
+`FadeTransition` passes the animation to its render object, which updates the opacity on its layer each frame without rebuilding any widgets. Animating `Opacity` through `setState` rebuilds the subtree every frame. `AnimatedOpacity` is the implicit equivalent and also uses the efficient path. For a single image or colour, painting with an alpha colour is cheaper still.
 
 ### Q8. How do physics-based animations differ from duration-based ones?
 

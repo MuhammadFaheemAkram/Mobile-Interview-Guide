@@ -91,7 +91,7 @@ jobs:
     runs-on: ubuntu-24.04 # Pinned: golden images depend on the environment
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: subosito/flutter-action@v2
         with:
@@ -109,7 +109,7 @@ jobs:
 
       - name: Upload golden failures
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: golden-failures
           path: '**/test/**/failures/'
@@ -133,8 +133,8 @@ jobs:
       matrix:
         flavor: [staging, prod]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -160,7 +160,7 @@ jobs:
             --build-number=${{ github.run_number }} \
             --obfuscate --split-debug-info=build/symbols
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-${{ matrix.flavor }}
           path: |
@@ -184,7 +184,7 @@ jobs:
     runs-on: macos-latest
     environment: production
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -208,7 +208,7 @@ jobs:
         working-directory: ios
 
       # The runner is deleted after the job: keep the symbols for this exact build.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ios-symbols
           path: |
@@ -356,8 +356,8 @@ shorebird release ios --flavor prod -- --dart-define-from-file=config/prod.json
 shorebird patch android --flavor prod --track=staging --release-version 4.12.0+4120 -- --dart-define-from-file=config/prod.json
 
 # Try the staged patch on a device, then promote it to users.
-shorebird preview --track staging --release-version 4.12.0+4120
-shorebird patches set-track --release-version 4.12.0+4120 --patch-number 1 --track stable
+shorebird preview --flavor prod --track staging --release-version 4.12.0+4120
+shorebird patches set-track --flavor prod --release-version 4.12.0+4120 --patch-number 1 --track stable
 ```
 
 ### Monorepo: test only what changed

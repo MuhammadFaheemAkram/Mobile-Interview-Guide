@@ -261,7 +261,7 @@ flowchart LR
 - **Compile out what a tenant does not use**: `const` module flags from the define file mean excluded modules and their dependencies are tree-shaken. Native SDK dependencies of excluded plugins are harder: a plugin listed in `pubspec.yaml` is linked even if unused, so the generator also writes the tenant's dependency list and leaves the module's import and entry out of the registry, or the module's native SDK is behind its own plugin package that is only added when the module is enabled.
 - **Deferred loading** with `deferred as` reduces initial download on web and on Android through deferred components; on iOS all code is in the binary, so do not rely on it for iOS size.
 - **Assets per brand**: only the tenant's brand assets are copied into the build; Flutter's flavor-conditional assets help for small sets, the generator for large ones.
-- **Measure per tenant**: app size with `flutter build appbundle --analyze-size` (or `ipa`), cold start and memory on reference devices, with budgets in CI that fail the build when a tenant's binary grows beyond its budget.
+- **Measure per tenant**: app size with `flutter build appbundle --analyze-size --target-platform android-arm64` (or `flutter build ipa --analyze-size`), cold start and memory on reference devices, with budgets in CI that fail the build when a tenant's binary grows beyond its budget.
 
 ### Governance for many teams
 
@@ -731,7 +731,7 @@ jobs:
         platform: [android, ios]
     runs-on: ${{ matrix.platform == 'ios' && 'macos-latest' || 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: subosito/flutter-action@v2
         with:
           channel: stable

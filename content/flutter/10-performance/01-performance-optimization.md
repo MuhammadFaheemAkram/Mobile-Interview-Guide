@@ -237,7 +237,7 @@ class StatusPill extends StatelessWidget {
 
 | Instead of | Prefer | Why |
 | --- | --- | --- |
-| `Opacity` animated with `setState` | `FadeTransition` or `AnimatedOpacity` | Only the layer's alpha changes per frame; the child is not rebuilt or re-recorded. This saves UI-thread work, not the offscreen pass |
+| `Opacity` animated with `setState` | `FadeTransition` or `AnimatedOpacity` | Only the layer's alpha changes per frame; the child is not rebuilt. This saves UI-thread work, not the offscreen pass |
 | `Opacity` around a coloured box or text | Colour with alpha (`withValues(alpha: ...)`) | No group opacity, no offscreen pass |
 | `Opacity` around an image | `Image(opacity: animation)` or `FadeInImage` | Alpha applied while drawing the image |
 | `ClipRRect` around a container | `BoxDecoration(borderRadius: ...)` | Drawn as a rounded rect, no clip |
@@ -443,10 +443,11 @@ Future<void> main() {
 ```
 
 ```bash
+# Without --no-dds the test on the device can't reach the VM service and fails.
 flutter drive \
   --driver=test_driver/perf_driver.dart \
   --target=integration_test/scroll_perf_test.dart \
-  --profile
+  --profile --no-dds
 ```
 
 Track the 90th and 99th percentile frame build and raster times over builds and fail the pipeline on regressions beyond a threshold. `binding.watchPerformance(...)` is a lighter alternative that reports frame timing summaries without a full timeline.
@@ -495,7 +496,7 @@ It gives its subtree its own compositing layer. When something inside repaints, 
 
 ### Q6. Why is `Opacity` expensive and what do you use instead?
 
-For values between 0 and 1, `Opacity` has to apply alpha to the group as a whole, which needs an offscreen buffer (`saveLayer`) and a composite. Animating it with `setState` also rebuilds and repaints the child every frame. For animation use `FadeTransition` or `AnimatedOpacity`, which change only the layer's alpha: that removes the UI-thread work, though the raster thread may still pay for the offscreen pass while the value is between 0 and 1. For static translucency of simple content, put alpha on the colour, on the image (`Image.opacity`) or use `FadeInImage`. `Opacity` at exactly 0 or 1 is optimised (0 skips painting, 1 paints normally), and `Visibility` or `Offstage` are clearer when the goal is hiding.
+For values between 0 and 1, `Opacity` has to apply alpha to the group as a whole, which needs an offscreen buffer (`saveLayer`) and a composite. Animating it with `setState` also rebuilds the child every frame. For animation use `FadeTransition` or `AnimatedOpacity`, which change only the layer's alpha: that removes the UI-thread work, though the raster thread may still pay for the offscreen pass while the value is between 0 and 1. For static translucency of simple content, put alpha on the colour, on the image (`Image.opacity`) or use `FadeInImage`. `Opacity` at exactly 0 or 1 is optimised (0 skips painting, 1 paints normally), and `Visibility` or `Offstage` are clearer when the goal is hiding.
 
 ### Q7. Which widgets trigger `saveLayer` and how do you find them?
 

@@ -704,7 +704,7 @@ jobs:
   validate:
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Dependency and flag lint

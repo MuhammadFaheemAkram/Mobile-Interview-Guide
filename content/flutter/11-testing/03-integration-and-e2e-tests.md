@@ -242,7 +242,7 @@ gcloud firebase test android run \
   --timeout 10m
 ```
 
-This requires the `MainActivityTest` instrumentation class described in the `integration_test` docs. iOS follows the same idea with `xcodebuild build-for-testing`, a zipped test bundle and `gcloud firebase test ios run`. Patrol's CLI can produce the same artefacts for Patrol tests.
+Test Lab is deprecated and shuts down on 30 September 2027; Google replaces it with the Developer Device Platform in Google Cloud. The run requires the `MainActivityTest` instrumentation class described in the `integration_test` docs. iOS follows the same idea with `xcodebuild build-for-testing`, a zipped test bundle and `gcloud firebase test ios run`. Patrol's CLI can produce the same artefacts for Patrol tests.
 
 ## Pitfalls and interview traps
 
