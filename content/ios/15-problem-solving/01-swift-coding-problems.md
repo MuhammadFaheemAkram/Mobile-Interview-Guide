@@ -271,7 +271,7 @@ Write one parameterised test that covers your hand-worked examples and edge case
 
 ### Q15. When is recursion a risk on iOS, and what do you do about it?
 
-When recursion depth grows with input size: DFS on a long path, recursive tree height on a degenerate tree, recursive descent over deeply nested JSON. Secondary threads have 512 KB stacks by default, so tens of thousands of frames can crash. The fix is an explicit stack (an array of nodes or of `(node, state)` pairs) or a BFS. A subtle Swift case is deallocation: releasing the root of a very deep tree releases its children recursively, which can overflow. Recent compilers free a simple singly linked chain (one strong `next` of the node's own type) in a loop, but not a node with two strong links or an array of children. For those, detach the nodes in a loop, using an explicit stack, before releasing the root.
+When recursion depth grows with input size: DFS on a long path, recursive tree height on a degenerate tree, recursive descent over deeply nested JSON. Secondary threads have 512 KB stacks by default, so a few thousand frames can be enough to crash. The fix is an explicit stack (an array of nodes or of `(node, state)` pairs) or a BFS. A subtle Swift case is deallocation: releasing the root of a very deep tree releases its children recursively, which can overflow. Recent compilers free a simple singly linked chain (one strong `next` of the node's own type) in a loop, but not a node with two strong links or an array of children. For those, detach the nodes in a loop, using an explicit stack, before releasing the root.
 
 ### Q16. What do you say about swift-collections in a coding round?
 

@@ -134,7 +134,7 @@ case .inactive, .background: pause()
 | Type casting | `case let v as UIButton`, `case is String` | Dynamic type checks |
 | Expression | `case 200..<300`, `case "admin"` | Uses the `~=` operator |
 
-The **expression pattern** is the extensible one. When a case contains a plain expression, Swift calls `pattern ~= value`. The standard library defines `~=` for `Equatable` (falls back to `==`), for ranges (`contains`), and since Swift 5.7 for `Regex`. You can overload it for your own types, which is how you write `case .successStatus:` or match with predicates.
+The **expression pattern** is the extensible one. When a case contains a plain expression, Swift calls `pattern ~= value`. The standard library defines `~=` for `Equatable` (falls back to `==`) and for ranges (`contains`), but not for `Regex`; use `wholeMatch(of:)` there. You can overload it for your own types, which is how you write `case .successStatus:` or match with predicates.
 
 `where` clauses add an arbitrary Boolean condition to a case. `if case`, `guard case` and `for case` let you use a single pattern outside a `switch`.
 
@@ -471,7 +471,7 @@ In your own app modules, there is no library evolution, so enums behave as froze
 
 A `switch` checks each case's pattern against the value from top to bottom and runs the first match. Patterns can destructure enums, tuples and optionals, bind values with `let`, check types with `is` and `as`, ignore parts with `_`, and add conditions with `where`. The switch must be exhaustive, which the compiler verifies for enums, `Bool`, tuples of those and so on.
 
-When a case contains a plain expression, such as a number, a range or a string, Swift uses the **expression pattern**: it evaluates `pattern ~= value`. The standard library defines `~=` to use `==` for `Equatable` values, `contains` for ranges, and since Swift 5.7, regex matching. Because `~=` is an ordinary operator, you can overload it:
+When a case contains a plain expression, such as a number, a range or a string, Swift uses the **expression pattern**: it evaluates `pattern ~= value`. The standard library defines `~=` to use `==` for `Equatable` values and `contains` for ranges. Because `~=` is an ordinary operator, you can overload it:
 
 ```swift
 func ~= <T>(predicate: (T) -> Bool, value: T) -> Bool {

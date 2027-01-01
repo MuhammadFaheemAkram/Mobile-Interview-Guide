@@ -1156,7 +1156,7 @@ for i in 1...3 {
     queue.async(group: group) { print("task", i) }
 }
 
-group.notify(queue: queue) { print("all done") }
+group.notify(queue: queue) { @Sendable in print("all done") }
 print("scheduled")
 ```
 
@@ -1164,7 +1164,7 @@ print("scheduled")
 
 `scheduled` first, then `task 1`, `task 2`, `task 3`, `all done`.
 
-Strictly, `scheduled` races with `task 1`: the queue may start running on another thread before the main thread prints. What is guaranteed is the relative order of the queue's output: the serial queue runs the tasks in FIFO order, and `notify` submits `all done` to the same queue only after every task in the group has finished. In practice `scheduled` prints first because starting a queue's thread takes longer than one `print`. On a concurrent queue, the task lines could appear in any order, but `all done` would still be last.
+Strictly, `scheduled` races with `task 1`: the queue may start running on another thread before the main thread prints. What is guaranteed is the relative order of the queue's output: the serial queue runs the tasks in FIFO order, and `notify` submits `all done` to the same queue only after every task in the group has finished. In practice `scheduled` prints first because starting a queue's thread takes longer than one `print`. On a concurrent queue, the task lines could appear in any order, but `all done` would still be last. The `@Sendable` matters in the Swift 6 language mode: without it, a closure written in main-actor code belongs to the main actor, and the app crashes when `queue` runs it.
 
 ### Swift concurrency
 

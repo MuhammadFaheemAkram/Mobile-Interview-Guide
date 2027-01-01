@@ -37,7 +37,7 @@ flowchart LR
   G -->|"#import in .m files"| M
 ```
 
-**Objective-C to Swift.** Swift does not parse `.m` files. It reads **headers** through an embedded Clang, the Clang importer, and synthesises Swift declarations from them. In an app or test target, the headers come from the **bridging header** (`App-Bridging-Header.h`), which simply `#import`s the Objective-C headers Swift should see. In a framework, bridging headers are not supported; Swift sees the framework's own public Objective-C headers through its umbrella header and **module map**, and other modules through `import`.
+**Objective-C to Swift.** Swift does not parse `.m` files. It reads **headers** through an embedded Clang, the Clang importer, and synthesises Swift declarations from them. In an app or test target, the headers come from the **bridging header** (`App-Bridging-Header.h`), which simply `#import`s the Objective-C headers Swift should see. In a framework, bridging headers are not supported by default; Swift sees the framework's own public Objective-C headers through its umbrella header and **module map**, and other modules through `import`.
 
 **Swift to Objective-C.** The Swift compiler writes a **generated header**, `ModuleName-Swift.h`, containing Objective-C declarations for every Swift declaration exposed to Objective-C. In an app target that includes `@objc` internal declarations; in a framework only `public` and `open` ones. Objective-C `.m` files `#import "ModuleName-Swift.h"` (or `@import ModuleName;` for a framework). Headers should not import it, because the generated header itself imports the Objective-C headers Swift depends on, which creates cycles; use `@class` and `@protocol` forward declarations in `.h` files instead.
 
@@ -384,7 +384,7 @@ module LegacyCore {
 > "Objective-C can subclass any `NSObject`-derived Swift class." It cannot: Swift classes are marked as not subclassable from Objective-C. This shapes migrations: a base class with Objective-C subclasses must stay Objective-C (or use `@objc @implementation`) until those subclasses move.
 
 > [!WARNING]
-> A `nonnull` annotation that is wrong is worse than none. Swift imports the value as non-optional, so a `nil` coming from Objective-C crashes at an unrelated line, or later when a Swift value type tries to use it. Audit nullability against real behaviour, not intent.
+> A `nonnull` annotation that is wrong is worse than none. Swift imports the value as non-optional, so nothing catches a `nil` coming from Objective-C: a string, a collection or a `Data` arrives empty, a `Date` or `URL` crashes in the call, and an object ignores messages or crashes at an unrelated line. Audit nullability against real behaviour, not intent.
 
 > [!TRAP]
 > Importing `MyApp-Swift.h` in an Objective-C header leads to circular imports and build failures that look random. Import it in `.m` files and forward-declare with `@class` in headers.
@@ -479,7 +479,7 @@ It solves two old migration pains. Normally, rewriting a class in Swift changes 
 
 ### Q11. How do mixed-language frameworks and Swift packages handle Objective-C?
 
-A framework target cannot use a bridging header. Instead, its public Objective-C headers are listed in the umbrella header, `DEFINES_MODULE` produces a module map, and the framework's own Swift code sees those headers through the module. Private Objective-C headers can be exposed to the framework's Swift through a private module map, though it is simpler to keep the Objective-C surface small. Objective-C code inside or outside the framework sees Swift through the framework's generated header, and only `public` or `open` `@objc` declarations appear there.
+By default a framework target cannot use a bridging header. (Recent versions of Xcode accept one when the build setting Bridging Header is Internal to the Module is on.) Instead, its public Objective-C headers are listed in the umbrella header, `DEFINES_MODULE` produces a module map, and the framework's own Swift code sees those headers through the module. Private Objective-C headers can be exposed to the framework's Swift through a private module map, though it is simpler to keep the Objective-C surface small. Objective-C code inside or outside the framework sees Swift through the framework's generated header, and only `public` or `open` `@objc` declarations appear there.
 
 Swift Package Manager targets are single-language up to Swift 6.4 (SE-0541 allows mixed-source targets from Swift 6.5). Objective-C lives in its own target with public headers in an `include/` directory (SwiftPM generates the module map if you do not provide one), and the Swift target depends on it. Objective-C code calling Swift in the same package therefore needs a separate dependency direction, often a protocol declared on the Objective-C side and implemented in Swift. This forces cleaner layering, which is useful during migrations.
 
@@ -689,7 +689,7 @@ The imported `async` variant trusts the Objective-C contract, so the wrapper use
 - Swift reads Objective-C headers through the Clang importer (bridging header in apps, modules in frameworks); Objective-C reads Swift through the generated `ModuleName-Swift.h`, imported in `.m` files only.
 - `@objc` exposes, `@objcMembers` exposes everything representable, `dynamic` makes Swift callers use `objc_msgSend`.
 - Structs, rich enums, generics, tuples, `Int?` and protocols with associated types cannot cross; use thin `NSObject` facades.
-- Nullability decides `T`, `T?` or `T!`; wrong `nonnull` annotations cause distant crashes.
+- Nullability decides `T`, `T?` or `T!`; wrong `nonnull` annotations cause silently empty values or distant crashes.
 - `NS_SWIFT_NAME` renames; `NS_REFINED_FOR_SWIFT` hides the raw API so a Swift extension can wrap it.
 - Bridging is cheap at the boundary; repeated crossing and value-type collections cost.
 - `NSError **` becomes `throws`; control Swift-to-NSError mapping with `CustomNSError` or an `@objc` error enum.

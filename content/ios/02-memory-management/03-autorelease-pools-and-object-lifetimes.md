@@ -66,7 +66,7 @@ ARC optimises the common pattern. The callee returns through `objc_autoreleaseRe
 Autoreleased objects still appear because:
 
 - framework code autoreleases its **own internal temporaries** (intermediate strings, image representations, dictionaries) no matter how the caller receives the result,
-- older or manually reference-counted code does not take part in the handshake,
+- manually reference-counted code takes part in the handshake only when it is optimised and the method ends with `return [object autorelease]`,
 - bridging an Objective-C collection or string into Swift can create autoreleased intermediates.
 
 The practical result: a Swift loop that calls UIKit or Foundation heavily can grow its memory steadily until the end of the run loop turn. You see a sawtooth in the memory gauge, or a spike that ends in termination.
@@ -76,7 +76,9 @@ The practical result: a Swift loop that calls UIKit or Foundation heavily can gr
 On Apple platforms Swift provides:
 
 ```swift
-func autoreleasepool<Result>(invoking body: () throws -> Result) rethrows -> Result
+func autoreleasepool<E, Result>(
+    invoking body: () throws(E) -> Result
+) throws(E) -> Result where E: Error, Result: ~Copyable
 ```
 
 It pushes a pool, runs the closure synchronously, and pops. Because the body is a synchronous closure, you cannot `await` inside it. In async code, put the synchronous, framework-heavy part of each iteration inside the pool and keep the `await` outside.
@@ -385,7 +387,7 @@ The symptom is a memory graph that climbs throughout the loop and drops only at 
 
 No. The handshake (`objc_autoreleaseReturnValue` in the callee, `objc_retainAutoreleasedReturnValue` in the caller, coordinated through thread-local storage) removes the autorelease for the **returned object** when both sides participate. Swift's calls into Objective-C use it, so many results never enter a pool.
 
-But the framework method itself may autorelease many **internal** temporaries while computing the result: intermediate strings, image representations, dictionaries, bridged collections. Those go into the current pool regardless of how the caller receives the result. Code compiled without ARC, and some bridging paths, do not use the handshake at all. So "Swift calling Cocoa in a loop" is still the main reason to use pools in Swift.
+But the framework method itself may autorelease many **internal** temporaries while computing the result: intermediate strings, image representations, dictionaries, bridged collections. Those go into the current pool regardless of how the caller receives the result. Code compiled without ARC uses the handshake only when it is optimised and the method ends with `return [object autorelease]`, and some bridging paths do not use it at all. So "Swift calling Cocoa in a loop" is still the main reason to use pools in Swift.
 
 ### Q5. Can you use `autoreleasepool` with async/await?
 
@@ -481,7 +483,7 @@ No crash log plus a memory-heavy feature points to a jetsam termination. Steps:
 
 ### Problem 1: Bound the memory of a directory scan
 
-This function walks every file under a folder and records its size by name. On a large folder its memory climbs to several hundred megabytes. Rewrite it so the peak stays flat, and explain why your change works.
+This function walks every file under a folder and records its size by name. On a large folder its memory climbs with every file it visits. Rewrite it so the peak stays flat, and explain why your change works.
 
 ```swift
 func fingerprint(of root: URL) -> [String: Int] {

@@ -604,7 +604,7 @@ final class FeedViewController: UIViewController {
                                             userInfo: nil, repeats: true)
     }
 
-    deinit { refreshTimer?.invalidate() }
+    isolated deinit { refreshTimer?.invalidate() }
 
     @objc private func refresh() { viewModel.reload() }
     private func showAlert(_ error: Error) {}
