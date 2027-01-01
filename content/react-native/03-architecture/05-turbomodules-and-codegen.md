@@ -108,12 +108,13 @@ Asynchronous work runs off the JS thread: on iOS on the module's method queue (b
 
 ### Lazy loading and why it matters
 
-In the legacy architecture startup cost grew with the number of modules installed. With TurboModules, a module that the first screen does not touch is never created during startup. For a large app this removes tens to hundreds of milliseconds from time to interactive, and it keeps startup flat as teams add modules.
+In the legacy architecture startup cost grew with the number of modules installed. With TurboModules, a module that the first screen does not touch is not set up during startup. For a large app this removes tens to hundreds of milliseconds from time to interactive, and it keeps startup flat as teams add modules.
 
-Two things still make modules eager:
+Three things still cost startup time:
 
 - **Importing the spec at the top of a module that loads at startup** calls `getEnforcing` during bundle evaluation, which creates the native module. Inline requires (covered in the Metro topic) and keeping native module access behind functions keep this lazy.
-- On iOS, a module configured with `unstableRequiresMainQueueSetup: true` in `codegenConfig` is **initialised on the main thread before any JavaScript runs**. The older `requiresMainQueueSetup` returning `YES` keeps creation lazy but moves it to the main thread. Only use it when the module genuinely needs UIKit at creation time.
+- On iOS, a module configured with `unstableRequiresMainQueueSetup: true` in `codegenConfig` is **initialised on the main thread before any JavaScript runs**. The older `requiresMainQueueSetup` returning `YES` keeps creation lazy but moves it to the main thread.
+- On iOS, 0.89's generated provider table calls `new` once on every class in `codegenConfig.ios.modules` at the first module lookup, on the JS thread. JavaScript never uses that spare instance, but its `init` runs during startup, even with the main-queue settings above. Keep `init` cheap and touch UIKit in a method that hops to main.
 
 ### What Codegen is and when it runs
 
@@ -135,7 +136,7 @@ When it runs:
 | Platform | Trigger | Output location for the app |
 | --- | --- | --- |
 | Android | The React Native Gradle Plugin runs `generateCodegenArtifactsFromSchema` for the app and every autolinked library during the build | `android/app/build/generated/source/codegen`, and `node_modules/<lib>/android/build/generated/source/codegen` for libraries |
-| iOS | Node scripts invoked while installing native dependencies and during the build (`generate-codegen-artifacts.js`) | `ios/build/generated/ios/ReactCodegen/` |
+| iOS | Node scripts invoked while installing native dependencies and during the build (`generate-codegen-artifacts.js`). With Swift Package Manager, a build started in Xcode does not notice an edited spec: run `npx react-native spm update`, or build with `run-ios` | `ios/build/generated/ios/ReactCodegen/` |
 | Manual | `npx @react-native-community/cli codegen --platform ios` | Wherever `--outputPath` points |
 
 By default a **library does not ship generated code**: the app that installs it runs Codegen at build time, against the app's React Native version. A library can set `includesGeneratedCode: true` to ship generated files instead (useful for prebuilt binaries), at the cost of tying the generated code to the React Native version the library was built with. React Native 0.89 is a good example of that cost: libraries that ship pre-generated Android JNI code fail to build until they regenerate it with 0.89's Codegen.
@@ -496,7 +497,7 @@ So the API designer decides, per method, how much they are willing to block the 
 
 It means the native module instance is created the first time JavaScript asks for it through `TurboModuleRegistry`, not at app startup. The legacy bridge registered every module and created many of them during initialisation, so startup cost scaled with the number of modules installed, used or not.
 
-You defeat it by asking early. If a file imported by your root component imports the spec at the top level, evaluating that file calls `getEnforcing`, and the module is created during startup. On iOS, setting `unstableRequiresMainQueueSetup` forces creation on the main thread before JavaScript runs. Fixes are inline requires in Metro, keeping native access behind functions that are only called when needed, and code splitting heavy features so their imports load later.
+You defeat it by asking early. If a file imported by your root component imports the spec at the top level, evaluating that file calls `getEnforcing`, and the module is created during startup. On iOS, setting `unstableRequiresMainQueueSetup` forces creation on the main thread before JavaScript runs, and 0.89's provider table runs `init` once for every class in `codegenConfig.ios.modules`, used or not. Fixes are inline requires in Metro, keeping native access behind functions that are only called when needed, and code splitting heavy features so their imports load later.
 
 ### Q5. What is Codegen, and what does it generate?
 

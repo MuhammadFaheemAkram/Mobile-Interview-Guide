@@ -508,7 +508,7 @@ export async function configureBackgroundFetch() {
 > `TaskManager.defineTask` inside a component is a bug that works in development: when the OS starts the app in the background, no component mounts, so the task is never defined and the run fails. Define tasks at module scope in a file imported by the entry point.
 
 > [!TRAP]
-> **"A `setInterval` keeps syncing in the background."** On iOS the JS thread stops when the app is suspended, seconds after backgrounding; on Android timers are throttled and the process can be killed. Timers are foreground-only. Use background transfer sessions, `BGTaskScheduler` or WorkManager, or push.
+> **"A `setInterval` keeps syncing in the background."** On iOS the JS thread stops when the app is suspended, seconds after backgrounding; on Android React Native stops JavaScript timers and the process can be killed. Timers are foreground-only. Use background transfer sessions, `BGTaskScheduler` or WorkManager, or push.
 
 ## Interview questions
 

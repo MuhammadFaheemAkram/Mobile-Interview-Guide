@@ -85,7 +85,7 @@ flowchart TD
   A --> N["Native build compiles exactly one version of each native module"]
 ```
 
-1. **Linking.** The workspace tool links `packages/ui` into `node_modules/@acme/ui` as a symlink. The app declares it like any dependency (`"@acme/ui": "workspace:*"` with pnpm, Bun and npm; `"*"` also works).
+1. **Linking.** The workspace tool links `packages/ui` into `node_modules/@acme/ui` as a symlink. The app declares it like any dependency (`"@acme/ui": "workspace:*"` with pnpm, Bun and Yarn Berry; npm rejects that prefix and uses `"*"`, which pnpm looks up in the registry instead).
 2. **Metro visibility.** Metro only resolves files under the project root and its `watchFolders`. **Expo configures this automatically since SDK 52** when you use `expo/metro-config`; remove old manual `watchFolders` and `nodeModulesPaths` settings. Community CLI apps set them by hand (an example is in the Metro topic).
 3. **One React, one React Native.** Duplicate React Native versions in one monorepo are not supported, and two copies of React in one app cause "Invalid hook call" errors. Shared packages declare `react` and `react-native` as **`peerDependencies`**, and the root forces a single version with `resolutions` or `overrides` when needed.
 4. **One version of each native module.** A native build can compile only one version of a native library. If `apps/mobile` uses `react-native-reanimated` 4.8 and a package pulls 4.6, Metro might resolve one version while autolinking links the other. Expo SDK 54 added `experiments.autolinkingModuleResolution` to make Metro resolve the same versions autolinking links, and SDK 55 enabled it automatically in monorepos.

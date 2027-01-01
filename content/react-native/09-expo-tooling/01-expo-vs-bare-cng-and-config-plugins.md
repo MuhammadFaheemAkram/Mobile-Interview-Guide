@@ -86,8 +86,8 @@ New projects list `ios` and `android` in `.gitignore`. In CI, EAS Build runs pre
 
 Two run modes matter:
 
-- **`npx expo prebuild --clean`** deletes the native folders and regenerates them from scratch. This is the reproducible mode and the one to use after upgrades and plugin changes.
-- **`npx expo prebuild`** without `--clean` layers changes onto existing folders. It is faster but can differ from a clean run, because some plugins (especially dangerous mods) are not idempotent: running them twice inserts their change twice.
+- **`npx expo prebuild`** deletes the native folders and regenerates them from scratch. This is the reproducible mode and the one to use after upgrades and plugin changes. It has been the default since SDK 57; before that you had to pass `--clean`, which the CLI still accepts.
+- **`npx expo prebuild --no-clean`** layers changes onto existing folders. It is faster but can differ from a clean run, because some plugins (especially dangerous mods) are not idempotent: running them twice inserts their change twice.
 
 The benefits of CNG all come from one property: **the native projects are reproducible from a small, reviewable description**.
 
@@ -138,7 +138,7 @@ The naming convention is `with<Feature>`, the plugin type is `ConfigPlugin<Optio
 Typed mods (plist objects, parsed manifests, Gradle properties) are safer than string edits: they are easy to make idempotent ("set this key") and survive template changes. String mods on source files and Gradle scripts are fragile, and **dangerous mods** are an escape hatch: they run before other mods, are rarely idempotent, and must be retested on every SDK upgrade. Use them only when no typed mod exists, and guard every insertion with a "has this already been applied?" check.
 
 > [!WARNING]
-> With Swift Package Manager becoming the default for new SDK 59 iOS projects (`ios.useCocoaPods: false`), plugins that edit the `Podfile` have nothing to edit, and Podfile-based options such as `ios.useFrameworks` are ignored with a warning. Plugins that add native iOS dependencies need a SwiftPM path, for example `expo-build-properties`' new `ios.swiftPackages` option. Audit your plugins before switching.
+> With Swift Package Manager becoming the default for new SDK 59 iOS projects (`ios.useCocoaPods: false`), plugins that edit the `Podfile` have no effect, and Podfile-based options such as `ios.useFrameworks` are ignored with a warning. Plugins that add native iOS dependencies need a SwiftPM path, for example `expo-build-properties`' new `ios.swiftPackages` option. Audit your plugins before switching.
 
 ### Native code without leaving CNG
 
@@ -242,7 +242,7 @@ const withAndroidQueries: ConfigPlugin<Options> = (config, { packages }) => {
     const existing = new Set((entry.package ?? []).map((p) => p.$['android:name']));
 
     for (const name of packages) {
-      // Idempotent: never add the same package twice, even without --clean.
+      // Idempotent: never add the same package twice, even with --no-clean.
       if (!existing.has(name)) {
         entry.package = [...(entry.package ?? []), { $: { 'android:name': name } }];
         existing.add(name);
@@ -382,10 +382,10 @@ diff -u /tmp/AndroidManifest.before.xml android/app/src/main/AndroidManifest.xml
 > "We had to eject." There has been no eject command for years, and leaving CNG is reversible. A modern answer names the actual decision: generated versus hand-maintained native projects, and why.
 
 > [!WARNING]
-> Editing `ios/` or `android/` in a CNG project works until the next `npx expo prebuild --clean` or the next EAS build without committed folders, and then silently disappears. Every native change must live in the app config, a config plugin or a local module.
+> Editing `ios/` or `android/` in a CNG project works until the next `npx expo prebuild` or the next EAS build without committed folders, and then silently disappears. Every native change must live in the app config, a config plugin or a local module.
 
 > [!TRAP]
-> "My plugin works locally but adds the entry twice in CI." Running prebuild without `--clean` on existing folders reapplies mods. A plugin that appends instead of "set if missing" is not idempotent. Write plugins as idempotent transforms and run `--clean` in CI.
+> "My plugin works locally but adds the entry twice in CI." Running prebuild with `--no-clean` on existing folders reapplies mods. A plugin that appends instead of "set if missing" is not idempotent. Write plugins as idempotent transforms and never pass `--no-clean` in CI.
 
 > [!TRAP]
 > "It works in Expo Go, so it will work in production." Expo Go ignores your native configuration and contains Expo's native code, not yours. Permissions text, URL schemes, entitlements, push notifications and any non-SDK native library must be tested in a development build or a release build.
@@ -424,9 +424,9 @@ The benefits come from reproducibility: SDK upgrades become dependency bumps plu
 
 ### Q5. What does `npx expo prebuild --clean` do differently from `npx expo prebuild`?
 
-`--clean` deletes the native folders and regenerates them from the template, so the result depends only on your inputs. Without it, prebuild applies the config and plugins on top of the existing folders, which is faster but not guaranteed to produce the same output: plugins that are not idempotent, especially dangerous mods that insert text, can apply their change twice, and files removed from your config can remain.
+Since SDK 57, nothing: both delete the native folders and regenerate them from the template, so the result depends only on your inputs. Before SDK 57 you needed `--clean` for that, and today you opt out with `--no-clean`. Then prebuild applies the config and plugins on top of the existing folders, which is faster but not guaranteed to produce the same output: plugins that are not idempotent, especially dangerous mods that insert text, can apply their change twice, and files removed from your config can remain.
 
-So `--clean` is the default for upgrades, plugin changes and CI. Prebuild also warns about uncommitted git changes before cleaning, because in a project that commits native folders `--clean` would discard manual edits.
+So keep the clean default for upgrades, plugin changes and CI. Prebuild also warns about uncommitted git changes before cleaning, because in a project that commits native folders a clean run would discard manual edits.
 
 ### Q6. What is a config plugin, and what is a mod?
 
@@ -476,7 +476,7 @@ export default (config: any) =>
   });
 ```
 
-It appends to `build.gradle` unconditionally, so running prebuild without `--clean` adds the block again and again. It assumes the Gradle file is Groovy, not Kotlin DSL; checking `cfg.modResults.language` would catch that. It is untyped (`any` instead of `ConfigPlugin`), anonymous (no `with` name, so errors are hard to attribute), and hard-codes a version that should probably be an option. A better version checks whether the dependency line already exists before inserting, uses a typed option for the version, and, if the dependency belongs to a library, lives in that library's plugin. If the setting can be expressed through `expo-build-properties` or `withGradleProperties`, a typed mod is better still.
+It appends to `build.gradle` unconditionally, so running prebuild with `--no-clean` adds the block again and again. It assumes the Gradle file is Groovy, not Kotlin DSL; checking `cfg.modResults.language` would catch that. It is untyped (`any` instead of `ConfigPlugin`), anonymous (no `with` name, so errors are hard to attribute), and hard-codes a version that should probably be an option. A better version checks whether the dependency line already exists before inserting, uses a typed option for the version, and, if the dependency belongs to a library, lives in that library's plugin. If the setting can be expressed through `expo-build-properties` or `withGradleProperties`, a typed mod is better still.
 
 ### Q13. How do upgrades differ between a CNG project and one with hand-maintained native folders?
 
@@ -581,7 +581,7 @@ Fix and prevention:
 - Expo is a framework of separable parts: SDK modules, CLI, Router, development builds, CNG and EAS. "Bare" now means hand-maintained native folders, not "no Expo".
 - Expo Go is a store app with a fixed set of native modules for the latest SDK only; it cannot run your native code or apply your native configuration. Use it to learn and prototype.
 - Development builds (`expo-dev-client`) are your own app with all native code plus dev tools; rebuild only when native inputs change.
-- CNG generates `ios` and `android` from the SDK template, app config, autolinked dependencies and config plugins; the folders are not committed. Use `prebuild --clean` for reproducible output.
+- CNG generates `ios` and `android` from the SDK template, app config, autolinked dependencies and config plugins; the folders are not committed. `prebuild` recreates them from scratch (the default since SDK 57); `--no-clean` layers changes on top.
 - Config plugins modify config and register mods (`withInfoPlist`, `withAndroidManifest`, Gradle and Xcode mods); write them idempotent, typed and loud on bad input. Dangerous mods are a last resort.
 - Custom native code fits CNG through local modules and autolinking; only hand-edits to generated folders conflict with it.
 - Hand-maintained native projects suit brownfield apps and heavy native customisation; the rest of Expo still applies.
