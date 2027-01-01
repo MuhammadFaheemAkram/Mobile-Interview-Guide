@@ -558,7 +558,7 @@ export const Screen = observer(function Screen() {
 
 It keeps showing 0, for two separate reasons. First, `Count` reads `store.count`, but `Count` is not an observer, so its read is not tracked by anything. `Screen` is an observer, but it never reads `count`; it only renders `<Count />`, which is a separate component with its own render. So no reaction depends on `count`, and even a correct increment would not update the UI.
 
-Second, `onPress={store.inc}` passes the method unbound. Without `autoBind: true`, `this` inside `inc` is not the store when the button calls it, so the press throws a `TypeError` in a normal (strict mode) module and `count` never changes at all. The fix is to wrap `Count` in `observer`, and either use `autoBind: true` or call `() => store.inc()`.
+Second, `onPress={store.inc}` passes the method unbound. Without `autoBind: true`, `this` inside `inc` is not the store when the button calls it, so in strict mode (an Expo app) the press throws a `TypeError`, in a bare React Native app, whose Babel preset leaves strict mode out, nothing visible happens, and in both `count` never changes at all. The fix is to wrap `Count` in `observer`, and either use `autoBind: true` or call `() => store.inc()`.
 
 ### Q6. Why do you need `runInAction` or `flow` in async code?
 

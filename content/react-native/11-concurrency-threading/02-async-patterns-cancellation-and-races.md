@@ -77,7 +77,7 @@ React gives you the closest thing to a structured scope: an effect and its clean
 - The cleanup runs **before the effect runs again** (because a dependency changed) and **when the component unmounts**.
 - So "abort in the cleanup" means: whenever the inputs change or the screen goes away, the previous operation is cancelled.
 
-In development, Strict Mode mounts every component, runs its effects, runs their cleanups and runs the effects again. That deliberately exposes effects that start work without cancelling it: you will see two requests, the first aborted. It is a feature, not a bug.
+In development, Strict Mode mounts every component, runs its effects, runs their cleanups and runs the effects again. That deliberately exposes effects that start work without cancelling it: on every screen that mounts after the app's first render you will see two requests, the first aborted. It is a feature, not a bug.
 
 Since React 18 there is no warning when you set state on an unmounted component; the update is simply ignored. That removed noise, not the problem: the request still ran, and if its result goes into a **global store** (Zustand, Redux, a cache) instead of component state, the stale write still lands.
 
@@ -99,7 +99,6 @@ Since React 18 there is no warning when you set state on an unmounted component;
 You **can** rely on:
 
 - Microtasks run in the order they were queued; promise callbacks registered on the same promise run in registration order.
-- `setTimeout` callbacks with the same delay run in scheduling order.
 - Within one event handler, React batches state updates and applies them in call order (updater functions run in order).
 - `useActionState` runs queued actions **one after another**: a second dispatch waits for the first action's promise. That is a built-in serial queue for a component's actions.
 
@@ -109,6 +108,7 @@ You **cannot** rely on:
 - Two independent native module calls finishing in call order (they usually start in order on a shared queue, but most modules hand the real work to their own threads, so completion order is open).
 - Websocket messages and REST responses about the same entity arriving in causal order.
 - Timers firing on time when the JS thread is busy, or at all while the app is in the background.
+- `setTimeout` callbacks with the same delay keeping their scheduling order: on Android, three or more that are due in the same millisecond can swap places.
 
 ### Transitions and async work in React 19
 
@@ -536,7 +536,7 @@ Before React 19.2 people either added `theme` to the dependencies (reconnecting 
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **`useEffect(async () => { ... })`.** An async function returns a promise, and React expects the effect to return nothing or a cleanup function. The cleanup is lost, so you cannot cancel, and React warns. Put the async work in an inner function and return a synchronous cleanup.
+> **`useEffect(async () => { ... })`.** An async function returns a promise, and React expects the effect to return nothing or a cleanup function. The cleanup is lost, so you cannot cancel; React warns, and throws a `TypeError` when it later calls the promise as the cleanup. Put the async work in an inner function and return a synchronous cleanup.
 
 > [!TRAP]
 > **"An `ignore` flag cancels the request."** It only drops the result. The request still runs, still costs battery and data, and its JSON is still parsed on the JS thread. Use `AbortController` when the API supports it, and the flag only when it does not.

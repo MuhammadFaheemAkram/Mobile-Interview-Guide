@@ -37,7 +37,7 @@ The last row is the one that people skip. After every change to a native package
 **What agents typically get wrong here:**
 
 - **Browser code.** `localStorage`, `window`, CSS or a streaming `fetch` body. It may pass a test that runs in Node and fail on the phone.
-- **Edited native folders.** In a project with Continuous Native Generation, the next `npx expo prebuild --clean` deletes changes in `ios/` and `android/`. They belong in a config plugin.
+- **Edited native folders.** In a project with Continuous Native Generation, the next `npx expo prebuild` deletes changes in `ios/` and `android/`. They belong in a config plugin.
 - **Packages with plain `npm install`.** That takes the newest version, not the one for your SDK. `npx expo install` picks the matching one.
 - **Old bridge modules.** Much public code uses `NativeModules` and `RCT_EXPORT_METHOD`. For new code, ask for a Turbo Module or an Expo module.
 - **Memo everywhere.** With the React Compiler switched on, a new layer of `useMemo` and `useCallback` is mostly noise.

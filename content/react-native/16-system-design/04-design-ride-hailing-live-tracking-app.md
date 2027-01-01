@@ -445,7 +445,7 @@ sequenceDiagram
 | --- | --- | --- |
 | JS thread (Hermes) | React rendering, trip reducer, socket frame handling, booking, TanStack Query | Per-frame animation, heavy JSON over large lists, synchronous loops over history |
 | Main or UI thread | Native views, map rendering, mount of Fabric commits, gesture recognition, Reanimated worklets on the UI runtime | Long synchronous native module calls from JavaScript |
-| Fabric background work | Layout (Yoga) and shadow tree diffing | Not something you schedule directly |
+| No separate Fabric thread | Layout (Yoga) runs in the commit, normally on the JS thread; the shadow tree diff runs there on Android and on the UI thread on iOS | Not something you schedule directly |
 | Native location thread or looper | Fix handling, buffering | Waiting on JavaScript |
 | Network threads (OkHttp, URLSession) | Socket I/O, uploads | |
 | Map SDK render thread | Tiles and drawing | |

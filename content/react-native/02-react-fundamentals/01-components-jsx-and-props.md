@@ -119,7 +119,7 @@ Only `View`, `Text`, `Image`, `TextInput`, `ScrollView` and similar are backed b
 
 Props are the single argument to a component: an object whose fields come from JSX attributes.
 
-- **Read-only.** A component must never mutate its props. React freezes the props object in development, so `props.title = 'x'` throws in strict mode JavaScript.
+- **Read-only.** A component must never mutate its props. React freezes the props object in development, so `props.title = 'x'` throws in strict mode JavaScript (an Expo app) and is silently ignored without it (a bare React Native app).
 - **Any value.** Strings, numbers, objects, arrays, functions (callbacks), other elements, even components.
 - **Defaults** come from destructuring defaults. React 19 removed `defaultProps` for function components (class components keep it) and silently ignores `propTypes`; TypeScript types are the contract now.
 - **`key` is not a prop.** It is read by React and stripped. If a child needs the id, pass it again under another name.

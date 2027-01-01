@@ -160,7 +160,7 @@ What this means in practice: allocation-heavy render code is cheap but not free;
 
 Hermes implements the **Chrome DevTools Protocol**. React Native DevTools (the default debugger since 0.76) connects to Hermes on the device or simulator through Metro's inspector proxy, giving breakpoints, the console, the Memory panel (heap snapshots and allocation timelines) and the Performance panel (the Hermes sampling profiler together with React's tracks and, since 0.89, a Frames track).
 
-Release crashes from JavaScript arrive as bytecode offsets; Hermes produces **source maps** during the build (the compiler composes them with Metro's), and crash tools such as Sentry or Crashlytics use them to symbolicate stack traces back to your TypeScript. Uploading those maps for every build and over-the-air update is part of a release pipeline.
+Release crashes from JavaScript arrive as bytecode offsets; Hermes produces **source maps** during the build (the compiler composes them with Metro's), and crash tools such as Sentry use them to symbolicate stack traces back to your TypeScript. Uploading those maps for every build and over-the-air update is part of a release pipeline.
 
 ### Language support and quirks
 
@@ -455,7 +455,7 @@ In the other direction, a host object or native state is held by the JavaScript 
 
 Hermes is a JavaScript engine designed for React Native on mobile. General-purpose engines like V8 and JavaScriptCore are optimised for browsers: they parse source on the device and use JIT compilers for peak throughput, which costs startup time and memory, and on iOS third-party apps cannot use a JIT anyway.
 
-Hermes moves parsing and compilation to build time: the app ships bytecode that the VM memory-maps and interprets. That gives faster startup (time to interactive), lower memory and smaller downloads, which matter far more for a mobile app than peak throughput on hot loops. It also brought a concurrent generational GC tuned for mobile and first-class debugging through the Chrome DevTools Protocol. It has been React Native's default engine since 0.70.
+Hermes moves parsing and compilation to build time: the app ships bytecode that the VM memory-maps and interprets. That gives faster startup (time to interactive) and lower memory. The engine itself is small too, so Android apps got smaller, although compressed bytecode is a little larger than compressed source. All of this matters far more for a mobile app than peak throughput on hot loops. It also brought a concurrent generational GC tuned for mobile and first-class debugging through the Chrome DevTools Protocol. It has been React Native's default engine since 0.70.
 
 ### Q10. Why does Hermes not have a JIT? Is that a problem?
 
@@ -577,7 +577,7 @@ class Downloader : public jsi::HostObject {
 1. **Calls into the runtime from a background thread**: `onProgress_->call(rt, ...)` runs on the detached thread. It must be scheduled on the JS thread through a `CallInvoker` or an `AsyncCallback`.
 2. **Captures `rt` by reference** in a thread that may outlive the runtime (reload, teardown): a dangling reference.
 3. **Captures raw `this`** in both the host function and the thread. If JavaScript drops the downloader and the GC collects it, the thread uses a destroyed object. Use `enable_shared_from_this` and capture a `shared_ptr` or `weak_ptr`.
-4. **No argument validation**: `args[0]` and `args[1]` are read without checking `count` or types; a wrong call crashes natively instead of throwing a JS error. Check and throw `jsi::JSError`.
+4. **No argument validation**: `args[0]` and `args[1]` are read without checking `count`; a call with missing arguments reads past the end of `args` and crashes natively instead of throwing a JS error. (Arguments of the wrong type do throw, but with a generic message.) Check and throw `jsi::JSError`.
 5. **Shared mutable `onProgress_`**: a second `start` call replaces it while the first thread still uses it, a data race. Keep the callback per download, captured by the work item.
 6. **JSI handle lifetime**: the `jsi::Function` lives in a member that the thread can keep using after a reload, when its runtime is gone. Hold it through `AsyncCallback` and drop it when the download finishes.
 7. **Design**: a progress stream like this is better expressed as a TurboModule with typed events or a callback created through the bridging helpers, plus a cancel method.

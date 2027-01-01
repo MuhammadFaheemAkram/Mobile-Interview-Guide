@@ -102,15 +102,15 @@ flowchart TD
   B -->|"event handler, timer, promise, native callback"| D["Not caught by boundaries"]
   C --> E{"Boundary found?"}
   E -->|"yes"| F["Fallback replaces subtree, componentDidCatch logs"]
-  E -->|"no"| G["Root unmounts, global handler, release app terminates"]
+  E -->|"no"| G["Root unmounts, native exceptions manager, release app terminates"]
   D --> H["Global JS error handler, or unhandled promise rejection"]
 ```
 
-What boundaries **catch**: errors thrown while rendering components below them, in class constructors and lifecycle methods, and in effects (`useEffect`, `useLayoutEffect`) of descendants. Since React 19, also errors thrown by an Action started with `useTransition` or `useActionState`, and a rejected promise read with `use`. (An error thrown inside the standalone `startTransition` has no component to belong to, so it is only reported globally.)
+What boundaries **catch**: errors thrown while rendering components below them, in class constructors and lifecycle methods, and in effects (`useEffect`, `useLayoutEffect`) of descendants. Since React 19, also errors thrown by an Action started with `useTransition` or `useActionState`, and a rejected promise read with `use`. (An error thrown inside the standalone `startTransition` has no component to belong to, so React Native only logs it with `console.error`; no boundary and no global error handler sees it.)
 
 What they **do not catch**: errors in event handlers (`onPress`), in timers and promise callbacks that are not read through `use`, in the boundary itself (only boundaries above it can catch those), in native code (a native crash is a native crash), and in a different React root.
 
-In React Native, an error nobody catches reaches the global JavaScript error handler. In development you see LogBox's red screen; in a release build the default handler treats it as fatal and the app terminates, which crash reporters record as a JavaScript crash. A boundary turns that into a degraded screen.
+In React Native, an error nobody catches ends in the native exceptions manager: errors from event handlers and timers pass the global JavaScript error handler (`ErrorUtils`) first, render and effect errors go there directly. In development you see LogBox's red screen; in a release build the error is fatal and the app terminates, which crash reporters record as a JavaScript crash. A boundary turns that into a degraded screen.
 
 React 19 also cleaned up error reporting: an error caught by a boundary is logged once with its component stack instead of twice, and an uncaught error is reported once rather than being rethrown and logged again.
 
@@ -532,9 +532,9 @@ In practice, you write one boundary class, or use `react-error-boundary`, and us
 
 ### Q10. What happens in a React Native release build when a render error is not caught by any boundary?
 
-React has nowhere to show a fallback, so it unmounts the whole root, and the error reaches React Native's global JavaScript error handler. In development, LogBox shows the red error screen with the stack. In a release build, the default handler treats the error as fatal and the app terminates; crash reporters record it as a JavaScript crash, and with source maps uploaded they show the original TypeScript location.
+React has nowhere to show a fallback, so it unmounts the whole root and hands the error to React Native's native exceptions manager. In development, LogBox shows the red error screen with the stack. In a release build, the error is fatal and the app terminates; crash reporters record it as a JavaScript crash, and with source maps uploaded they show the original TypeScript location.
 
-So the user experience of an uncaught render error in production is a crash. Error boundaries turn it into a fallback for one screen or one widget, while navigation and the rest of the app keep working. You can also install a custom global handler, which reporting SDKs do, but the handler cannot restore the UI; only a boundary can.
+So the user experience of an uncaught render error in production is a crash. Error boundaries turn it into a fallback for one screen or one widget, while navigation and the rest of the app keep working. A custom global handler (`ErrorUtils.setGlobalHandler`) does not help here: since React 19 it is not even called for render errors, and it could not restore the UI; only a boundary can.
 
 ### Q11. What is wrong with this code, and how do you fix it?
 
@@ -562,7 +562,7 @@ Recovery is resetting the boundary state so it renders children again, and it on
 
 Boundaries only see errors thrown during rendering, so the trick is to re-throw the error **during a render**. `react-error-boundary`'s `useErrorBoundary` returns `showBoundary(error)`, which stores the error in state; the next render throws it, and the nearest boundary catches it. The home-made version calls a state setter with an updater function that throws, because updaters run during the next render.
 
-React 19 adds built-in paths: if a function passed to the `startTransition` from `useTransition` throws, including an async Action, the error goes to the nearest boundary (the standalone `startTransition` only reports it globally), and a rejected promise read with `use` does too. But I only escalate errors that leave the screen unusable. A failed save should normally show an inline error and keep the user's input; replacing the whole screen with a fallback for that is a worse experience.
+React 19 adds built-in paths: if a function passed to the `startTransition` from `useTransition` throws, including an async Action, the error goes to the nearest boundary (with the standalone `startTransition` it is only logged), and a rejected promise read with `use` does too. But I only escalate errors that leave the screen unusable. A failed save should normally show an inline error and keep the user's input; replacing the whole screen with a fallback for that is a worse experience.
 
 ### Q14. Does React Native have portals? What are the options?
 

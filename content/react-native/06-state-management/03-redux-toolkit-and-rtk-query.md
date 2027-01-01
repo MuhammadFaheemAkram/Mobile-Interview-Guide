@@ -60,7 +60,7 @@ In RTK 2 `middleware` and `enhancers` must be callbacks that receive the default
 
 ### Immer: why "mutating" reducers are safe
 
-Slice reducers are wrapped in Immer's `produce`. Your reducer receives a **draft**: a Proxy over the current state that records every write. When the reducer returns, Immer builds a new immutable state that copies only the changed path and reuses every untouched object (structural sharing). It also deep-freezes the result, in production too, so accidental mutation later throws.
+Slice reducers are wrapped in Immer's `produce`. Your reducer receives a **draft**: a Proxy over the current state that records every write. When the reducer returns, Immer builds a new immutable state that copies only the changed path and reuses every untouched object (structural sharing). It also deep-freezes the result, in production too, so accidental mutation later has no effect, and throws in strict mode code.
 
 ```typescript
 // You write this...

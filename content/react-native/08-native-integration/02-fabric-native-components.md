@@ -36,7 +36,7 @@ flowchart LR
 When JavaScript renders `<RatingView value={4} />`:
 
 1. **Render** (JS thread): React produces an element; Fabric creates a C++ shadow node holding typed `RatingViewProps` parsed from the JavaScript props.
-2. **Commit** (JS thread or background): Yoga computes layout for the new tree; Fabric diffs it against the previous one and produces mount instructions (create, update props, update layout, insert, delete).
+2. **Commit** (JS thread or background): Yoga computes layout for the new tree. Fabric then diffs it against the previous one to produce mount instructions (create, update props, update layout, insert, delete): on Android still on this thread, on iOS on the main thread as the first part of the mount.
 3. **Mount** (main thread): on iOS the component view's `updateProps:oldProps:`, `updateLayoutMetrics:` and friends are called; on Android the `ViewManagerDelegate` calls the typed setters on your `ViewManager` (`setValue`, `setTintColor`) and then lays the view out with the frame Yoga computed.
 
 Props are therefore **typed in C++** on both platforms. If JavaScript still passes a wrong type at run time, iOS logs an error and uses the default value; on Android the generated delegate casts the value before calling your setter, so a wrong type throws there. TypeScript is the real guard.
@@ -108,7 +108,7 @@ On Android, `ViewManager` also has a `measure(...)` hook that the C++ side can c
 On iOS, Fabric **recycles component views**: when a `RatingView` unmounts, its `RCTRatingView` instance goes into a pool and may be reused for the next `RatingView` that mounts, anywhere in the app. Before reuse, `prepareForRecycle` is called. Two consequences:
 
 - Any state your view holds (a playing animation, a pending timer, a scroll offset, a delegate) must be reset in `prepareForRecycle`, or it leaks into an unrelated screen.
-- `_props` survives recycling, so the next `updateProps` diffs against the **previous** component's props. If you reset your native view to defaults in `prepareForRecycle`, reset `_props` to the default props too; otherwise a prop that happens to equal the old value is skipped and the view shows defaults.
+- `_props` survives recycling, so the next `updateProps` diffs against the **previous** component's props. Leave everything that came from props as it is: the view and `_props` still agree, so the diff is right. If you reset your native view to defaults in `prepareForRecycle`, a prop that happens to equal the old value is skipped and the view shows the default. Setting `_props` back to the default props as well only moves the bug: React Native's base class diffs against `_props` too, so the previous component's background colour, transform or accessibility label stays on the view.
 
 If correct recycling is hard (heavy views, third-party SDK views that cannot be reset), opt out with `+ (BOOL)shouldBeRecycled { return NO; }`. On Android, view recycling exists behind a feature flag and view managers opt in explicitly; by default views are dropped, and `onDropViewInstance` is your cleanup hook.
 
@@ -321,20 +321,16 @@ public final class RatingHostView: UIView {
     DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(durationMs), execute: work)
   }
 
-  /// Back to spec defaults; called when Fabric recycles the view.
-  public func resetToDefaults() {
+  /// Ends a running flash; called when Fabric recycles the view.
+  public func cancelFlash() {
     flashWork?.cancel()
-    model.value = 0
-    model.maxStars = 5
-    model.tint = .yellow
-    model.readOnly = false
     model.highlighted = false
   }
 }
 ```
 
 > [!WARNING]
-> Adding a `UIHostingController`'s view as a subview without adding the controller as a child view controller works for simple content, but trait changes, appearance callbacks and some presentation APIs do not propagate. For content that presents sheets or relies on `@Environment(\.dismiss)`, find the nearest view controller when the view moves to a window and use proper containment (`addChild`, `didMove(toParent:)`).
+> Adding a `UIHostingController`'s view as a subview without adding the controller as a child view controller works for simple content: trait changes (since iOS 17) and appearance callbacks still arrive. Rotation callbacks and the `@Environment(\.dismiss)` of the surrounding screen do not, and UIKit logs that presenting from a detached view controller is not supported. For content that presents sheets or relies on `@Environment(\.dismiss)`, find the nearest view controller when the view moves to a window and use proper containment (`addChild`, `didMove(toParent:)`).
 
 ### 4. iOS: the Fabric component view (Objective-C++)
 
@@ -361,6 +357,7 @@ NS_ASSUME_NONNULL_END
 #import <react/renderer/components/RatingViewSpec/Props.h>
 #import <react/renderer/components/RatingViewSpec/RCTComponentViewHelpers.h>
 
+#import <React_RCTAppDelegate/RCTDefaultReactNativeFactoryDelegate.h>  // superclass of the app's SceneDelegate, which the next header lists
 #import "RidesApp-Swift.h"  // generated header exposing RatingHostView
 
 using namespace facebook::react;
@@ -416,6 +413,9 @@ static const std::shared_ptr<const RatingViewProps> &defaultRatingProps()
     [_host updateReadOnly:newViewProps.readOnly];
   }
 
+  // We set contentView, so React Native asks that view whether we are an accessibility element.
+  _host.isAccessibilityElement = newViewProps.accessible;
+
   [super updateProps:props oldProps:oldProps];  // handles style, a11y, etc. and stores _props
 }
 
@@ -443,8 +443,7 @@ static const std::shared_ptr<const RatingViewProps> &defaultRatingProps()
 - (void)prepareForRecycle
 {
   [super prepareForRecycle];
-  [_host resetToDefaults];
-  _props = defaultRatingProps();  // keep _props in sync with what the host now shows
+  [_host cancelFlash];  // local state only: _props still describes what the host shows
 }
 
 @end
@@ -729,7 +728,7 @@ class LegacyChartView(context: Context) : FrameLayout(context) {
 > Using a bubbling event when a direct event is meant. Since 0.88 bubbling follows the W3C capture and bubble model, so an `onChange` declared as bubbling can reach ancestor handlers with the same name. Custom component events should almost always be `DirectEventHandler`.
 
 > [!TRAP]
-> Mismatched names. The string in `codegenNativeComponent('RatingView')`, the `codegenConfig.ios.components` key, the Android `ViewManager` name and the `@ReactModule` name must all agree, and Android `@ReactProp` names (if you add any by hand) must match spec prop names exactly, including capitalisation (`sourceURL` is not `sourceUrl`). A mismatch renders an "Unimplemented component" placeholder or silently ignores a prop.
+> Mismatched names. The string in `codegenNativeComponent('RatingView')`, the `codegenConfig.ios.components` key, the Android `ViewManager` name and the `@ReactModule` name must all agree, and Android `@ReactProp` names (if you add any by hand) must match spec prop names exactly, including capitalisation (`sourceURL` is not `sourceUrl`). With a wrong component name, iOS renders an "Unimplemented component" placeholder and Android throws "Can't find ViewManager"; a wrong prop name is silently ignored.
 
 > [!WARNING]
 > Holding the event emitter or the view in a long-lived closure. A closure that captures the component view strongly (a timer, a notification observer, an SDK callback) keeps it alive after unmount and, with recycling, makes it emit events on behalf of a different component. Capture weakly and cancel in `prepareForRecycle` or `onDropViewInstance`.
@@ -764,7 +763,7 @@ For a custom component's semantic events (`onRatingChange`, `onLoad`, `onError`)
 
 There is no Swift-only path in a Codegen component: the component view must be an Objective-C++ subclass of `RCTViewComponentView`, because it handles C++ props. So I put a small Swift `UIView` subclass in between. It owns a `UIHostingController` whose root view observes a model object, exposes `@objc` setters for each prop and a closure for each event. The Objective-C++ view creates it, sets it as `contentView` (which keeps it sized to the component's frame), forwards prop diffs from `updateProps` to the setters, and turns closure calls into typed event emitter calls.
 
-Details that matter: set the hosting view's background to clear, disable safe-area handling (`safeAreaRegions = []` on iOS 16.4 and later) because Yoga already positioned us, make the model's defaults equal the spec defaults, reset it in `prepareForRecycle`, and consider proper view controller containment if the SwiftUI content presents sheets. The Expo Modules API and Nitro can host SwiftUI more directly; those are in the Expo Modules API and Nitro topic.
+Details that matter: set the hosting view's background to clear, disable safe-area handling (`safeAreaRegions = []` on iOS 16.4 and later) because Yoga already positioned us, make the model's defaults equal the spec defaults, end its animations in `prepareForRecycle`, and consider proper view controller containment if the SwiftUI content presents sheets. The Expo Modules API and Nitro can host SwiftUI more directly; those are in the Expo Modules API and Nitro topic.
 
 ### Q6. And a Jetpack Compose view on Android?
 
@@ -776,7 +775,7 @@ Compose needs a `ViewTreeLifecycleOwner` and a saved state registry owner; insid
 
 On iOS, when a native component unmounts, Fabric can put its component view instance into a pool and reuse it for another instance of the same component type, avoiding allocation. Before reuse it calls `prepareForRecycle`. Anything the view keeps that is not derived from current props, such as animations, timers, players, delegates, scroll offsets or cached images, leaks into the next usage unless reset there.
 
-A subtler issue: `_props` survives recycling, so the next mount diffs new props against the previous component's props. If I reset the native view in `prepareForRecycle` but not `_props`, props that happen to match the old values are skipped. Either reset both, or opt out with `shouldBeRecycled` returning `NO` for views that cannot be reset reliably, such as third-party SDK views. On Android, recycling is opt-in behind a feature flag; cleanup goes in `onDropViewInstance`.
+A subtler issue: `_props` survives recycling, so the next mount diffs new props against the previous component's props. If I reset the native view in `prepareForRecycle` but not `_props`, props that happen to match the old values are skipped. If I reset both, the base class no longer sees that the view still has the old background colour or transform. So I clear only local state there and leave props and view alone, or opt out with `shouldBeRecycled` returning `NO` for views that cannot be reset reliably, such as third-party SDK views. On Android, recycling is opt-in behind a feature flag; cleanup goes in `onDropViewInstance`.
 
 ### Q8. Why does my custom native view render with zero height?
 
@@ -903,7 +902,7 @@ Justification:
 
 ### Problem 2: Find the recycling bug
 
-Users report that after rating one trip and opening the history screen, a different trip's rating sometimes shows briefly with the previous tint colour, and occasionally a tap on a read-only rating emits an event. The component view looks like this. Explain and fix.
+Users report that after rating one trip and opening the history screen, a different trip's rating sometimes shows in the default yellow instead of its tint colour, and occasionally a tap on a read-only rating emits an event. The component view looks like this. Explain and fix.
 
 ```objectivec
 - (void)prepareForRecycle
@@ -933,12 +932,11 @@ Users report that after rating one trip and opening the history screen, a differ
 - (void)prepareForRecycle
 {
   [super prepareForRecycle];
-  [_host resetToDefaults];
-  _props = defaultRatingProps();  // the diff baseline now matches what the host shows
+  [_host cancelFlash];  // local state only: the host keeps what _props still describes
 }
 ```
 
-The general rule: after `prepareForRecycle`, the pair (native view state, `_props`) must describe the same thing. Either reset both or reset neither (and only clear transient state such as animations and timers). If that is hard to guarantee, opt out with `+ (BOOL)shouldBeRecycled { return NO; }`.
+The general rule: after `prepareForRecycle`, the pair (native view state, `_props`) must describe the same thing. So leave both alone and only clear transient state such as animations and timers. Resetting both looks tidy but fails too: `_props` also holds the base view's style, so with `_props` back at the defaults the old background colour stays on the view and no diff removes it. If that is hard to guarantee, opt out with `+ (BOOL)shouldBeRecycled { return NO; }`.
 
 ### Problem 3: An auto-height native component
 
@@ -959,7 +957,7 @@ You are wrapping a native rich-text renderer whose height depends on its content
 - Android: a `View` plus a `SimpleViewManager` implementing the generated interface and returning the generated delegate; events are `Event` objects dispatched by React tag and mapped to prop names.
 - Props for state, events for native-to-JS signals, commands only for actions with no state. Pick controlled or uncontrolled on purpose.
 - Yoga sizes native components; without a style size they can collapse. Intrinsic size needs an event round trip or a custom C++ shadow node with `measureContent` (`interfaceOnly: true`).
-- iOS recycles component views: reset transient state and keep `_props` consistent in `prepareForRecycle`, or opt out with `shouldBeRecycled`. Android recycling is opt-in.
+- iOS recycles component views: clear only transient state in `prepareForRecycle` and leave `_props` and what came from it alone, or opt out with `shouldBeRecycled`. Android recycling is opt-in.
 - Everything native runs on the main thread: keep setters cheap, throttle high-frequency events, and keep continuous signals on the UI thread.
 - SwiftUI and Compose views are hosted inside the component view; mind containment and lifecycle owners.
 - Versus Flutter: no PlatformView compositing cost, and props are diffed declaratively instead of pushed through a `MethodChannel`.

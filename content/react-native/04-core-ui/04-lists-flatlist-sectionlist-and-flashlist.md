@@ -39,7 +39,7 @@ Re-render mechanics, memoisation and server pagination have their own topics.
 
 ### VirtualizedList: the render window
 
-`FlatList` and `SectionList` are thin wrappers over `VirtualizedList`. It keeps a **render window**: a contiguous range of item indices that are mounted. Everything outside the window is replaced by spacer views whose height is the estimated or measured height of the missing rows.
+`FlatList` and `SectionList` are thin wrappers over `VirtualizedList`. It keeps a **render window**: a contiguous range of item indices that are mounted. Everything outside the window is replaced by spacer views as high as the missing rows. Without `getItemLayout` there is no spacer for rows that were never measured, so the content grows as you scroll down.
 
 The window is measured in **viewport lengths**. `windowSize={21}` (the default) means the visible area plus up to 10 screens above and 10 below. As you scroll, the list:
 
@@ -110,7 +110,7 @@ This is the most important consequence. A `useState` inside a recycled row belon
 
 ### Keys
 
-Lists need a stable identity per item. `keyExtractor` returns a string key; without it, FlatList reads `item.key`, then `item.id`, then falls back to the index with a warning. Index keys break when items are inserted or removed: React matches rows by position, so state and animations attach to the wrong data. Keys and identity are covered in depth in the reconciliation topic.
+Lists need a stable identity per item. `keyExtractor` returns a string key; without it, FlatList reads `item.key`, then `item.id`, then silently falls back to the index. Index keys break when items are inserted or removed: React matches rows by position, so state and animations attach to the wrong data. Keys and identity are covered in depth in the reconciliation topic.
 
 In FlashList, do **not** put a `key` prop on the root of the item you render: a changing key forces React to unmount and remount the cell, which defeats recycling. FlashList manages cell keys itself; your `keyExtractor` tells it which item is which for layout and `maintainVisibleContentPosition`.
 
@@ -633,7 +633,7 @@ function Todos() {
 }
 ```
 
-Still only "Buy milk". The handler mutates the existing array and passes the same reference to `setTodos`. React compares state with `Object.is`, sees no change and bails out of re-rendering. The array now has two items in memory but the UI shows one. If something unrelated re-renders `Todos` later, the inline `renderItem` is a new prop, FlatList re-renders and "New" suddenly appears, which makes the bug look random (with a stable `renderItem` the list would see no changed prop and still skip). The fix is `setTodos((previous) => [...previous, { id: String(Date.now()), title: 'New' }])`, or any new array. Immutability is not style in React; it is how change is detected.
+Still only "Buy milk". The handler mutates the existing array and passes the same reference to `setTodos`. React compares state with `Object.is`, sees no change and bails out of re-rendering. The array now has two items in memory but the UI shows one. If something unrelated re-renders `Todos` later, the inline `renderItem` is a new prop, FlatList re-renders and "New" suddenly appears, which makes the bug look random (with a stable `renderItem` and `keyExtractor` the list would see no changed prop and still skip). The fix is `setTodos((previous) => [...previous, { id: String(Date.now()), title: 'New' }])`, or any new array. Immutability is not style in React; it is how change is detected.
 
 ### Q17. When would you pick FlashList, FlatList or a plain ScrollView for a new screen? How do you make that a team standard?
 
@@ -646,7 +646,7 @@ To make it a standard, I would write a short decision note in the design system 
 
 ### Q18. How do you scroll to a specific item reliably?
 
-With fixed heights, provide `getItemLayout` and call `listRef.current?.scrollToIndex({ index, animated: true })`. Without it, FlatList may not know the offset of an unmeasured row and calls `onScrollToIndexFailed`; the standard recovery is to scroll to the approximate offset it gives you (`averageItemLength * index`), wait for rows to render, then retry `scrollToIndex`.
+With fixed heights, provide `getItemLayout` and call `listRef.current?.scrollToIndex({ index, animated: true })`. Without it, FlatList may not know the offset of an unmeasured row and calls `onScrollToIndexFailed`; the standard recovery is to scroll to the approximate offset it gives you (`averageItemLength * index`), wait for rows to render, then retry `scrollToIndex`. For a row far down this takes several rounds, because the list can only scroll as far as it has measured.
 
 FlashList v2 improved `scrollToIndex` precision because it measures synchronously and corrects layout, and its ref (`FlashListRef<T>`) exposes `scrollToItem`, `computeVisibleIndices` and `getLayout`. For "scroll to message from a push notification" in chat, the robust approach is to load the window of data around that message first, render it, then scroll, and highlight the target so the user sees where they landed.
 

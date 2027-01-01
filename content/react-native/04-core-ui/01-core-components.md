@@ -139,9 +139,9 @@ The library's native `SafeAreaView` applies insets without a round trip through 
 
 `<StatusBar>` does not render a view. Each mounted instance pushes its props onto a stack, and the top entry wins; unmounting pops it. That lets nested screens set their own style. The static API (`StatusBar.setBarStyle`, `pushStackEntry`, `popStackEntry`) works without rendering anything, but mixing both for the same prop is unreliable: the component overwrites static calls on its next render.
 
-Edge-to-edge changed what you can do on Android. Since Android 15 (API 35), `backgroundColor` and `translucent` have **no effect** when the app is edge-to-edge, and React Native 0.87 removed both props: the status bar is always transparent and your content draws behind it. You colour that area by drawing your own content (a header with `paddingTop: insets.top`), and you control only the icon colour with `barStyle` (`'light-content'` or `'dark-content'`). On iOS, the Info.plist key `UIViewControllerBasedStatusBarAppearance` decides whether the component works, and the rule flipped with iOS 27. Built with an older SDK, it must be `NO`. Built with the iOS 27 SDK, it must be `YES` (also the default when the key is missing), because UIKit ignores the app-level status bar API there; a custom root view controller must then return React Native's status bar values. A wrong value is the usual reason `barStyle` is ignored.
+Edge-to-edge changed what you can do on Android. Since Android 15 (API 35), `backgroundColor` and `translucent` have **no effect** when the app is edge-to-edge, and React Native 0.87 removed both props: the status bar is always transparent and your content draws behind it. You colour that area by drawing your own content (a header with `paddingTop: insets.top`), and you control only the icon colour with `barStyle` (`'light-content'` or `'dark-content'`). On iOS, the Info.plist key `UIViewControllerBasedStatusBarAppearance` decides whether the component works, and the rule flipped with React Native 0.88.1. Before that it had to be `NO`. Now use `YES` (also the default when the key is missing): UIKit asks the root view controller, and React Native's own one returns your style, so a custom root view controller must return React Native's status bar values too. `NO` still selects the old app-level status bar API, which does nothing on iOS 27 in an app built with the iOS 27 SDK. A wrong value is the usual reason `barStyle` is ignored.
 
-In a navigation app, set the status bar per screen when the screen gains focus (for example with `useFocusEffect`), not on mount, because stack screens stay mounted underneath each other.
+In a navigation app, set the status bar per screen when the screen gains focus (for example with `useFocusEffect`), not on mount, because stack screens stay mounted underneath each other. On iOS that is no longer enough since React Native 0.88.1: inside a navigator UIKit asks the screens of react-native-screens, and version 4.31 answers without looking at `StatusBar` (an open issue). Set the native stack's own screen option `statusBarStyle` (`'light'` or `'dark'`) on every screen as well; it works on both platforms.
 
 ### The smaller controls
 
@@ -170,9 +170,9 @@ In a navigation app, set the status bar per screen when the screen gains focus (
 
 ```tsx
 // Screen.tsx: every screen in the app renders inside this.
-import { type ReactNode, useCallback } from 'react';
+import { type ReactNode, useCallback, useLayoutEffect } from 'react';
 import { ScrollView, StatusBar, StyleSheet, View } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { useTheme } from './theme';
 
@@ -191,6 +191,7 @@ export function Screen({
   statusBar,
 }: ScreenProps) {
   const theme = useTheme();
+  const navigation = useNavigation();
   const barStyle = statusBar ?? (theme.dark ? 'light-content' : 'dark-content');
 
   // Set the bar style when this screen gains focus, and restore on blur.
@@ -201,6 +202,11 @@ export function Screen({
       return () => StatusBar.popStackEntry(entry);
     }, [barStyle]),
   );
+
+  // iOS: a native stack ignores StatusBar and follows its own screen option.
+  useLayoutEffect(() => {
+    navigation.setOptions({ statusBarStyle: barStyle === 'light-content' ? 'light' : 'dark' });
+  }, [navigation, barStyle]);
 
   const content = scroll ? (
     <ScrollView
@@ -237,7 +243,7 @@ import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-c
 
 export default function App() {
   return (
-    // initialMetrics avoids a first frame with zero insets.
+    // Without initialMetrics nothing renders until the insets are measured.
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <RootNavigator />
     </SafeAreaProvider>
@@ -486,7 +492,7 @@ The documentation does not formally deprecate the `Touchable*` components; it re
 
 `hitSlop` extends the area in which a touch can **begin** a press, outside the view's bounds, without changing layout. It is how a 24-point icon gets a 44-point touch target. `pressRetentionOffset` extends the area in which an **already pressed** touch stays pressed as the finger drifts. If the finger leaves that area, the press moves to "pressed out" and releasing does not fire `onPress`; moving back in re-activates it.
 
-Hit slop cannot extend beyond the parent's bounds in a way the parent does not receive touches for, so an icon in a tight row can still be hard to hit; the fix there is real padding. And overlapping hit slops between neighbours create ambiguous targets, so design-system components should own these values rather than every screen choosing its own.
+On the New Architecture, hit slop also works outside the parent's bounds, unless an ancestor has `overflow: 'hidden'` (the docs still say that it never extends past the parent). What limits it in a tight row is the neighbours: where two hit areas overlap, the later sibling gets the touch, so an icon there can still be hard to hit. The fix is real padding, and design-system components should own these values rather than every screen choosing its own.
 
 ### Q6. Walk me through what happens between a finger touching a `Pressable` and `onPress` running.
 
@@ -528,7 +534,7 @@ The fix is a mental model change: the status bar has no colour, your content doe
 
 `StatusBar` keeps a stack of prop sets. Each mounted component pushes its entry and the most recently mounted (top) entry wins; unmounting pops it and the previous one applies. That works for nested components.
 
-In a stack navigator it goes wrong because pushing a new screen does not unmount the previous one: screen A stays mounted under screen B. If both render `<StatusBar>`, the order of mounting decides, and going back from B to A pops B's entry only when B unmounts, sometimes after the transition. The robust pattern is to apply the style on **focus**: `useFocusEffect` with `StatusBar.pushStackEntry` on focus and `popStackEntry` on blur, or render `<StatusBar>` only when `useIsFocused()` is true. Libraries such as react-native-screens also let native stack screens declare a status bar style in screen options.
+In a stack navigator it goes wrong because pushing a new screen does not unmount the previous one: screen A stays mounted under screen B. If both render `<StatusBar>`, the order of mounting decides, and going back from B to A pops B's entry only when B unmounts, sometimes after the transition. The robust pattern is to apply the style on **focus**: `useFocusEffect` with `StatusBar.pushStackEntry` on focus and `popStackEntry` on blur, or render `<StatusBar>` only when `useIsFocused()` is true. On iOS neither has an effect inside a navigator since React Native 0.88.1, because UIKit asks react-native-screens, which ignores `StatusBar`. There, declare the style in the native stack's screen options (`statusBarStyle: 'light'`), which also works on Android.
 
 ### Q13. How does `Modal` work natively, and what are its limitations?
 
@@ -762,11 +768,13 @@ The cause is that the effect runs once, on mount. Pushing B mounts B and sets da
 
 ```tsx
 // useStatusBarStyle.ts
-import { useCallback } from 'react';
-import { StatusBar, type StatusBarStyle } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useCallback, useLayoutEffect } from 'react';
+import { StatusBar } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 
-export function useStatusBarStyle(style: StatusBarStyle) {
+export function useStatusBarStyle(style: 'light-content' | 'dark-content') {
+  const navigation = useNavigation();
+
   useFocusEffect(
     useCallback(() => {
       // Runs when the screen gains focus, including when returning via back.
@@ -777,6 +785,11 @@ export function useStatusBarStyle(style: StatusBarStyle) {
       };
     }, [style]),
   );
+
+  // iOS: a native stack ignores StatusBar and follows its own screen option.
+  useLayoutEffect(() => {
+    navigation.setOptions({ statusBarStyle: style === 'light-content' ? 'light' : 'dark' });
+  }, [navigation, style]);
 }
 
 // ScreenA.tsx
@@ -786,7 +799,7 @@ export function ScreenA() {
 }
 ```
 
-`useFocusEffect` runs the effect on focus and its cleanup on blur, so the stack always reflects the focused screen. Using `pushStackEntry` and `popStackEntry` with the returned entry, rather than `setBarStyle`, means overlays that also push entries (a modal, a photo viewer) restore correctly when they close.
+`useFocusEffect` runs the effect on focus and its cleanup on blur, so the stack always reflects the focused screen. Using `pushStackEntry` and `popStackEntry` with the returned entry, rather than `setBarStyle`, means overlays that also push entries (a modal, a photo viewer) restore correctly when they close. On iOS, a native stack ignores those entries since React Native 0.88.1, so the hook also sets the stack's `statusBarStyle` option. That option belongs to the screen, so it follows focus by itself. Tab screens have no such option: set it on the parent stack (`navigation.getParent()`) when the tab gains focus.
 
 ## Recap
 
@@ -797,5 +810,5 @@ export function ScreenA() {
 - `ScrollView` mounts every child: bounded content only. Use `contentContainerStyle` with `flexGrow: 1` and `keyboardShouldPersistTaps="handled"`.
 - `Modal` is a separate native root: `onRequestClose` handles Android back, providers may need repeating inside it, prefer navigator modals for screens.
 - Core `SafeAreaView` is deprecated since 0.81; use `react-native-safe-area-context` (native `SafeAreaView` with `edges`, or `useSafeAreaInsets`).
-- Android 15+ is edge-to-edge (no opt-out from Android 16): `StatusBar` `backgroundColor` and `translucent` were removed in 0.87; draw behind the bars and set `barStyle` on screen focus.
+- Android 15+ is edge-to-edge (no opt-out from Android 16): `StatusBar` `backgroundColor` and `translucent` were removed in 0.87; draw behind the bars and set `barStyle` on screen focus. Inside a native stack iOS only follows the screen option `statusBarStyle`.
 - Deprecated: `SafeAreaView` (0.81), `ImageBackground` and `DrawerLayoutAndroid` (0.87), `InputAccessoryView` (0.88). Wrap core components in a design system and lint raw imports.

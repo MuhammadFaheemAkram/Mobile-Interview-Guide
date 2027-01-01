@@ -39,13 +39,13 @@ flowchart LR
 | --- | --- | --- |
 | Spec file `NativeDeviceHealth.ts` | You | `specs/` folder named in `codegenConfig.jsSrcsDir` |
 | `codegenConfig` in `package.json` | You | App or library `package.json` |
-| C++ `NativeDeviceHealthSpecJSI` (iOS) and JNI glue (Android) | Codegen | Build folders, regenerated on every build |
+| C++ `NativeDeviceHealthSpecJSI` (iOS) and JNI glue (Android) | Codegen | Build folders, regenerated when the spec changes |
 | Objective-C protocol `NativeDeviceHealthSpec` and base class `NativeDeviceHealthSpecBase` | Codegen | iOS build, imported via `<DeviceHealthSpec/DeviceHealthSpec.h>` |
 | Java abstract class `NativeDeviceHealthSpec` | Codegen | Android `build/generated/source/codegen` |
 | iOS implementation (`.mm`, optionally plus Swift) | You | App target or library pod/package |
 | Android implementation and `BaseReactPackage` | You | App module or library |
 
-Codegen runs automatically: on iOS while native dependencies are installed (`pod install` or the Swift Package Manager setup) and during the build, on Android as part of the Gradle build (you can run `./gradlew generateCodegenArtifactsFromSchema` once to get IDE completion). The generated code is specific to the React Native version, so the official guidance is **not** to commit it for app modules. Library authors declare a `peerDependencies` range on `react-native` instead.
+Codegen runs automatically: on Android as part of the Gradle build (you can run `./gradlew generateCodegenArtifactsFromSchema` once to get IDE completion), on iOS while native dependencies are installed (`pod install` or the Swift Package Manager setup). After you edit a spec, a CocoaPods app regenerates it in the next build. With Swift Package Manager, the default for new 0.89 apps, `npx react-native run-ios` and `build-ios` do that too, but a build started in Xcode does not notice the edit: run `npx react-native spm update` first. The generated code is specific to the React Native version, so the official guidance is **not** to commit it for app modules. Library authors declare a `peerDependencies` range on `react-native` instead.
 
 ### The spec is the contract
 
@@ -57,8 +57,8 @@ How the TypeScript types arrive on each side:
 | --- | --- | --- | --- |
 | `string` | `NSString *` | `String` | |
 | `boolean` | `BOOL` (arguments), `NSNumber *` (sync return) | `Boolean` | |
-| `number` | `double` | `Double` | JavaScript numbers are doubles |
-| `CodegenTypes.Int32` | `NSInteger` | `Double` | iOS and C++ get an integer; Android modules still receive a `Double` |
+| `number` | `double` (arguments), `NSNumber *` (sync return) | `Double` | JavaScript numbers are doubles |
+| `CodegenTypes.Int32` | `NSInteger` (arguments), `NSNumber *` (sync return) | `Double` | iOS and C++ get an integer; Android modules still receive a `Double` |
 | `T \| null` / optional | nullable pointer or `std::optional` | nullable type | |
 | Typed object `{a: string}` | generated C++ struct, `JS::NativeX::SpecFooParams` | `ReadableMap` | iOS gets typed accessors, Android does not |
 | `Object` / `CodegenTypes.UnsafeObject` | `NSDictionary *` | `ReadableMap` | Untyped, avoid in new code |
@@ -69,7 +69,9 @@ How the TypeScript types arrive on each side:
 
 ### Registration and lazy loading
 
-The module is not created at startup. The first time JavaScript evaluates `TurboModuleRegistry.getEnforcing<Spec>('NativeDeviceHealth')`, the TurboModule manager looks the name up, creates the native instance, wraps it in a C++ host object and caches it. `getEnforcing` throws if the module is missing (good for modules you always ship), while `get` returns `null` (good for modules that exist on only one platform or are optional).
+The instance that JavaScript uses is not created at startup. The first time JavaScript evaluates `TurboModuleRegistry.getEnforcing<Spec>('NativeDeviceHealth')`, the TurboModule manager looks the name up, creates the native instance, wraps it in a C++ host object and caches it. `getEnforcing` throws if the module is missing (good for modules you always ship), while `get` returns `null` (good for modules that exist on only one platform or are optional).
+
+There is one exception on iOS in 0.89. At the first module lookup, which happens during startup, the generated provider table calls `new` once on every class listed in `codegenConfig.ios.modules`, on the JS thread. JavaScript never uses that spare instance and `invalidate()` is never called on it, but its `init` runs. So keep `init` cheap and leave UIKit out of it.
 
 How the name is resolved:
 
@@ -89,7 +91,7 @@ This is the part interviewers care most about, because it decides whether your m
 Which "module queue" is that?
 
 - **iOS:** if your module implements `methodQueue` (for example returning `dispatch_get_main_queue()`), asynchronous methods run there. Otherwise, in the 0.89 source, the TurboModule manager hands every such module **one shared serial queue** (`com.meta.react.turbomodulemanager.queue`). Older releases created a queue per module, which is why old blog posts disagree.
-- **Android:** asynchronous methods run on the **native modules thread** (a single background `MessageQueueThread` named `v_native`), shared by every module.
+- **Android:** asynchronous methods run on the **native modules thread** (a single background `MessageQueueThread` named `mqt_v_native`), shared by every module.
 
 So "async" in a spec means "off the JS thread", not "on its own thread". If your promise method does 800 ms of hashing directly on the shared queue, every other module's async calls wait behind it. Senior answers say: keep the method body short, move heavy work to your own executor (a Swift `Task`, a `DispatchQueue` you own, a Kotlin coroutine on `Dispatchers.IO` or `Default`), and resolve the promise from there. Resolving from any thread is safe: React Native schedules the JavaScript continuation back onto the JS thread through its `CallInvoker`.
 
@@ -119,7 +121,7 @@ UIKit and most Android `View` APIs must run on the main thread. A synchronous me
 
 - Hop explicitly inside the method (`DispatchQueue.main.async`, `Handler(Looper.getMainLooper()).post`, `UiThreadUtil.runOnUiThread`).
 - On iOS, return `dispatch_get_main_queue()` from `methodQueue` so all async methods of that module run on main. Do this only for modules that are mostly UI (presenting a share sheet), never for modules that do I/O.
-- `+ (BOOL)requiresMainQueueSetup` returning `YES` makes the module's **initialisation** happen on the main thread (needed if `init` touches UIKit). It costs a synchronous hop during first access, so return `NO` unless you need it.
+- `+ (BOOL)requiresMainQueueSetup` returning `YES` makes React Native **initialise** the instance that JavaScript uses on the main thread. It costs a synchronous hop during first access, so return `NO` unless you need it. It does not make UIKit in `init` safe in 0.89, because the spare instance described above is still created on the JS thread.
 
 ### Events
 
@@ -139,13 +141,13 @@ Three kinds of failure, three rules:
 
 1. **Expected failures in async work** (file not found, permission denied): reject the promise with a stable **code**, a human message and the underlying error. JavaScript gets an `Error` with a `code` property, so callers can branch on `e.code === 'E_NOT_FOUND'` instead of parsing messages.
 2. **Expected failures in sync methods:** return a value that encodes the failure (`null`, a result object), or make the method async. Do not design an API where native exceptions are expected to cross JSI. In 0.89 an exception thrown in a synchronous method becomes a JavaScript error at the call site, but an Objective-C exception in a `void` or promise method on iOS still takes the app down.
-3. **Programmer errors** (wrong argument types): TypeScript catches most of them at build time, which is the real benefit of a typed spec. At run time Android's C++ glue checks each argument and throws a JavaScript error, while iOS checks much less (it converts what it can), so validate values that come from untyped data.
+3. **Programmer errors** (wrong argument types): TypeScript catches most of them at build time, which is the real benefit of a typed spec. At run time Android's C++ glue checks each argument and throws a JavaScript error, while iOS does not check: a `string` parameter can then hold an `NSNumber`, and a `number` parameter a random value. So validate values that come from untyped data.
 
-Every promise must be settled exactly once. Not settling leaks the JavaScript closure that is waiting; settling twice is a bug that, depending on the platform, logs or throws.
+Every promise must be settled exactly once. Not settling leaks the JavaScript closure that is waiting; settling twice is a bug: the first call wins, and the second logs an error on iOS and is silently ignored on Android.
 
 ### Lifecycle and cleanup
 
-A module lives as long as the React instance. When the instance is torn down (a reload in development, `ReactHost` destroy in a brownfield app, a fatal error), React Native calls `invalidate()` on modules that implement it (`RCTInvalidating` on iOS, `override fun invalidate()` on Android). That is where you remove observers, cancel coroutine scopes and close files. Forgetting it causes duplicate observers after every full reload (Fast Refresh alone keeps the instance), a classic "events fire twice in debug" bug.
+A module lives as long as the React instance. When the instance is torn down (a reload in development, `ReactHost` destroy in a brownfield app, a fatal error), React Native calls `invalidate()` on modules that implement it (`RCTInvalidating` on iOS, `override fun invalidate()` on Android). That is where you remove observers, cancel coroutine scopes and close files. Forgetting it causes duplicate observers after every full reload (Fast Refresh alone keeps the instance): native work runs twice. A typed `EventEmitter` still delivers only the current instance's event to JavaScript, but on Android the old `DeviceEventEmitter` style also delivers each event twice, a classic "events fire twice in debug" bug.
 
 On Android, modules that care about the activity use `reactApplicationContext.currentActivity` (nullable, it changes as activities come and go) and `LifecycleEventListener` for `onHostResume`, `onHostPause` and `onHostDestroy`. Never keep a strong reference to an `Activity` in a module.
 
@@ -154,7 +156,7 @@ On Android, modules that care about the activity use `reactApplicationContext.cu
 The generated iOS code is Objective-C++ because React Native's core is C++, and Swift's C++ interoperability is not yet good enough for React Native's headers. The official pattern is an **adapter**: a thin `.mm` class that conforms to the generated protocol, owns a Swift object and forwards every call. All business logic lives in Swift.
 
 - The Swift class must inherit from `NSObject` and expose its members to Objective-C (`@objcMembers` or `@objc`, and `public` when it lives in another module).
-- The `.mm` file imports the Xcode-generated header `<ProductModuleName>-Swift.h` to see the Swift class.
+- The `.mm` file imports the Xcode-generated header `<ProductModuleName>-Swift.h` to see the Swift class. In an app target that header lists every Swift class of the app, also the template's `SceneDelegate`, so import the header of its superclass first. Without it the build stops with "cannot find interface declaration for 'RCTDefaultReactNativeFactoryDelegate'".
 - In an **app** target you also need a bridging header if the Swift code must see any Objective-C headers. In a **library**, the pod's or package's module map plays that role, so no bridging header.
 - A Swift `async throws` method marked `@objc` is automatically exposed to Objective-C as a method with a `completionHandler:` block, which maps cleanly onto `resolve` and `reject`.
 
@@ -387,6 +389,7 @@ NS_ASSUME_NONNULL_END
 ```objectivec
 // ios/DeviceHealth/RCTNativeDeviceHealth.mm  (must be .mm: it includes C++ headers)
 #import "RCTNativeDeviceHealth.h"
+#import <React_RCTAppDelegate/RCTDefaultReactNativeFactoryDelegate.h>  // superclass of the app's SceneDelegate, which the next header lists
 #import "RidesApp-Swift.h"  // Xcode-generated header; the prefix is your product module name
 
 @implementation RCTNativeDeviceHealth {
@@ -659,7 +662,7 @@ Testing strategy for native modules is covered in the test strategy topic; the p
 > "Synchronous methods are faster, so make everything synchronous." A synchronous method runs on the JS thread and blocks rendering, gesture callbacks and every timer until it returns. It is only appropriate for reads that take microseconds and are thread-safe (a cached flag, an MMKV read). Anything that touches disk, network, the keychain or a lock that the main thread might hold belongs in a promise method.
 
 > [!TRAP]
-> Calling UIKit from a synchronous method. The method runs on the JS thread, not the main thread. `UIDevice.current.batteryLevel`, reading a view's frame or presenting a controller from there is a main-thread violation that the Main Thread Checker flags and that can crash. Hop to main and make the method async.
+> Calling UIKit from a synchronous method. The method runs on the JS thread, not the main thread. `UIDevice.current.batteryLevel`, reading a view's frame or presenting a controller from there is a main-thread violation that can crash. The Main Thread Checker flags the view and the controller, but stays silent for `UIDevice` and `UIScreen`. Hop to main and make the method async.
 
 > [!TRAP]
 > Assuming each module has its own background thread. In 0.89, modules without a custom `methodQueue` share one serial queue on iOS, and all Android modules share the single native modules thread. A slow promise method in one module delays the async calls of every other module. Do the heavy part on your own executor.
@@ -671,10 +674,10 @@ Testing strategy for native modules is covered in the test strategy topic; the p
 > Kotlin `String?.toString()` on a missing value returns the string `"null"`, not `null`. Returning `prefs.getString(key, null).toString()` from a module that promises `string | null` makes JavaScript see a real string `"null"`. Return the nullable value itself.
 
 > [!WARNING]
-> Not implementing `invalidate()`. Observers registered in `init` survive a reload, so after a few full reloads in development (or a host restart in a brownfield app) every event fires two or three times and old modules keep doing work.
+> Not implementing `invalidate()`. Observers registered in `init` survive a reload, so after a few full reloads in development (or a host restart in a brownfield app) every notification runs two or three native handlers and old modules keep doing work. With the old `DeviceEventEmitter` style on Android, JavaScript also gets every event two or three times.
 
 > [!TRAP]
-> "I added the module but JavaScript says it is null." The usual causes, in order: Codegen did not run (`pod install` not rerun after editing the spec, Gradle not synced), the name differs between the spec, `moduleName`/`NAME`, `codegenConfig.ios.modules` and `getModule`, the iOS file is `.m` instead of `.mm`, or an app-local Android package was not added to `PackageList`.
+> "I added the module but JavaScript says it is null." The usual causes, in order: Codegen did not run (`pod install` or `npx react-native spm update` not rerun after adding or editing the spec, Gradle not synced), the name differs between the spec, `moduleName`/`NAME`, `codegenConfig.ios.modules` and `getModule`, the iOS file is `.m` instead of `.mm`, or an app-local Android package was not added to `PackageList`.
 
 > [!TRAP]
 > Treating `number` as an integer. JavaScript numbers are doubles; Codegen gives you `double`/`Double`. Large IDs (over 2^53) lose precision. Pass IDs as strings, and convert to `Int` explicitly on Android, where even a `CodegenTypes.Int32` argument arrives as a `Double`.
@@ -723,7 +726,7 @@ Before typed emitters, modules subclassed `RCTEventEmitter` on iOS and emitted t
 
 For async methods, reject with a stable error code, a message and the original error: JavaScript receives an `Error` whose `code` property lets callers branch without string matching. I document the codes in the wrapper and map unknown ones to a generic failure.
 
-For sync methods, I avoid exceptions as API: I return `null` or a small result object, or I make the method async. In a sync method a native exception becomes a JavaScript error at the call site, but in an async or `void` method on iOS an Objective-C exception still terminates the app. Argument type errors are mostly caught at build time by the typed spec; at run time Android also checks arguments and throws a JavaScript error, while iOS checks far less, so I still validate untrusted input.
+For sync methods, I avoid exceptions as API: I return `null` or a small result object, or I make the method async. In a sync method a native exception becomes a JavaScript error at the call site, but in an async or `void` method on iOS an Objective-C exception still terminates the app. Argument type errors are mostly caught at build time by the typed spec; at run time Android also checks arguments and throws a JavaScript error, while iOS passes them on unchecked, so I still validate untrusted input.
 
 ### Q7. What does this code get wrong?
 
@@ -747,13 +750,13 @@ Fix: launch on a coroutine scope with `Dispatchers.IO`, wrap in `try/catch` that
 }
 ```
 
-This is a synchronous method, so it runs on the JavaScript thread, and `UIScreen` is a UIKit API that must be used on the main thread. The Main Thread Checker reports it in debug builds and it can return stale values or crash. The tempting fix, `dispatch_sync` to main, is worse: if the main thread is waiting on the JS thread at that moment (for example during a synchronous layout or a sync native call in the other direction), you deadlock.
+This is a synchronous method, so it runs on the JavaScript thread, and `UIScreen` is a UIKit API that must be used on the main thread. It can return stale values or crash, and nothing warns you: the Main Thread Checker reports `UIView` or `UIApplication` calls, but not this one. The tempting fix, `dispatch_sync` to main, is worse: if the main thread is waiting on the JS thread at that moment (for example during a synchronous layout or a sync native call in the other direction), you deadlock.
 
 The correct fix is to make it a promise method that hops to main with `dispatch_async` and resolves, or to cache the value on the main thread when it changes (observe `UIScreen.brightnessDidChangeNotification`) and return the cached value synchronously.
 
 ### Q9. How do you make a native module safe across reloads and host restarts?
 
-Implement `invalidate()`. It is called when the React instance is torn down: a development reload, a brownfield host destroying and recreating React Native, or an error recovery. In it I remove notification observers and listeners, cancel coroutine scopes and Swift tasks, close file handles and release native resources. Without it, old module instances keep running and new ones register duplicates, so events fire twice and work is done twice.
+Implement `invalidate()`. It is called when the React instance is torn down: a development reload, a brownfield host destroying and recreating React Native, or an error recovery. In it I remove notification observers and listeners, cancel coroutine scopes and Swift tasks, close file handles and release native resources. Without it, old module instances keep running and new ones register duplicates, so native work is done twice, and with the old `DeviceEventEmitter` style on Android events fire twice too.
 
 I also avoid process-wide singletons that hold module state, or if I need a singleton (a Bluetooth manager), the module subscribes and unsubscribes to it rather than owning it, so the module's lifetime matches the React instance's.
 
@@ -761,7 +764,7 @@ I also avoid process-wide singletons that hold module state, or if I need a sing
 
 `methodQueue` is an optional method on the module that returns the dispatch queue its asynchronous methods should run on. Return `dispatch_get_main_queue()` for UI-centric modules, return your own serial queue to get isolation from other modules, or leave it out and get the shared queue. Synchronous methods ignore it; they always run on the JS thread.
 
-`requiresMainQueueSetup` controls where the module is **initialised**. If it returns `YES`, React Native creates the module on the main thread, which matters when `init` touches UIKit. It costs a synchronous hop the first time the module is accessed, so most modules should return `NO` and defer UIKit work to a method that hops to main.
+`requiresMainQueueSetup` controls where the module is **initialised**. If it returns `YES`, React Native creates the instance that JavaScript uses on the main thread. That was meant for an `init` that touches UIKit, but in 0.89 the generated provider table also creates a spare instance on the JS thread, so UIKit in `init` is not safe either way. It also costs a synchronous hop the first time the module is accessed, so most modules should return `NO` and defer UIKit work to a method that hops to main.
 
 ### Q11. How do you test a native module?
 

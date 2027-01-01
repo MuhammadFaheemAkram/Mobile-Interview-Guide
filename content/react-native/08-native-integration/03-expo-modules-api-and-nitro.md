@@ -37,7 +37,7 @@ An Expo module is a Swift class that subclasses `Module` and a Kotlin class that
 | `AsyncFunction("readMetadata") { ... }` | A function returning a `Promise` | Off the JS thread by default, on one serial queue shared by all Expo modules, so slow work belongs in an `async` or `Coroutine` body that moves off it; `.runOnQueue(.main)` / `.runOnQueue(Queues.MAIN)` to move it |
 | `Property("ready") { ... }` | A getter (and optional setter) on the module object | |
 | `Events("onBatchProgress")` plus `sendEvent(...)` | Events the module can emit; JS subscribes with `addListener` or hooks | |
-| `OnStartObserving` / `OnStopObserving` | Called when the first listener subscribes and the last unsubscribes | |
+| `OnStartObserving` / `OnStopObserving` | Called when the first listener subscribes and the last unsubscribes | With several events, Android calls them once per event and iOS once per module; pass an event name to observe one event |
 | `OnCreate` / `OnDestroy` | Module lifecycle | |
 | `View(MyView.self) { Prop(...) ; Events(...) }` | A native view component | Props and view functions on the main thread |
 | `Class(...)` | A **shared object**: a native object with a JavaScript handle whose lifetime follows garbage collection | |
@@ -280,7 +280,7 @@ class ImageToolsModule : Module() {
           ExifInterface(it).getAttributeInt(
             ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL,
           )
-        }
+        }.coerceAtLeast(ExifInterface.ORIENTATION_NORMAL)  // a missing tag is reported as 0
         mapOf("width" to bounds.outWidth, "height" to bounds.outHeight, "orientation" to orientation)
       }
     }
@@ -333,7 +333,7 @@ declare class ImageToolsModule extends NativeModule<ImageToolsEvents> {
   readonly maxBatchSize: number;
   canDecodeHeic(): boolean;
   readMetadata(uri: string): Promise<ImageMetadata>;
-  resizeBatch(uris: string[], options?: ResizeOptions): Promise<string[]>;
+  resizeBatch(uris: string[], options: ResizeOptions): Promise<string[]>;
 }
 
 export default requireNativeModule<ImageToolsModule>('ImageTools');
@@ -666,10 +666,10 @@ export function totalDistance(route: LatLng[]): number {
 > Treating the Nitro micro-benchmark as an app-level speed-up. It measures per-call overhead on trivial methods, about microseconds. A module called a few times per screen gains nothing measurable from switching binding layers.
 
 > [!WARNING]
-> Editing generated `ios/` or `android/` folders in an app that uses Continuous Native Generation. The next `npx expo prebuild --clean` (or an EAS build that prebuilds) wipes the change. Express it as a config plugin, or as an Expo module's own configuration, so it is reproducible.
+> Editing generated `ios/` or `android/` folders in an app that uses Continuous Native Generation. The next `npx expo prebuild` (or an EAS build that prebuilds) wipes the change. Express it as a config plugin, or as an Expo module's own configuration, so it is reproducible.
 
 > [!TRAP]
-> Writing a config plugin that is not idempotent. Appending a permission or a Gradle line with string concatenation duplicates it on every prebuild. Use the typed helpers (`AndroidConfig.Permissions`, `AndroidConfig.Manifest`, `??=` for plist keys) and `createRunOncePlugin`.
+> Writing a config plugin that is not idempotent. Appending a permission or a Gradle line with string concatenation duplicates it on every `prebuild --no-clean`. Use the typed helpers (`AndroidConfig.Permissions`, `AndroidConfig.Manifest`, `??=` for plist keys) and `createRunOncePlugin`.
 
 > [!TRAP]
 > Declaring a Nitro struct with `type` instead of `interface`. TypeScript can flatten type aliases, nitrogen then cannot find a name, and the generated code is wrong or fails. Nitro's docs explicitly recommend `interface` for structs.
@@ -792,7 +792,7 @@ async function run(points: LatLng[]) {
 run(route);
 ```
 
-`A`, then `C true`, then `E`, then `D` and `B` in an order that depends on how long simplification takes, with `D` usually first. `simplify` returns a promise immediately; its native body runs on a background thread. `distanceMeters` is a Nitro sync call, so its result is available on the same line. `await Promise.resolve()` yields only to the microtask queue, so `E` runs before any timer or native resolution. `D` is a zero-delay timer in the next task; `B` needs the background work to finish and the resolution to be scheduled on the JS thread. If the native work were trivial, `B` could come before `D`, so a candidate should say "usually", not "always".
+`A`, then `C true`, then `E`, then `B` and `D` in an order that depends on how long simplification takes, with `B` usually first. `simplify` returns a promise immediately; its native body runs on a background thread. `distanceMeters` is a Nitro sync call, so its result is available on the same line. `await Promise.resolve()` yields only to the microtask queue, so `E` runs before any timer and before a resolution that still has to reach the JS thread. `D` is a zero-delay timer, but React Native collects expired timers once per display frame, so it fires about a frame later; `B` needs the background work to finish and the resolution to be scheduled on the JS thread, which takes a few milliseconds for a route of a thousand points. If the native work takes longer than a frame, `D` comes first, so a candidate should say "usually", not "always".
 
 ### Q13. A library author asks whether to commit generated code. What do you tell them for Codegen and for Nitro?
 

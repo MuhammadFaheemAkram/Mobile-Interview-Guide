@@ -10,7 +10,7 @@ checked: 2026-12-23
 
 **React Native Testing Library (RNTL)**, published as `@testing-library/react-native` and maintained by Callstack, is the standard way to test React Native components. It renders your component tree in Jest, lets you find elements the way a user would (by role, label and text), simulates interactions, and waits for asynchronous updates. Its guiding principle comes from the wider Testing Library family: *the more your tests resemble the way your software is used, the more confidence they give you*.
 
-The current major is **version 14** (14.0 in June 2026, 14.1 in October 2026, 14.1.1 the latest in December 2026). It is a significant break from version 13:
+The current major is **version 14** (14.0 in June 2026, 14.1 in October 2026, 14.2 at the end of December 2026). It is a significant break from version 13:
 
 - It requires **React 19** and **React Native 0.78** or newer.
 - It renders with **Test Renderer** (the `test-renderer` package) instead of the deprecated `react-test-renderer`, and the tree it exposes contains **host elements only**.
@@ -97,7 +97,7 @@ Synchronous `act` cannot wait for a promise that suspends a component. React 19 
 | `press` | Calls `onPress` | `pressIn`, then `pressOut` and `press` after the React Native press delay (at least 130 ms) |
 | `type` | `changeText` once with the full string | `pressIn`, `focus`, `pressOut`, then per character `keyPress`, `change`, `changeText`, `selectionChange`, then `endEditing`, `blur` |
 | Respects `editable={false}`, disabled, `pointerEvents` | Partly | Yes, like the real runtime |
-| Event objects | Only what you pass | Realistic `nativeEvent` payloads |
+| Event objects | Only what you pass; `press` and `scroll` add default values | Realistic `nativeEvent` payloads |
 | Supported interactions | Any prop name | `press`, `longPress`, `type`, `clear`, `paste`, `scrollTo`, `pullToRefresh` and `accessibilityAction` (the last two since 14.1) |
 
 Prefer `userEvent` whenever it supports the interaction. It catches bugs `fireEvent` misses, such as a field that validates on `blur`, or a handler on `onPressIn` that `fireEvent.press` never calls. Use `fireEvent` for events `userEvent` does not model (`layout`, `contentSizeChange`, a custom native component's event).
@@ -377,7 +377,7 @@ it('shows a retry button on server error and recovers', async () => {
 ```
 
 > [!WARNING]
-> MSW 3.0 (September 2026) is **ESM-only**, requires Node 22, moved React Native in-app mocking from `msw/native` to a separate `@msw/react-native` package, and renamed `onUnhandledRequest` to `onUnhandledFrame` (the old name is ignored without an error, so unmocked requests go to the real network). Jest runs CommonJS by default and the React Native preset does not transform `node_modules` outside React Native packages, so MSW 3 in Jest needs extra configuration (transforming `msw` and its `@mswjs` dependencies, or running Jest in ESM mode). Many React Native teams still pin MSW 2.x for Jest, where `setupServer` from `msw/node` works as shown. Check the MSW and RNTL guides for the version you install.
+> MSW 3.0 (September 2026) is **ESM-only**, requires Node 22, moved React Native in-app mocking from `msw/native` to a separate `@msw/react-native` package, and renamed `onUnhandledRequest` to `onUnhandledFrame` (the old name is ignored without an error, so unmocked requests go to the real network). Jest runs CommonJS by default and the React Native preset does not transform `node_modules` outside React Native packages, so MSW 3 in Jest needs extra configuration (transforming `msw` and its `@mswjs` dependencies, or running Jest in ESM mode), and many React Native teams still pin MSW 2.x. MSW 2 needs three Jest settings as well, or `msw/node` is not found: it closes that entry for the `react-native` condition the preset uses, and some of its dependencies ship only ES modules. Map `^msw/node$` to `msw/lib/node/index.js`, transform `.mjs` files with `babel-jest`, and allow `rettime`, `until-async` and `@open-draft` in `transformIgnorePatterns`; Problem 3 of the Test Strategy, Mocking and CI topic shows them in a config. Check the MSW and RNTL guides for the version you install.
 
 ### Testing a screen with React Navigation
 
@@ -521,7 +521,7 @@ it('loads the next page when the user scrolls to the end', async () => {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> Forgetting `await` on `render`, `fireEvent` or a `userEvent` call in RNTL 14. The promise is ignored, React is still processing updates, and the next assertion sees stale UI or triggers an `act` warning. The ESLint plugin `eslint-plugin-testing-library` has rules (`await-async-events`, `await-async-utils`) that catch this.
+> Forgetting `await` on `render`, `fireEvent` or a `userEvent` call in RNTL 14. The promise is ignored, React is still processing updates, and the next assertion sees stale UI or triggers an `act` warning. In `eslint-plugin-testing-library`, the rule `await-async-events` catches this for `userEvent`, and for `fireEvent` once you add it to the rule's `eventModule` option. For `render` too, use `@typescript-eslint/no-floating-promises`.
 
 > [!TRAP]
 > Using `getBy*` to assert absence: `expect(screen.getByText('Error')).toBeNull()` throws before the assertion. Use `expect(screen.queryByText('Error')).not.toBeOnTheScreen()`.
@@ -955,7 +955,7 @@ Making `label` a required prop means TypeScript, not a reviewer, enforces access
 - `getBy` must exist, `queryBy` for absence only, `findBy` for async appearance; avoid side effects inside `waitFor`.
 - Prefer **`userEvent`** (realistic event sequences, respects disabled and editable state); use `fireEvent` for events it does not model.
 - Build one **custom render** with fresh providers (query client with retries off, store, theme, navigation) per test.
-- Mock the network with **MSW** at the network layer and fail on unhandled requests; MSW 3 is ESM-only and needs extra Jest setup, many teams pin 2.x for Jest.
+- Mock the network with **MSW** at the network layer and fail on unhandled requests; MSW needs extra Jest setup under the React Native preset, and ESM-only MSW 3 more than 2.x, which many teams pin.
 - Test navigation with **real navigators**; use `expo-router/testing-library` for Expo Router.
 - Use real, seeded stores for Redux, Zustand and TanStack Query; never mock their hooks.
 - Layout, gestures, native modules, visuals and performance are outside RNTL's reach: cover them with end-to-end and visual tests.

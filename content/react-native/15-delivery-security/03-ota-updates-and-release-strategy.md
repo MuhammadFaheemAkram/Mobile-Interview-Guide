@@ -69,7 +69,7 @@ flowchart LR
 
 Every build contains an **embedded update**: the bundle and assets produced during the native build. On each cold start `expo-updates`:
 
-1. Chooses what to launch: the newest downloaded update that is compatible with this build and has not failed, otherwise the embedded update.
+1. Chooses what to launch: the newest update on the device that is compatible with this build and has not failed. The embedded update takes part with its build time, so after a store update its newer bundle wins over an older download.
 2. Depending on `checkAutomatically` (`ON_LOAD` by default, or `ON_ERROR_RECOVERY`, `WIFI_ONLY`, `NEVER`), asks the server for a newer update.
 3. Downloads the manifest, then only the assets it does not already have.
 4. If the download finishes within `fallbackToCacheTimeout` (default `0`), it launches the new update immediately; otherwise it keeps loading in the background and the update runs on the **next cold start**, or sooner if the app calls `Updates.reloadAsync()`.
@@ -83,7 +83,7 @@ sequenceDiagram
   participant Disk
   participant Server as Update server
   App->>Lib: cold start
-  Lib->>Disk: newest compatible update or embedded
+  Lib->>Disk: newest compatible update, embedded included
   Disk-->>Lib: update 41
   Lib->>App: launch update 41
   Lib->>Server: check for runtime abc123 on channel production
@@ -94,7 +94,7 @@ sequenceDiagram
   Note over App,Lib: next cold start or reloadAsync launches update 42
 ```
 
-**Error recovery.** If a newly downloaded update crashes before the app is usable, `expo-updates` treats it as failed, falls back to an earlier working update or the embedded one, and does not launch the failed update again. This fallback does not set `Updates.isEmergencyLaunch`. That flag is `true` only when `expo-updates` itself could not start normally (for example its database failed) and had to run the embedded bundle; `emergencyLaunchReason` explains why, so report both. To see that an update was skipped, compare the running `updateId` with the published one, or read `Updates.readLogEntriesAsync()`. Error recovery protects users from the worst case (a crash loop), but it only works for crashes during startup; an update that crashes on the checkout screen is a normal bug and needs a rollback.
+**Error recovery.** If a newly downloaded update crashes before its first render, `expo-updates` treats it as failed, looks for a fix on the server for up to five seconds, and starts that fix, or else an earlier working update or the embedded one, in the same launch. It does not launch the failed update again. This fallback does not set `Updates.isEmergencyLaunch`. That flag is `true` only when `expo-updates` itself could not start normally (for example its database failed) and had to run the embedded bundle; `emergencyLaunchReason` explains why, so report both. To see that an update was skipped, compare the running `updateId` with the published one, or read `Updates.readLogEntriesAsync()`. Error recovery ends with the first render: from then on the update counts as launched, and a crash even a second later, for example in an effect, comes back on every launch until the device has downloaded a fix. Such an update, like one that crashes on the checkout screen, needs a rollback.
 
 ### Runtime versions: the compatibility contract
 
@@ -425,7 +425,7 @@ A React Native app is a native binary plus a JavaScript bundle and assets. An OT
 
 ### Q2. Explain how `expo-updates` decides what to run on launch.
 
-Every build embeds an update, the bundle produced at build time. On a cold start the library launches the newest downloaded update that matches the build's runtime version and has not failed; if there is none, it runs the embedded one. Then, if `checkAutomatically` allows it (on load by default), it asks the server for the newest update on the branch its channel points to, for the same platform and runtime version. It downloads the manifest and any assets it lacks. With the default `fallbackToCacheTimeout` of zero it does not wait: the new update runs on the next cold start, or immediately if the app calls `reloadAsync`. If a new update crashes during startup, it is marked failed and the library first looks for a newer update, then falls back to the previous working update or the embedded one.
+Every build embeds an update, the bundle produced at build time. On a cold start the library launches the newest update on the device, the embedded one included, that matches the build's runtime version and has not failed. Then, if `checkAutomatically` allows it (on load by default), it asks the server for the newest update on the branch its channel points to, for the same platform and runtime version. It downloads the manifest and any assets it lacks. With the default `fallbackToCacheTimeout` of zero it does not wait: the new update runs on the next cold start, or immediately if the app calls `reloadAsync`. If a new update crashes before its first render, it is marked failed and the library first looks for a newer update, then falls back to the previous working update or the embedded one. After the first render there is no fallback.
 
 ### Q3. What is a runtime version and why does it matter?
 
@@ -459,7 +459,7 @@ It sets a manual runtime version of `"5"`, so every build with that string, acro
 
 ### Q8. What happens if an OTA update crashes the app?
 
-If it crashes during startup, `expo-updates` error recovery marks the update as failed, falls back to the last good update or the embedded bundle, and does not launch the failed update again on that device. (`isEmergencyLaunch` does not report this case; it means `expo-updates` itself failed to start.) Users see one crash, not a loop. If it crashes later, in a specific screen, there is no automatic protection: I roll back the update or revert its rollout, flip a kill switch for the feature if one exists, and publish a fix. Crash reports must include the update ID so I can see that the crash belongs to one update and confirm the rollback worked.
+If it crashes before its first render, `expo-updates` error recovery marks the update as failed, waits up to five seconds for a fix to download, and starts that fix, or else the last good update or the embedded bundle, in the same launch. It does not launch the failed update again on that device. (`isEmergencyLaunch` does not report this case; it means `expo-updates` itself failed to start.) If it crashes later, there is no automatic protection, even one second after the first render: the app closes, and the same update starts again next time until the device has downloaded a fix. So I roll back the update or revert its rollout, flip a kill switch for the feature if one exists, and publish a fix. Crash reports must include the update ID so I can see that the crash belongs to one update and confirm the rollback worked.
 
 ### Q9. Is OTA allowed by Apple and Google?
 
@@ -618,7 +618,7 @@ What interviewers look for: no restart during the ride (the effect re-runs when 
 ## Recap
 
 - An OTA update replaces the JavaScript bundle (Hermes bytecode) and assets; native code, native dependencies, permissions, identifiers and SDK upgrades need a store binary.
-- `expo-updates` launches the newest compatible downloaded update or the embedded one, checks on load by default, downloads in the background, and applies on the next cold start or `reloadAsync`; startup crashes trigger error recovery, which falls back to a working update or the embedded one.
+- `expo-updates` launches the newest compatible update on the device, the embedded one included, checks on load by default, downloads in the background, and applies on the next cold start or `reloadAsync`; a crash before the first render triggers error recovery, which falls back to a working update or the embedded one; a later crash does not.
 - The runtime version is the compatibility contract; prefer the `fingerprint` policy. Since Expo SDK 58 the `balanced` preset ignores version fields and hashes native modules by name and version, so check that native patches are part of the fingerprint (`patches/` is by default, other folders are not).
 - Channels are fixed per build and point to branches; branches hold updates. Branch per environment or branch per release are both valid; the pointer move is a powerful promotion and rollback tool.
 - Use per-update or branch rollouts, roll back by republishing or returning to the embedded bundle, and keep kill switches for harm that cannot wait for a restart.

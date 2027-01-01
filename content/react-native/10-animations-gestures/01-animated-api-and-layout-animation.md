@@ -107,7 +107,7 @@ flowchart TD
 ### Timing, springs and decay
 
 - **`Animated.timing`** interpolates from the current value to `toValue` over `duration` milliseconds using an `easing` function (default `Easing.inOut(Easing.ease)`). `Easing` offers `linear`, `quad`, `cubic`, `bezier(x1, y1, x2, y2)`, `back`, `bounce`, `elastic`, plus `in`, `out` and `inOut` modifiers.
-- **`Animated.spring`** simulates a damped spring. You configure it with exactly one of three parameter families: `stiffness`, `damping`, `mass` (physical); `friction` and `tension` (Origami-style); or `bounciness` and `speed`. Springs accept a starting `velocity` in units per second, so a spring that gets the release velocity of a fling continues the motion naturally. On the JS driver a new spring also inherits the velocity of the spring it interrupts; on the native driver it keeps the position, but you pass the velocity yourself. `overshootClamping` stops it from passing the target.
+- **`Animated.spring`** simulates a damped spring. You configure it with exactly one of three parameter families: `stiffness`, `damping`, `mass` (physical); `friction` and `tension` (Origami-style); or `bounciness` and `speed`. Springs accept a starting `velocity` in units per second, so a spring that gets the release velocity of a fling continues the motion naturally. On the JS driver a new spring also inherits the velocity of the spring it interrupts; on the native driver it keeps the position but starts at rest, and a `velocity` you pass only counts if you call `stopAnimation()` on the value first. `overshootClamping` stops it from passing the target.
 - **`Animated.decay`** starts with a `velocity` and slows down with `deceleration` (default 0.998), like a scroll view fling. It has no target value.
 
 All drivers call `start(callback)` with `{ finished: boolean }` (and `value` on some paths). `finished` is `false` when the animation was stopped or interrupted by another animation on the same value. Starting a new animation on a value stops the running one; with the native driver the value continues from where native left it.
@@ -156,7 +156,7 @@ The strength is zero bookkeeping: an expanding card that pushes every row below 
 | Option | Runs on | Layout props | Gesture driven | Interruptible with velocity | Typical use in 2026 |
 | --- | --- | --- | --- | --- | --- |
 | Animated, JS driver | JS thread per frame | Yes | Via `PanResponder` only, laggy | Partly | Legacy code, props the native driver cannot do |
-| Animated, native driver | UI thread | Since 0.89 with the shared backend | Through `Animated.event` on direct events, or Gesture Handler's Animated integration | From the current position; pass the velocity yourself | Simple fades, scales, scroll-linked headers with no extra dependency |
+| Animated, native driver | UI thread | Since 0.89 with the shared backend | Through `Animated.event` on direct events, or Gesture Handler's Animated integration | From the current position, but at rest | Simple fades, scales, scroll-linked headers with no extra dependency |
 | LayoutAnimation | UI thread, per commit (verify on Android) | Yes, implicitly | No | No | Quick list insert or expand animations |
 | Reanimated | UI runtime worklets | Yes | Yes, natively with Gesture Handler | Yes | Anything interactive, shared element transitions, complex choreography |
 

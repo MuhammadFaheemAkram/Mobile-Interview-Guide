@@ -59,7 +59,7 @@ flowchart LR
 1. **Render** (JS thread). React calls every component that needs to re-render, top down from where the update happened. Each returns a new element tree. React reconciles it against the previous tree (reconciliation is covered in the Reconciliation, Keys & Fiber topic).
 2. **Commit** (JS thread, into C++). For host components that changed, the Fabric renderer clones the affected **shadow nodes** in the C++ shadow tree. Unchanged subtrees are shared, not copied, because shadow trees are immutable.
 3. **Layout**. Yoga computes sizes and positions for nodes whose layout may have changed.
-4. **Mount** (UI thread). Fabric diffs the new shadow tree against the one currently on screen and produces a list of **mutations** (create, delete, insert, remove, update props). Only these touch native views. Layout-only views are often **flattened** away and never become native views at all.
+4. **Mount** (UI thread). Fabric diffs the new shadow tree against the one currently on screen (on Android already on the JS thread) and produces a list of **mutations** (create, delete, insert, remove, update props). Only these touch native views. Layout-only views are often **flattened** away and never become native views at all.
 
 The consequence is important for interviews: **a component that re-renders and returns the same output costs JS time, but produces no mutations.** Wasted renders hurt because the JS thread has a fixed budget per frame, not because they redraw the screen. The Fabric details are covered in the Fabric Renderer & Yoga topic.
 

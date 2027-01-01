@@ -94,7 +94,7 @@ For unmounting a whole subtree, React runs every cleanup in it, but the order be
 
 ### Strict Mode runs effects twice
 
-With `<StrictMode>` in development, React mounts each component, then immediately simulates an unmount and a remount: it runs every effect's setup, then its cleanup, then its setup again. (Layout effects first, then passive effects, as in a normal commit.) In React 19 it also calls ref callbacks twice on mount.
+With `<StrictMode>` in development, React mounts each component, then immediately simulates an unmount and a remount: it runs every effect's setup, then its cleanup, then its setup again. (Layout effects first, then passive effects, as in a normal commit.) In React 19 it also calls ref callbacks twice on mount. In React Native this repeat skips the components of the app's very first render, because React Native puts its own wrapper above your `<StrictMode>`; everything that mounts later gets it.
 
 This is a test of your cleanup. If setup followed by cleanup followed by setup leaves the system in the same state as one setup, the effect is correct. Typical failures it reveals: a subscription without unsubscribe (two listeners, double events), a connection opened twice, analytics logged twice, a native module initialised twice. The right fix is a correct cleanup, not a ref guard that skips the second run. The production reason for this check is real: features such as `<Activity mode="hidden">`, fast refresh, and future React features unmount and remount effects while keeping state.
 
@@ -344,7 +344,7 @@ Each tick schedules the next one from the latest `left`, so there is no stale cl
 > Lying to the linter: removing a dependency to stop an effect from re-running. The effect then reads stale values from the render that created it. Fix the effect instead: use an updater function for state, move logic into the effect, or use `useEffectEvent` for the non-reactive part.
 
 > [!TRAP]
-> `async` effect functions: `useEffect(async () => { ... })`. An async function returns a promise, and React expects either nothing or a cleanup function. Define an async function inside the effect and call it, and handle cancellation with an `AbortController` or an `ignore` flag.
+> `async` effect functions: `useEffect(async () => { ... })`. An async function returns a promise, and React expects either nothing or a cleanup function: it warns in development, and later throws a `TypeError` when it calls the promise as the cleanup. Define an async function inside the effect and call it, and handle cancellation with an `AbortController` or an `ignore` flag.
 
 > [!WARNING]
 > Fetching in an effect without race handling. Responses can arrive out of order and overwrite newer data with older. Always abort or ignore stale requests in the cleanup.
@@ -450,7 +450,7 @@ The first commit runs the layout effect, then the passive effect, which schedule
 
 ### Q5. Why does my effect run twice when the component mounts?
 
-In development with `<StrictMode>`, React deliberately mounts, unmounts and remounts every component once, so each effect runs setup, cleanup, setup. It does this to verify that cleanup fully undoes setup, which matters because React can unmount and remount effects while preserving state, for example with `<Activity>`, during fast refresh, and in future features. It does not happen in production.
+In development with `<StrictMode>`, React deliberately mounts, unmounts and remounts a new component once, so each effect runs setup, cleanup, setup (in React Native not for the app's very first render, only for what mounts later). It does this to verify that cleanup fully undoes setup, which matters because React can unmount and remount effects while preserving state, for example with `<Activity>`, during fast refresh, and in future features. It does not happen in production.
 
 If the double run causes a visible problem, such as two subscriptions, a duplicated analytics event or a doubled request, the effect is missing a cleanup or is doing work that belongs elsewhere. I fix the cleanup, or move the work: user-triggered analytics go in event handlers, one-time SDK set-up goes in app start-up code. I do not add a `useRef` guard to skip the second run, because that hides the bug instead of fixing it.
 
@@ -533,7 +533,7 @@ Two important differences. React effects pair setup and cleanup per concern and 
 
 ### Q15. Why can't the effect function be `async`?
 
-React expects the effect function to return either `undefined` or a cleanup function. An async function always returns a promise, so React would get a promise instead of a cleanup; React warns about it, and any cleanup you meant to return is lost.
+React expects the effect function to return either `undefined` or a cleanup function. An async function always returns a promise, so React would get a promise instead of a cleanup; React warns about it in development, and any cleanup you meant to return is lost. When the effect runs again or the component unmounts, React calls the promise as if it were the cleanup, and that throws a `TypeError`, in release too.
 
 The pattern is to define and call an async function inside the effect, and to handle cancellation explicitly:
 
