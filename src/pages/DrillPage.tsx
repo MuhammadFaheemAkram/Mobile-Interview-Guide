@@ -393,7 +393,7 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
       <Message title="The questions could not load">
         <p>If you are offline, open the drill once with a connection. The critical list then works without one.</p>
         <div className="mt-6 flex flex-wrap gap-3">
-          <button type="button" className={primaryButton} onClick={() => setRound((value) => value + 1)}>
+          <button type="button" className={primaryButton} onClick={() => window.location.reload()}>
             Try again
           </button>
           <Link to={`/${platform.id}`} className={secondaryButton}>

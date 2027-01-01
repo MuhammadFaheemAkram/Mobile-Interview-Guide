@@ -84,6 +84,21 @@ body {
   color: var(--ink-body);
 }
 
+/* An iPhone at 200% zoom is 195 px wide: long words break there instead of leaving the window. */
+@media (max-width: 300px) {
+  body {
+    overflow-wrap: anywhere;
+  }
+  h1,
+  h2 {
+    -webkit-hyphens: auto;
+    hyphens: auto;
+  }
+  .table-wrap {
+    overflow-wrap: normal;
+  }
+}
+
 @layer base {
   h1,
   h2 {
@@ -871,7 +886,7 @@ pre {
   @apply flex items-start gap-3 border-l-4 border-transparent py-0.5 pl-2 pr-3;
 }
 .code-lines__number {
-  @apply w-5 shrink-0 select-none text-right tabular-nums text-slate-500 dark:text-slate-400;
+  @apply w-5 shrink-0 select-none text-right tabular-nums text-slate-600 dark:text-slate-400;
 }
 .code-lines .code-lines__text {
   @apply block min-w-0 flex-1 whitespace-pre-wrap;
@@ -1226,7 +1241,7 @@ pre {
   color: var(--ink);
 }
 .play__bar {
-  @apply flex items-center justify-between gap-3 border-t px-4 py-3 sm:px-6;
+  @apply flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 sm:px-6;
   border-color: var(--line);
 }
 .play__lane:last-child {
@@ -1237,7 +1252,7 @@ pre {
   color: var(--ink-soft);
 }
 .play__button {
-  @apply inline-flex min-h-11 min-w-[6.5rem] items-center justify-center gap-1 rounded-xl border px-3 font-semibold transition-colors hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:border-slate-500;
+  @apply inline-flex min-h-11 min-w-[6.5rem] max-[360px]:min-w-0 items-center justify-center gap-1 rounded-xl border px-3 font-semibold transition-colors hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:border-slate-500;
   border-color: var(--line-strong);
   color: var(--ink);
 }
@@ -1858,7 +1873,7 @@ pre {
   @apply text-xl font-semibold leading-snug;
   color: var(--ink);
 }
-.story h3 {
+.story h2 {
   @apply mt-6 font-sans text-[0.9375rem] font-semibold;
   color: var(--ink-soft);
 }

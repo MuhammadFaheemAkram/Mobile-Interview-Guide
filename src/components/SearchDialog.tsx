@@ -4,6 +4,7 @@ import type { SearchResult } from 'minisearch';
 import { cases, comparisons, findCase, findComparison, findPath, findPlatform, findTopic, paths, platforms } from '../content';
 import { COMPARED } from '../content/compare';
 import type { SearchDoc } from '../content/types';
+import { useModal } from '../lib/modal';
 import { navigate, useRoute } from '../lib/router';
 import { CloseIcon, SearchIcon } from './Icons';
 
@@ -144,13 +145,11 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  useModal(open, onClose, input);
 
   useEffect(() => {
     if (!open) return;
     setActive(0);
-    // At once, still inside the tap that opened the search: a moment later an iPhone shows no keyboard.
-    // With a keyboard it also scrolls the page behind, unless it is told not to.
-    input.current?.focus({ preventScroll: true });
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
@@ -233,8 +232,6 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
     } else if (event.key === 'Enter' && hits[active]) {
       event.preventDefault();
       go(hits[active]);
-    } else if (event.key === 'Escape') {
-      onClose();
     }
   };
 
@@ -250,7 +247,8 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
             placeholder="Search topics, questions, concepts…"
-            className="h-14 flex-1 bg-transparent text-base text-slate-900 !outline-none placeholder:text-slate-500 focus-visible:ring-0 focus-visible:ring-offset-0 dark:text-slate-100"
+            aria-label="Search topics, questions and concepts"
+            className="h-14 flex-1 bg-transparent text-base text-slate-900 !outline-none placeholder:text-slate-500 dark:placeholder:text-slate-400 focus-visible:ring-0 focus-visible:ring-offset-0 dark:text-slate-100"
             enterKeyHint="search"
             autoComplete="off"
             spellCheck={false}
@@ -289,15 +287,15 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
 
         {/* The keyboard of a phone covers the end of the list, so it goes away when the reader scrolls. */}
         <ul ref={list} onTouchMove={() => input.current?.blur()} className="scrollbar-thin flex-1 overflow-y-auto overscroll-contain p-2">
-          {failed && <li className="px-4 py-10 text-center text-sm text-slate-500">Search could not load. Check your connection and try again.</li>}
+          {failed && <li className="px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400">Search could not load. Check your connection and reload the page.</li>}
           {!failed && !index && open && query.trim().length >= 2 && (
-            <li className="px-4 py-10 text-center text-sm text-slate-500">Loading the index…</li>
+            <li className="px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400">Loading the index…</li>
           )}
           {index && query.trim().length >= 2 && hits.length === 0 && (
-            <li className="px-4 py-10 text-center text-sm text-slate-500">No results for “{query.trim()}”.</li>
+            <li className="px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400">No results for “{query.trim()}”.</li>
           )}
           {query.trim().length < 2 && (
-            <li className="px-4 py-8 text-center text-sm text-slate-500">
+            <li className="px-4 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
               Try{' '}
               {examples.map((example, position) => (
                 <span key={example}>

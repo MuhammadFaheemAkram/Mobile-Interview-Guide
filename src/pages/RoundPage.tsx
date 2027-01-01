@@ -428,7 +428,7 @@ function Interviewer({ round, failed, asked }: { round: Round | null; failed: bo
   return (
     <div className="mt-4">
       <p className={`leading-relaxed ${muted}`}>Think of your own questions first. Then tap the ones you would ask, and the interviewer answers.</p>
-      {!round && <p className={`mt-3 ${muted}`}>{failed ? 'The interviewer’s answers could not load. Trying again…' : 'Loading…'}</p>}
+      {!round && <p className={`mt-3 ${muted}`}>{failed ? 'The interviewer’s answers could not load. Reload the page when you are connected. Your notes are saved.' : 'Loading…'}</p>}
       <ul className="mt-3 space-y-2">
         {round?.asks.map((ask, index) => {
           const open = asked.includes(index);
@@ -470,7 +470,7 @@ function RoundScore({ platform, refInfo, active, round, failed }: { platform: Pl
     return (
       <div className="mx-auto max-w-3xl px-4 pb-24 pt-10 sm:px-8 sm:pt-16">
         <h1 className={`text-3xl ${heading}`}>Score your answer</h1>
-        <p className="mt-3 lede">{failed ? 'The sample answer could not load. Your notes are saved, and this page keeps trying.' : 'Loading the sample answer…'}</p>
+        <p className="mt-3 lede">{failed ? 'The sample answer could not load. Your notes are saved, so reload the page when you are connected.' : 'Loading the sample answer…'}</p>
       </div>
     );
   }

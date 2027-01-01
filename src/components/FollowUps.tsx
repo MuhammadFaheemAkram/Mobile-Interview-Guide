@@ -63,7 +63,7 @@ function FollowUpCard({ item, place, onOpen }: { item: FollowUp; place?: string;
         <span className="follow-up__toggle" aria-hidden="true" />
       </summary>
       <div className="follow-up__body">
-        {failed && <p>This answer could not load. Close it and open it again when you are connected.</p>}
+        {failed && <p>This answer could not load. Reload the page when you are connected.</p>}
         {!failed && answer === null && <p role="status">Loading the answer…</p>}
         {answer !== null && (
           <Suspense fallback={null}>

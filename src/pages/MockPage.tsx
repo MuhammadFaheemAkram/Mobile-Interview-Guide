@@ -203,7 +203,7 @@ function MockSetup({ platform, mock }: { platform?: Platform; mock: Mock | null 
       </button>
       {state === 'failed' && (
         <p role="alert" className="mt-3 font-semibold text-rose-800 dark:text-rose-300">
-          The questions could not load. Check your connection and try again.
+          The questions could not load. Check your connection and reload the page.
         </p>
       )}
       {!chosen && <p className={`mt-3 text-sm ${muted}`}>Pick a track first.</p>}
@@ -604,7 +604,7 @@ function FullAnswer({ id, topic, number, summary }: { id: string; topic: string;
     <details className="rounded-2xl border border-slate-200 dark:border-slate-800" onToggle={(event) => event.currentTarget.open && load()}>
       <summary className="cursor-pointer px-4 py-3 font-semibold text-brand-700 dark:text-brand-300 sm:px-5">{summary}</summary>
       <div className="border-t border-slate-200 px-4 py-4 dark:border-slate-800 sm:px-5">
-        {failed && <p>This answer could not load. Close it and open it again when you are connected.</p>}
+        {failed && <p>This answer could not load. Reload the page when you are connected.</p>}
         {!failed && answer === null && <p role="status">Loading the answer…</p>}
         {answer !== null && (
           <div className="article prose prose-slate dark:prose-invert">

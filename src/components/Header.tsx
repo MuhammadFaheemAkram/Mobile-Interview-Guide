@@ -245,7 +245,7 @@ function ThemeButton() {
 function TextSizeMenu() {
   const size = useFontSize();
   return (
-    <Dropdown wrapperClass="relative" className="icon-button" name="Text size" panelClass="right-0 top-[calc(100%+0.5rem)] w-[17rem] p-4" label={<TextSizeIcon />}>
+    <Dropdown wrapperClass="relative max-[300px]:hidden" className="icon-button" name="Text size" panelClass="right-0 top-[calc(100%+0.5rem)] w-[17rem] p-4" label={<TextSizeIcon />}>
       <p className="label" id="reading-size">
         Text size
       </p>
@@ -278,13 +278,14 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
 
   return (
     <header className="site-header">
+      {/* At 200% zoom an iPhone has room for four buttons. The start and the plan are at the end of the page too. */}
       <div className="relative mx-auto flex h-full max-w-[90rem] items-center gap-1 px-2 sm:gap-2 sm:px-6">
         {onMenu && (
           <button type="button" className="icon-button lg:hidden" aria-label="Topics of this track" onClick={onMenu}>
             <MenuIcon />
           </button>
         )}
-        <Link to="/" aria-label={`${SITE_NAME}, home`} className="flex h-11 shrink-0 items-center gap-2.5 rounded-xl px-1.5 text-[1.0625rem] font-semibold tracking-tight text-slate-900 dark:text-slate-100 xl:mr-3">
+        <Link to="/" aria-label={`${SITE_NAME}, home`} className="flex h-11 shrink-0 items-center gap-2.5 rounded-xl px-1.5 max-[300px]:hidden text-[1.0625rem] font-semibold tracking-tight text-slate-900 dark:text-slate-100 xl:mr-3">
           <LogoMark />
           <span className={`whitespace-nowrap ${onMenu ? 'hidden md:inline' : 'hidden min-[416px]:inline'}`}>{SITE_NAME}</span>
         </Link>
@@ -299,7 +300,7 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
               {path ? 'My Path' : 'Paths'}
             </Link>
           )}
-          <Link to="/plan" aria-label={plan ? 'My Plan' : 'Plan'} className="header-link max-sm:w-11 max-sm:justify-center max-[415px]:w-10 max-sm:px-0">
+          <Link to="/plan" aria-label={plan ? 'My Plan' : 'Plan'} className="header-link max-sm:w-11 max-sm:justify-center max-[415px]:w-10 max-sm:px-0 max-[300px]:hidden">
             <ChecklistIcon width={20} height={20} className="sm:h-[18px] sm:w-[18px] xl:max-2xl:hidden" />
             <span className="hidden sm:inline">{plan ? 'My Plan' : 'Plan'}</span>
           </Link>

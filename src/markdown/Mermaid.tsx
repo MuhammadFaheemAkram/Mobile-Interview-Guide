@@ -141,7 +141,7 @@ export function Mermaid({ code }: { code: string }) {
     <figure className="mermaid-diagram not-prose" aria-label="Diagram">
       {svg ? (
         <>
-          <div ref={frame} className="mermaid-diagram__scroll" tabIndex={wide ? 0 : undefined}>
+          <div ref={frame} className="mermaid-diagram__scroll" {...(wide && { tabIndex: 0, role: 'group', 'aria-label': 'Diagram, slides sideways' })}>
             <div style={{ minWidth: smallestWidth(svg) }} dangerouslySetInnerHTML={{ __html: svg }} />
           </div>
           {wide && <p className="mermaid-diagram__hint">Slide sideways to see the rest</p>}

@@ -45,7 +45,7 @@ export function CasePage({ summary }: { summary: CaseSummary }) {
       ) : failed ? (
         <div className="mt-10">
           <p>This case didn't load.</p>
-          <button type="button" className={`${secondaryButton} mt-3`} onClick={load}>
+          <button type="button" className={`${secondaryButton} mt-3`} onClick={() => window.location.reload()}>
             Try again
           </button>
         </div>

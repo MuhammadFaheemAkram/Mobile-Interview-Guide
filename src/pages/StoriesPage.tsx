@@ -104,7 +104,7 @@ function StoryAsRead({ story }: { story: StoryText }) {
       {PARTS.map(({ id, name }) =>
         story[id]?.trim() ? (
           <div key={id}>
-            <h3>{name}</h3>
+            <h2>{name}</h2>
             <p>{story[id]}</p>
           </div>
         ) : null,
@@ -135,7 +135,7 @@ function Questions({ stories }: { stories: Record<string, Story> }) {
       </p>
       <label className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.9375rem] font-medium text-slate-700 dark:text-slate-300">
         Questions from
-        <select className="field h-11 px-3 text-base" value={track} onChange={(event) => setPicked(event.target.value)}>
+        <select className="field h-11 max-w-full px-3 text-base" value={track} onChange={(event) => setPicked(event.target.value)}>
           {tracks.map((platform) => (
             <option key={platform.id} value={platform.id}>
               {platform.name}

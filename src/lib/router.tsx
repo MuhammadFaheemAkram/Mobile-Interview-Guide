@@ -53,6 +53,11 @@ function emit() {
   }
 }
 
+// Safari never asks again for a file that failed once, even when the connection is back. So after a failure the next link
+// loads its page afresh.
+let fileFailed = false;
+window.addEventListener('vite:preloadError', () => (fileFailed = true));
+
 window.addEventListener('popstate', emit);
 window.addEventListener('hashchange', emit);
 
@@ -76,6 +81,7 @@ export function href(path: string): string {
 
 export function navigate(path: string, options: { replace?: boolean } = {}) {
   const url = href(path);
+  if (fileFailed && !options.replace) return window.location.assign(url);
   if (options.replace) window.history.replaceState(null, '', url);
   else window.history.pushState(null, '', url);
   const [, hash] = path.split('#');
