@@ -21,8 +21,9 @@ preloadPage(currentRoute().segments).then(start, start);
 
 // Offline reading: cache pages and topics as they are opened. Production builds only.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  // The files of the first page arrive before the worker is there to keep them, and a new version starts with an empty
-  // cache. So what the page loaded until now is asked for once more, mostly from the browser's own cache.
+  // The files of the first page arrive before the worker is there to keep them, and a new version may already have taken
+  // over the older cache when the page loads more. So what the page loaded until now is asked for once more, mostly from
+  // the browser's own cache.
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     const now = performance.now();
     new PerformanceObserver((list) => {

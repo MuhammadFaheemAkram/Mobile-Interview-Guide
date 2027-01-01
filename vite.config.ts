@@ -39,6 +39,9 @@ function staticHostingPlugin(): Plugin {
       for (const [file, item] of Object.entries(bundle)) {
         if (file.endsWith('.css') || (item.type === 'chunk' && item.isEntry)) add(file);
       }
+      // Every file with a content hash in its name, and what it imports: a new version finds the new edition of a kept file here.
+      const files = Object.values(bundle).filter(({ fileName }) => /-[\w-]{8}\.\w+$/.test(fileName));
+      const imports = Object.fromEntries(files.map((file) => [base + file.fileName, file.type === 'chunk' ? file.imports.map((name) => base + name) : []]));
       const version = new Date().toISOString();
       const template = fs.readFileSync(path.resolve(root, 'plugins/sw.template.js'), 'utf8');
       this.emitFile({
@@ -48,6 +51,7 @@ function staticHostingPlugin(): Plugin {
           .replace('__VERSION__', version)
           .replace('__BASE__', base)
           .replace('"__ENGINES__"', JSON.stringify(engineFolders(root).map((folder) => base + folder)))
+          .replace('"__FILES__"', () => JSON.stringify(imports))
           .replace('"__CORE__"', JSON.stringify([`${base}app.html`, ...[...core].map((file) => base + file)])),
       });
     },
