@@ -170,7 +170,7 @@ class _FixedMapScreenState extends State<FixedMapScreen> {
   @override
   void initState() {
     super.initState();
-    LocationService.instance.addListener(_onLocation); // method tear-off: same object on removal
+    LocationService.instance.addListener(_onLocation); // method tear-off: compares equal on removal
     _ticks = Stream<int>.periodic(const Duration(seconds: 1), (i) => i).listen((_) {});
   }
 

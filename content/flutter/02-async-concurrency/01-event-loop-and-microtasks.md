@@ -179,15 +179,21 @@ class _ScrollToEndState extends State<ScrollToEnd> {
     if (widget.items.length > oldWidget.items.length) {
       // Layout for the new items has not happened yet.
       // Post-frame callbacks run after build, layout and paint of this frame.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_controller.hasClients) return;
-        _controller.animateTo(
-          _controller.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
-      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToEnd());
     }
+  }
+
+  Future<void> _scrollToEnd() async {
+    if (!_controller.hasClients) return;
+    final end = _controller.position.maxScrollExtent;
+    await _controller.animateTo(
+      end,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+    // Scrolled up, a lazy list finds its new end only on the way down. Go on if it moved.
+    if (!_controller.hasClients || _controller.offset != end) return; // gone or interrupted
+    if (_controller.position.maxScrollExtent > end) return _scrollToEnd();
   }
 
   @override

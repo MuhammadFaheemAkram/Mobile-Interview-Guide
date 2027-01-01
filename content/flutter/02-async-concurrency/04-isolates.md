@@ -308,7 +308,7 @@ Future<void> exportInBackground() async {
 }
 ```
 
-Without `ensureInitialized`, any platform channel call from the worker throws because there is no binary messenger. Plugins that push events to Dart (event channels, for example Firestore snapshots), because messages started by the host always go to the root isolate, plugins that need an `Activity`, a view, or the UI thread, and plugins that keep Dart-side state in static fields initialised in `main`, still will not work. Since Flutter 3.50, plugins built on FFIgen or JNIgen call native code directly through FFI, which removes the channel round trip; check each plugin's own guidance on isolate use.
+Without `ensureInitialized`, any platform channel call from the worker throws because there is no binary messenger. Plugins that push events to Dart (event channels, for example Firestore snapshots), because messages started by the host always go to the root isolate, plugins that need an `Activity`, a view, or the UI thread, and plugins that keep Dart-side state in static fields initialised in `main`, still will not work. Plugins built on FFIgen or JNIgen (stable since Flutter 3.50) call native code directly through FFI, which removes the channel round trip; check each plugin's own guidance on isolate use.
 
 ## Pitfalls and interview traps
 
