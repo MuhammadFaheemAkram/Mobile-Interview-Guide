@@ -778,7 +778,7 @@ Then fix the infrastructure, not test by test: a shared `:core:testing` module w
 
 ### Problem 1: The test that hangs
 
-This test hangs for a minute and then fails. Explain why and fix it.
+Two things are wrong with this test, and the hang in the title is not the one you see first. Explain both and fix it.
 
 ```kotlin
 class ConnectivityViewModel(repo: ConnectivityRepository) : ViewModel() {
@@ -803,9 +803,9 @@ fun `goes offline`() = runTest {
 
 #### Solution
 
-The collector `launch { vm.online.collect { ... } }` is a child of the test scope, and a `StateFlow` never completes. After the body returns, `runTest` waits for all children, the collector is still active, and after the 60 second real-time timeout the test fails listing it.
+The symptom you see first is not the hang. The collector is launched on the test's `StandardTestDispatcher`, so it has not started when `repo.setOnline(false)` runs, and `vm.online` is a `StateFlow`, which conflates: when the collector finally starts it sees only the latest value (`false`). `runTest` rethrows as soon as the body fails, so the assertion on `[true, false]` fails in milliseconds and the test never reaches its timeout.
 
-There is a second, subtler issue: the collector is launched on the test's `StandardTestDispatcher`, so it has not started when `repo.setOnline(false)` runs. If the fake updates a `StateFlow`, the collector will start later and only see the latest value (`false`), so the assertion on `[true, false]` would fail even without the hang.
+The hang is the second problem, and it appears the moment the values are right. The collector `launch { vm.online.collect { ... } }` is a child of the test scope, and a `StateFlow` never completes. After the body returns, `runTest` waits for all children, the collector is still active, and after the 60 second real-time timeout the test fails listing it. Both have to be fixed: start the collector eagerly *and* keep it out of the test scope's children.
 
 ```kotlin
 @get:Rule val main = MainDispatcherRule()
