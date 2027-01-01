@@ -160,7 +160,7 @@ sequenceDiagram
 
 **After dispose.** In debug builds you get "setState() called after dispose()". In release the assert is gone, so your callback runs and then `_element!` throws a null-check error. The usual cause is an async callback (a future, timer or stream) that completes after the screen closed. Fix the cause (cancel subscriptions and timers in `dispose`) and guard async continuations with `if (!mounted) return;`.
 
-**During build.** `markNeedsBuild` asserts "setState() or markNeedsBuild() called during build" when you mark an element dirty while the framework is building and that element is not one that will still be built in this pass. Typical causes are calling `setState` inside `build`, or a listener that synchronously fires during a child's `build`. Move the work into an event handler, or defer it with `addPostFrameCallback`.
+**During build.** `markNeedsBuild` asserts "setState() or markNeedsBuild() called during build" when you mark an element dirty while the framework is building and that element is not one that will still be built in this pass. Typical causes are calling `showDialog` or a parent's `setState` inside `build`, or a listener that synchronously fires during a child's `build`. Move the work into an event handler, or defer it with `addPostFrameCallback`.
 
 > [!TRAP]
 > "`setState` is async, so the value is not updated right after." The mutation in the callback is synchronous; only the rebuild is deferred to the next frame. Reading the field right after `setState` returns the new value. What you cannot do immediately is read the *rendered* result.

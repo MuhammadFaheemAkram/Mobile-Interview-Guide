@@ -1582,7 +1582,8 @@ class _RetryWhenOnlineButtonState extends State<RetryWhenOnlineButton> {
   StreamSubscription<bool>? _waitForOnline;
 
   Future<void> _onPressed() async {
-    setState(() => _phase = _RetryPhase.checking); // Disables the button at once: no double tap.
+    if (_phase != _RetryPhase.idle) return; // A second tap can arrive before the next frame.
+    setState(() => _phase = _RetryPhase.checking); // Disables the button from the next frame on.
     // Listen before asking, so a network that returns during the check is not missed.
     // The first "online" event triggers exactly one retry.
     _waitForOnline = widget.connectivity.onChange

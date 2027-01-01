@@ -630,7 +630,7 @@ Canvas drawings are invisible to screen readers. Either wrap the chart in `Seman
 
 ### Q12. When would you use a fragment shader instead of CustomPainter?
 
-When the effect is computed per pixel: shimmer, noise, distortions, custom blurs or procedural gradients. Doing that with canvas primitives would mean many draw calls or images; a shader runs on the GPU in parallel. Shaders are declared in `pubspec.yaml`, compiled at build time, loaded with `FragmentProgram.fromAsset`, and fed uniforms by index. The trade-offs are GLSL knowledge on the team, testing (goldens on CI need a GPU-capable renderer or tolerance), and web support differences.
+When the effect is computed per pixel: shimmer, noise, distortions, custom blurs or procedural gradients. Doing that with canvas primitives would mean many draw calls or images; a shader runs on the GPU in parallel. Shaders are declared in `pubspec.yaml`, compiled at build time, loaded with `FragmentProgram.fromAsset`, and fed uniforms by index. The trade-offs are GLSL knowledge on the team, testing (goldens draw the shader in software, so also check it on real devices), and web support differences.
 
 > [!SENIOR]
 > On a team, the bar for a custom render object should be explicit: it lives in the design-system package, has golden tests at several sizes and text scales, widget tests for hit testing and semantics, documented invalidation rules for each property, and an owner. The usual senior judgement is "composition first, measure, then go lower", and being able to explain to a reviewer why the lower level was worth its maintenance cost.
