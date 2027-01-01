@@ -320,7 +320,7 @@ export function QuickRound({ source }: { source: QuickSource }) {
               {failed ? 'If you are offline, open the drill once with a connection. The quiz then works without one.' : 'Start with the questions an interviewer is most likely to ask.'}
             </p>
             {failed ? (
-              <button type="button" className={`${primaryButton} mt-6`} onClick={() => setRound((value) => value + 1)}>
+              <button type="button" className={`${primaryButton} mt-6`} onClick={() => window.location.reload()}>
                 Try again
               </button>
             ) : (

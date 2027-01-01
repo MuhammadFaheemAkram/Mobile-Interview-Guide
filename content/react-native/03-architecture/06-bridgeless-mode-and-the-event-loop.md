@@ -101,7 +101,7 @@ The consequence for UI is the key sentence to remember: **one loop iteration is 
 | `Promise.then`, `await` continuation | Microtask | After the current task, before rendering | Native Hermes promises |
 | `queueMicrotask(fn)` | Microtask | Same as promises, in FIFO order with them | Native in bridgeless mode |
 | `setImmediate(fn)` | Microtask | Same as promises | In bridgeless mode a backward-compatibility **shim over `queueMicrotask`**; it no longer means "end of the bridge batch" |
-| `setTimeout(fn, 0)`, `setInterval` | Task | A later loop iteration, after rendering of the current one | C++ timers, not a bridge module |
+| `setTimeout(fn, 0)`, `setInterval` | Task | A later loop iteration, after rendering of the current one | C++ timers, not a bridge module. On iOS they fire only when no other task is waiting, so a chain of idle callbacks or a long transition holds them back |
 | `requestAnimationFrame(fn)` | Task near the next frame | Before the next frame | Do not assume browser-exact frame alignment; the RFC listed spec-compliant rAF as future work |
 | `requestIdleCallback(fn)` | Idle-priority task | When there is no higher-priority work | Native in bridgeless mode; the replacement for `InteractionManager`, which 0.87 removed |
 | Native module promise resolution | Task, then the `await` continues as a microtask | Later iteration | Scheduled on the JS thread through the `CallInvoker` |
@@ -114,7 +114,7 @@ The consequence for UI is the key sentence to remember: **one loop iteration is 
 
 React's own scheduler, when running in React Native, uses the native `RuntimeScheduler` instead of a JavaScript polyfill, so React's lanes map onto the loop's task priorities.
 
-- **Discrete updates** (a `setState` inside a press handler) are processed in a **microtask** in bridgeless mode: React Native sets a global flag at startup that tells React to batch state updates with `queueMicrotask` instead of scheduling a separate task. So the render triggered by a tap happens in the same loop iteration as the tap, and its commit is mounted in that iteration's rendering step.
+- **Discrete updates** (a `setState` inside a press handler) are processed in a **microtask** in bridgeless mode: React schedules the render with `queueMicrotask` instead of a separate task. So the render triggered by a tap happens in the same loop iteration as the tap, and its commit is mounted in that iteration's rendering step.
 - **Default and transition updates** are scheduled as scheduler tasks with lower priority. A transition render can be split across tasks and **interrupted** when a higher-priority task, such as a tap, arrives. That is what `startTransition` and `useDeferredValue` rely on (covered in the Concurrent React topic).
 - **Automatic batching** (React 18 and later): all updates in the same task and its microtasks are batched into one render. `unstable_batchedUpdates`, which older code wrapped around native callbacks to force batching, is unnecessary and has been a no-op since 0.86.
 
@@ -255,8 +255,9 @@ export function TooltipAnchor({ label, children }: Props) {
     const rect = anchorRef.current?.getBoundingClientRect();
     if (!rect) return;
     // Place the tooltip below the anchor, or above it if there is no room.
-    const below = rect.bottom + 8;
-    setTop(below + 40 > windowHeight ? rect.top - 48 : below);
+    // rect is in window coordinates, top is relative to the wrapper, which starts at the anchor.
+    const hasRoomBelow = rect.bottom + 48 <= windowHeight;
+    setTop(hasRoomBelow ? rect.height + 8 : -48);
     // This setState re-renders synchronously before the rendering step,
     // so the user never sees the tooltip at the wrong position.
   }, [windowHeight]);

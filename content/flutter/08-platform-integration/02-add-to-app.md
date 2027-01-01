@@ -213,7 +213,7 @@ supportFragmentManager.beginTransaction()
     .commit()
 ```
 
-When you host a `FlutterFragment` yourself, forward the activity callbacks the docs list (`onPostResume`, `onNewIntent`, `onRequestPermissionsResult`, `onUserLeaveHint`, `onTrimMemory`, back handling), otherwise plugins that need the activity misbehave.
+When you host a `FlutterFragment` yourself, forward the activity callbacks the docs list (`onPostResume`, `onNewIntent`, `onRequestPermissionsResult`, `onActivityResult`, `onUserLeaveHint`, `onTrimMemory`, back handling), otherwise plugins that need the activity misbehave.
 
 ### iOS: engine factory and presenting a screen
 

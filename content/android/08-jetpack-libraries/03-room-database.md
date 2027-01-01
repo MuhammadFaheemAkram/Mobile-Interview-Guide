@@ -601,7 +601,7 @@ fun toFtsQuery(input: String): String =
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.ksp)
-    id("androidx.room3")
+    id("androidx.room3") version "3.0.3"
 }
 
 room3 {
@@ -622,7 +622,7 @@ import androidx.room3.*
 import androidx.room3.migration.Migration
 import androidx.room3.paging.PagingSourceDaoReturnTypeConverter
 import androidx.sqlite.SQLiteConnection
-import androidx.sqlite.async.executeSQL
+import androidx.sqlite.execSQL
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 
@@ -659,7 +659,7 @@ abstract class ChatDatabase : RoomDatabase() {
 
 val MIGRATION_4_5 = object : Migration(4, 5) {
     override suspend fun migrate(connection: SQLiteConnection) {
-        connection.executeSQL("ALTER TABLE message ADD COLUMN editedAt INTEGER")
+        connection.execSQL("ALTER TABLE message ADD COLUMN editedAt INTEGER")
     }
 }
 

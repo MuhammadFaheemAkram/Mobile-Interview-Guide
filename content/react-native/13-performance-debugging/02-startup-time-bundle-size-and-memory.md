@@ -79,7 +79,7 @@ Without precompilation, a JS engine must read the source, parse it into an AST a
 Hermes V1 is the default engine since React Native 0.84. In **development**, Metro serves plain JavaScript and Hermes compiles it on the device, which is one reason development startup is much slower than release and should never be used for startup numbers. The engine itself is covered in the JSI & Hermes topic.
 
 > [!TRAP]
-> "Hermes bytecode makes the bundle smaller." Not necessarily. Bytecode files are often larger than the minified JavaScript they came from. The gain is that the device does not parse or compile it, and that it is loaded on demand. Bytecode compresses well, so the effect on download size is usually small.
+> "Hermes bytecode makes the bundle smaller." Not necessarily. Bytecode files are often larger than the minified JavaScript they came from. The gain is that the device does not parse or compile it, and that it is loaded on demand. Bytecode also compresses less well than JavaScript text, so the download gets larger too, not smaller.
 
 ### Module evaluation is the hidden cost
 
@@ -137,7 +137,7 @@ On Android, publish an **Android App Bundle** so each device downloads only its 
 **Analysing a bundle.**
 
 - **Expo Atlas** visualises every module in the bundle with its size and why it was included. Run the dev server with `EXPO_ATLAS=true` (add `--no-dev` to see production mode) and open it from the dev tools plugin menu, or export and open the file with `npx expo-atlas`.
-- **source-map-explorer** works for any Metro bundle: build the release bundle with a source map and point the tool at both files. It attributes bytes to source files and packages.
+- **source-map-explorer** works for any Metro bundle: build the release bundle with a source map and point the tool at both files (with `--no-border-checks`, or it rejects Metro's map). It attributes bytes to source files and packages.
 
 ### Memory: where it goes
 
@@ -374,7 +374,8 @@ npx react-native bundle \
   --entry-file index.js \
   --bundle-output /tmp/index.android.bundle \
   --sourcemap-output /tmp/index.android.bundle.map
-npx source-map-explorer /tmp/index.android.bundle /tmp/index.android.bundle.map
+# Without the flag the tool stops at Metro's map with "generated column Infinity"
+npx source-map-explorer /tmp/index.android.bundle /tmp/index.android.bundle.map --no-border-checks
 ```
 
 Analyse the JavaScript bundle before Hermes compilation: the source map maps JS bytes to files, which is what you want to attribute size to packages.

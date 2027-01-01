@@ -53,7 +53,7 @@ Since React Native 0.79 the recommended iOS entry point is `RCTReactNativeFactor
 - The `Application` implements `ReactApplication` and exposes a lazily created `reactHost` from `getDefaultReactHost(context, packageList)`. `onCreate` calls `loadReactNative(this)`, a generated entry point (added in 0.80) that loads the native libraries and feature flags; call it once per process.
 - A screen that is entirely React Native subclasses `ReactActivity` and returns the component name; override `createReactActivityDelegate()` to pass initial props via `getLaunchOptions()`.
 - To embed React Native in part of a native screen, use `ReactFragment` (built with `ReactFragment.Builder().setComponentName(...).setLaunchOptions(...)`), or create a surface yourself with `reactHost.createSurface(context, moduleName, props)`, `surface.start()` and `surface.view`.
-- If the hosting activity is not a `ReactActivity`, forward lifecycle to the host: `reactHost.onHostResume(activity)`, `onHostPause(activity)`, `onHostDestroy(activity)`, plus back presses. Without this, `AppState` stays wrong, the dev menu does not work and some modules never see the activity.
+- If the hosting activity is not a `ReactActivity`, forward lifecycle to the host: `reactHost.onHostResume(activity)`, `onHostPause(activity)`, `onHostDestroy(activity)`, plus back presses. Without this, `AppState` stays `background`, JavaScript timers never fire, the dev menu does not work and some modules never see the activity.
 - `reactHost.start()` initialises the instance in the background before any surface exists: the Android pre-warm.
 
 ### Two ways to deliver React Native to a native app
@@ -93,7 +93,7 @@ React Native brings native dependencies (Folly, Hermes, fbjni, OkHttp and others
 
 In a brownfield app `AppState` does not describe your surface. On iOS it is the state of the **whole app**, so a React Native screen covered by a native screen is still `active`. On Android it follows the host's resume and pause calls: a fragment or sheet over the surface changes nothing, but when another native `Activity` covers the React Native one, `AppState` turns to `background` although the app is still in the foreground. Use navigation focus events or a visibility signal from the host for "is this screen visible".
 
-**JavaScript in the background.** When an iOS app goes to the background, it gets a few seconds and is then suspended: timers stop, network requests may fail, and JavaScript does not run until the app returns (unless a background mode such as audio, location or a background task keeps it alive). Android does not suspend immediately, but Doze, app standby buckets and the system killing the process mean the same rule applies: never rely on `setInterval` or a pending promise to finish work in the background.
+**JavaScript in the background.** When an iOS app goes to the background, it gets a few seconds and is then suspended: timers stop, network requests may fail, and JavaScript does not run until the app returns (unless a background mode such as audio, location or a background task keeps it alive). Android does not suspend the process immediately, but React Native stops JavaScript timers there as soon as the activity pauses, and with Doze, app standby buckets and the system killing the process the same rule applies: never rely on `setInterval` or a pending promise to finish work in the background.
 
 **Background tasks.** For deferrable work (sync, refresh, uploads) use the platform schedulers through a library: `expo-background-task` wraps `BGTaskScheduler` on iOS and `WorkManager` on Android, and the system, not you, decides when it runs. Android also has Headless JS for running a JavaScript task from a native service without UI. Background uploads and downloads that must survive suspension belong in native code (`URLSession` background configuration, `WorkManager`), with JavaScript observing state. Offloading patterns are covered in the offloading work, worklets and background tasks topic.
 
@@ -106,7 +106,7 @@ In a brownfield app `AppState` does not describe your surface. On iOS it is the 
 
 **Permissions.** iOS needs a usage string in `Info.plist` for each protected resource (missing it crashes when you request), and a permission can be asked for only once: after denial the user must go to Settings. Android distinguishes "denied" from "denied, don't ask again". The robust flow is check, explain in your own UI, request, handle denied and blocked, offer `Linking.openSettings()`, and **re-check when the app becomes active**, because the user may have changed it in Settings. `PermissionsAndroid` covers Android only; `react-native-permissions` or the Expo permission APIs cover both.
 
-**Links.** `Linking.getInitialURL()` returns the URL that cold-started the app; `Linking.addEventListener('url', ...)` reports URLs while running. `Linking.openURL` opens other apps (on iOS, checking with `canOpenURL` requires the scheme in `LSApplicationQueriesSchemes`), and `Linking.openSettings()` opens the app's settings. With `SceneDelegate` the URL arrives in scene callbacks, so they must be forwarded to `RCTLinkingManager`. Universal links, app links and routing are in the deep links, auth flows and navigation state topic.
+**Links.** `Linking.getInitialURL()` returns the URL that cold-started the app (in a brownfield app, only if the host passes it on); `Linking.addEventListener('url', ...)` reports URLs while running. `Linking.openURL` opens other apps (on iOS, checking with `canOpenURL` requires the scheme in `LSApplicationQueriesSchemes`), and `Linking.openSettings()` opens the app's settings. With `SceneDelegate` the URL arrives in scene callbacks, so they must be forwarded to `RCTLinkingManager`. Universal links, app links and routing are in the deep links, auth flows and navigation state topic.
 
 ```mermaid
 stateDiagram-v2
@@ -205,7 +205,8 @@ struct ReactNativeScreen: UIViewControllerRepresentable {
     ReactNativeRuntime.shared.viewController(module: module, props: props)
   }
 
-  // Initial properties are read once; later changes go through a native module event.
+  // Later changes to props are ignored here. Send them as a native module event, or set
+  // appProperties on the root view (RCTSurfaceHostingProxyRootView), which renders again.
   func updateUIViewController(_ controller: UIViewController, context: Context) {}
 }
 
@@ -614,7 +615,7 @@ class HostApplication : Application() {
 > Calling `loadReactNative` and the brownfield library's `initialize` in the same process. Both load React Native feature flags, which can only be set once, and the second call crashes with a feature flag error. Pick one initialisation path.
 
 > [!TRAP]
-> Passing large objects as initial properties. They are serialised into the root props, cannot be updated later, and duplicate data the JavaScript side should fetch or read from a shared cache. Pass IDs and context; fetch the rest.
+> Passing large objects as initial properties. They are serialised into the root props, change later only if native code replaces the whole set (`appProperties` on iOS, `updateInitProps` on Android's `ReactSurfaceImpl`), and duplicate data the JavaScript side should fetch or read from a shared cache. Pass IDs and context; fetch the rest.
 
 ## Interview questions
 
@@ -640,7 +641,7 @@ Production details: a build phase that bundles JavaScript into `main.jsbundle` w
 
 Make the `Application` implement `ReactApplication` with a lazy `reactHost` from `getDefaultReactHost(applicationContext, PackageList(this).packages)` and call `loadReactNative(this)` in `onCreate`. Apply the React Native Gradle plugin and autolinking in Gradle. For a full-screen React Native screen, subclass `ReactActivity`, return the component name, and pass initial props through `getLaunchOptions()` in a `DefaultReactActivityDelegate`. To embed in part of a screen, use `ReactFragment.Builder` or create a surface with `reactHost.createSurface`, start it and add its view; in Compose, wrap it in `AndroidView`.
 
-If the hosting activity is not a `ReactActivity`, forward resume, pause, destroy and back presses to the host, otherwise `AppState`, the dev menu and lifecycle-aware modules misbehave.
+If the hosting activity is not a `ReactActivity`, forward resume, pause, destroy and back presses to the host, otherwise `AppState`, JavaScript timers, the dev menu and lifecycle-aware modules misbehave.
 
 ### Q5. How do native and React Native code communicate in a brownfield app?
 
@@ -664,7 +665,7 @@ Trade-offs: native developers lose Fast Refresh unless they also run Metro with 
 
 Apple is requiring the `UIScene` lifecycle (the iOS 27 SDK requires it), so React Native 0.88 added scene support. The template now starts React Native from a `SceneDelegate` with `startReactNative(withModuleName:in:connectionOptions:)` in `scene(_:willConnectTo:options:)`, forwards deep links and user activities to `RCTLinkingManager` from the scene callbacks, and keeps `UIApplicationSupportsMultipleScenes` set to `false` because multiple scenes are not supported yet. The factory must be stored in a property. Push notification registration and other app-level callbacks stay in the `AppDelegate`.
 
-For brownfield hosts, the important part is URL handling: if the host already uses scenes, React Native only sees deep links if the host forwards them to `RCTLinkingManager` (or routes them itself and passes them through the bridge).
+For brownfield hosts, the important part is URL handling: if the host already uses scenes, React Native only sees deep links if the host forwards them to `RCTLinkingManager` (or routes them itself and passes them through the bridge). That works only while JavaScript is listening. The URL that cold-starts the app comes with the scene's connection options, so the host must pass it as `launchOptions` when it creates the first root view; otherwise `getInitialURL()` returns `null`.
 
 ### Q9. What are the AppState values and what is wrong with this code?
 
@@ -683,7 +684,7 @@ Better: track the previous state and refetch only when coming from `background`,
 
 ### Q10. What happens to JavaScript when the app goes to the background?
 
-On iOS the app gets a short period to finish, then the process is suspended: the JS thread stops, timers do not fire, in-flight requests may fail when the app resumes. Unless a background mode (audio, location, VoIP, a background task) keeps the app running, JavaScript does nothing until the user returns. On Android the process keeps running for a while, but Doze and app standby restrict network and timers, and the system can kill the process at any time.
+On iOS the app gets a short period to finish, then the process is suspended: the JS thread stops, timers do not fire, in-flight requests may fail when the app resumes. Unless a background mode (audio, location, VoIP, a background task) keeps the app running, JavaScript does nothing until the user returns. On Android the process keeps running for a while, but React Native stops JavaScript timers as soon as the activity pauses, Doze and app standby restrict the network, and the system can kill the process at any time.
 
 So JavaScript must treat backgrounding as "save state now". Persist anything important on the transition to `background`, hand long-running transfers to native background sessions or `WorkManager`, and use `expo-background-task` or equivalent for periodic work, accepting that the system decides when it runs.
 

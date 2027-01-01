@@ -34,7 +34,7 @@ A function declared `throws` gets an extra, hidden error result. On arm64 the co
 
 Untyped `throws` means `throws(any Error)`. `any Error` is a special existential: one pointer to a reference-counted box that holds the value, its type metadata and its `Error` conformance. Throwing a value of your own error type therefore usually means a **heap allocation** for the box. That is fine for app code (errors are rare), and it is one reason typed throws exists for embedded and performance-sensitive code.
 
-`Error` is one of the few protocols whose existential conforms to the protocol itself, so `any Error` can be used where a generic `E: Error` is expected, for example `Result<Data, any Error>`. `Error` refines `Sendable` (since Swift 5.5, enforced as an error in Swift 6 mode), so every error type you declare must be `Sendable`, which matters when an error stores an underlying value.
+`Error` is one of the few protocols whose existential conforms to the protocol itself, so `any Error` can be used where a generic `E: Error` is expected, for example `Result<Data, any Error>`. `Error` refines `Sendable` (since Swift 5.5), so every error type you declare must be `Sendable`, which matters when an error stores an underlying value. A violation is only a warning, even in Swift 6 mode, unless you also write `Sendable` yourself.
 
 ### The `try` family
 
@@ -121,7 +121,7 @@ In the other direction, an `@objc` Swift method that `throws` is exported with a
 
 - the **domain** defaults to the module-qualified type name, for example `MyApp.ParseError`;
 - the **code** is derived from the enum case unless you provide one;
-- `LocalizedError` properties populate `userInfo` (`NSLocalizedDescriptionKey` and friends);
+- `LocalizedError` properties answer `localizedDescription`, `localizedFailureReason` and friends; `userInfo` itself stays empty;
 - `CustomNSError` lets you set `errorDomain`, `errorCode` and `errorUserInfo` explicitly, which you should do when codes are logged or matched on.
 
 System `NSError`s arrive in Swift as bridged structs with typed codes: `URLError`, `CocoaError`, `POSIXError`, so you can write `catch let error as URLError where error.code == .notConnectedToInternet`.
@@ -354,7 +354,7 @@ func upload(_ lines: [String], over connection: Connection) async throws {
 > Showing an alert for `CancellationError` or `URLError(.cancelled)` is a common bug when a user leaves a screen mid-request. Treat cancellation as a normal outcome, not a failure.
 
 > [!WARNING]
-> `Error` refines `Sendable`. An error enum with a payload of a non-Sendable class will not compile in Swift 6 mode. Store `any Error` (which is Sendable) or a Sendable summary instead of the original object.
+> `Error` refines `Sendable`. An error enum with a payload of a non-Sendable class gets only a warning, even in Swift 6 mode, so it is easy to miss. Store `any Error` (which is Sendable) or a Sendable summary instead of the original object.
 
 ## Interview questions
 
@@ -487,7 +487,7 @@ Practical rules:
 
 `localizedDescription` comes from `NSError` bridging. For a Swift error that does not conform to `LocalizedError`, you get a generic message like "The operation couldn't be completed. (MyApp.ParseError error 1.)": the module-qualified type name and a code. Conforming to `CustomStringConvertible` or `CustomDebugStringConvertible` does not change it.
 
-To control it, conform to `LocalizedError` and implement `errorDescription` (plus optionally `failureReason`, `recoverySuggestion`, `helpAnchor`). Those values populate the bridged `NSError`'s `userInfo`, so `localizedDescription` and `NSAlert(error:)` on macOS show them, and SwiftUI's `alert(isPresented:error:)` takes a `LocalizedError` directly.
+To control it, conform to `LocalizedError` and implement `errorDescription` (plus optionally `failureReason`, `recoverySuggestion`, `helpAnchor`). The bridged `NSError` returns those values from `localizedDescription`, `localizedFailureReason` and friends, so `NSAlert(error:)` on macOS shows them, and SwiftUI's `alert(isPresented:error:)` takes a `LocalizedError` directly.
 
 In practice I keep user-facing strings out of transport and data-layer errors entirely, and provide `errorDescription` only on the domain or presentation error that the UI shows, using String Catalogs for localisation.
 
@@ -495,7 +495,7 @@ In practice I keep user-facing strings out of transport and data-layer errors en
 
 **Objective-C to Swift**: methods with a trailing `NSError **` parameter that return `BOOL` or a nullable object import as `throws`, with the error parameter removed. System errors arrive as bridged structs with typed codes, `URLError`, `CocoaError`, `POSIXError`, so you can match `error.code == .fileNoSuchFile`. Anything else you can cast to `NSError` to read `domain`, `code` and `userInfo`.
 
-**Swift to Objective-C**: an `@objc` throwing method is exported with an `error:` out-parameter and a `BOOL` or nullable return. A Swift error becomes an `NSError` whose domain is the module-qualified type name and whose code is derived from the case. `LocalizedError` fills the localised `userInfo` keys. `CustomNSError` lets you set `errorDomain`, `errorCode` and `errorUserInfo` explicitly.
+**Swift to Objective-C**: an `@objc` throwing method is exported with an `error:` out-parameter and a `BOOL` or nullable return. A Swift error becomes an `NSError` whose domain is the module-qualified type name and whose code is derived from the case. `LocalizedError` answers `localizedDescription` and friends, but leaves `userInfo` empty. `CustomNSError` lets you set `errorDomain`, `errorCode` and `errorUserInfo` explicitly.
 
 Senior detail: if domains and codes are logged, sent to analytics or matched by Objective-C code, define them explicitly with `CustomNSError`. The defaults depend on type names and case order, so a rename or a reordered enum silently changes what your dashboards see.
 

@@ -258,7 +258,7 @@ print(choose(forms | {"blocked": [7]}, {3}, 7600, 9000, 7))
 
 ### With the stores
 
-The Swift parts follow Apple's documentation of December 2026 and were not compiled. The project also needs the downloader extension from Xcode's template. `ensureLocalAvailability` returns quickly if the pack is there, and otherwise downloads and waits.
+The Swift parts follow Apple's documentation of December 2026 and were only compiled. The project also needs the downloader extension from Xcode's template. `ensureLocalAvailability` returns quickly if the pack is there, and otherwise downloads and waits.
 
 ```swift
 import BackgroundAssets
@@ -273,6 +273,8 @@ func deleteModel() async throws {
     try await AssetPackManager.shared.remove(assetPackWithID: "forms-c3")
 }
 ```
+
+If your app needs iOS 27 anyway, Xcode calls `manager.assetPack(withID:)` deprecated. The new way goes through the manifest: `try await manager.manifest.assetPack(withID:)` returns nil for a pack that it doesn't know.
 
 Progress comes from `statusUpdates(forAssetPackWithID:)`. Since iOS 26.4, a second version of the method takes `requireLatestVersion`. With `true`, it waits for an update first. Don't do that at the moment when somebody opens the feature without a network.
 

@@ -122,7 +122,7 @@ flowchart TD
 
 ## In practice
 
-The Swift and Kotlin parts follow the official documentation of December 2026 and were not compiled. The Python parts were run.
+The Swift and Kotlin parts follow the official documentation of December 2026. They were run on a Mac and in an emulator, but not on a hot phone. The Python parts were run.
 
 ### What a changing first line costs
 

@@ -13,7 +13,7 @@ Observability is your ability to answer "what is happening to real users right n
 React Native makes this harder in three specific ways:
 
 1. **Two worlds can fail.** A JavaScript exception, a native crash in Swift or Kotlin, a C++ crash in a library and an out-of-memory kill all look like "the app closed" to the user, but they are captured and symbolicated differently.
-2. **The code users run is minified Hermes bytecode.** Without the right source maps, a JS stack trace is a list of meaningless offsets.
+2. **The code users run is Hermes bytecode.** Without the right source maps, a JS stack trace is a list of meaningless offsets.
 3. **The JavaScript can change without a store release.** With OTA updates, one binary version runs several bundles, so "version 4.2.0 is crashing" is not precise enough.
 
 Interviewers ask about this to see whether you have run an app at scale: whether you know why a stack trace was unreadable, what a crash-free rate target looks like, how you would halt a bad release, and why analytics and telemetry should be kept apart.
@@ -30,7 +30,7 @@ The tooling for local debugging (React Native DevTools, profilers, Perfetto) is 
 | Failure | Where it starts | What the user sees | How it is captured |
 | --- | --- | --- | --- |
 | Uncaught JS exception | Your JS or a library's JS | App closes in release builds (a red screen in development) | Global JS error handler, then reported as fatal |
-| Render error in a component | A component throws while rendering | Blank or broken screen, or an app close if no boundary catches it | Error boundary, otherwise the global handler |
+| Render error in a component | A component throws while rendering | Blank or broken screen, or an app close if no boundary catches it | Error boundary; without one, the native exceptions manager, past the `ErrorUtils` handler |
 | Unhandled promise rejection | An `async` function without `catch` | Usually nothing, the work silently fails | Rejection tracking in the SDK, reported as non-fatal |
 | Handled error | A `catch` block | An error message, if you show one | `captureException` or `recordError`, non-fatal |
 | Native crash | Swift, Objective-C, Kotlin, Java, C++ | App closes | Native signal and exception handlers in the SDK |
@@ -39,7 +39,7 @@ The tooling for local debugging (React Native DevTools, profilers, Perfetto) is 
 
 ### What happens when JavaScript throws in a release build
 
-React Native installs a global handler through `ErrorUtils`, a small global object with `setGlobalHandler` and `getGlobalHandler`. When an exception escapes all JS frames, the handler receives it with an `isFatal` flag.
+React Native installs a global handler through `ErrorUtils`, a small global object with `setGlobalHandler` and `getGlobalHandler`. When an exception escapes all JS frames, the handler receives it with an `isFatal` flag. One kind never arrives there: since React 19 (React Native 0.78), a render or effect error that no boundary catches goes straight to the native exceptions manager. Sentry reports these errors since SDK 8.37.0; older versions lost them.
 
 In development, the default handler shows LogBox or the red screen. In release builds, a fatal JS exception is passed to the native exceptions manager, which terminates the app: on iOS it becomes a native fatal error, on Android a `JavascriptException`. Crash SDKs wrap the global handler: they record the JS error with its stack, flush it to disk, then call the previous handler so the app still terminates as React Native expects. That chaining is why some setups report a JS crash twice (once as the JS error, once as the native crash it turns into), and why SDKs offer options to control it.
 
@@ -66,7 +66,7 @@ For observability, the useful pattern is **boundaries at screen or feature level
 
 ### Source maps: from bytecode offsets to your TypeScript
 
-In a release build, Metro bundles and minifies your code, then Hermes compiles it to bytecode. An error thrown there has a stack like `index.android.bundle:1:428391`. To turn that into `CheckoutScreen.tsx:84`, the crash service needs a **source map** that matches that exact bundle.
+In a release build, Metro bundles your code, then Hermes compiles it to bytecode. An error thrown there has a stack like `index.android.bundle:1:428391`. To turn that into `CheckoutScreen.tsx:84`, the crash service needs a **source map** that matches that exact bundle.
 
 With Hermes there are two maps: Metro's map (bundle to source) and Hermes's map (bytecode to bundle). They must be **composed** into one. React Native ships `compose-source-maps.js` for this, and the React Native and Expo build steps do it when configured.
 
@@ -74,7 +74,7 @@ Matching the map to the bundle used to rely on release names and file names, whi
 
 Rules that save hours:
 
-- Upload maps from **the same build** that produced the shipped bundle. Rebuilding produces different offsets.
+- Upload maps from **the same build** that produced the shipped bundle. A rebuild can produce different offsets.
 - Upload maps for **every OTA update** too. An update ships a new bundle with new offsets. With Expo, Sentry's `@sentry/expo-upload-sourcemaps` command uploads the maps from the `eas update` output directory (`dist`).
 - Never ship source maps inside the app; upload them privately.
 - Check one real symbolicated event per release in your release checklist.
@@ -90,7 +90,7 @@ Native crashes need native symbols:
 
 | | Sentry (`@sentry/react-native`) | Firebase Crashlytics (`@react-native-firebase/crashlytics`) |
 | --- | --- | --- |
-| JS errors | Full JS stack traces, symbolicated with uploaded source maps and debug IDs | JS stack traces recorded, but no JavaScript source map upload, so release stacks stay minified |
+| JS errors | Full JS stack traces, symbolicated with uploaded source maps and debug IDs | JS stack traces recorded, but no JavaScript source map upload, so release stacks stay unsymbolicated |
 | Native crashes | Yes, iOS and Android including NDK | Yes, iOS and Android, NDK with extra setup |
 | Unhandled promise rejections | Captured | Recorded as non-fatal in release builds |
 | Performance | Tracing, app start, slow and frozen frames, TTID and TTFD, network spans, profiling | Separate product (Firebase Performance Monitoring) |
@@ -549,7 +549,7 @@ export async function evaluate(
 > "Our JS stack traces are unreadable, so the crash tool is broken." Almost always the source map is missing, from a different build, or not composed with the Hermes map. Use debug IDs, upload maps from the build that shipped, and upload maps for every OTA update.
 
 > [!TRAP]
-> "Crashlytics covers JavaScript crashes." It records them with JS stacks, but it has no JavaScript source map upload, so release stacks remain minified. Teams that rely on JS errors often use Sentry for that reason.
+> "Crashlytics covers JavaScript crashes." It records them with JS stacks, but it has no JavaScript source map upload, so release stacks remain unsymbolicated. Teams that rely on JS errors often use Sentry for that reason.
 
 > [!TRAP]
 > "One error boundary at the root is enough." It catches render errors, but it turns every widget bug into a full-screen failure, and it does not catch event handler or async errors at all. Place boundaries per screen or feature, and report async errors explicitly.
@@ -576,11 +576,11 @@ export async function evaluate(
 
 ### Q1. Walk through what happens between a JavaScript exception in production and a readable stack trace on your dashboard.
 
-The exception escapes our code and reaches React Native's global handler, set through `ErrorUtils`. The crash SDK has wrapped that handler, so it receives the error first, with the `isFatal` flag. It builds an event with the JS stack, breadcrumbs, tags and device context, writes it to disk, then calls the previous handler, which in a release build terminates the app through the native exceptions manager.
+The exception, for example from a press handler or a timer, escapes our code and reaches React Native's global handler, set through `ErrorUtils`. The crash SDK has wrapped that handler, so it receives the error first, with the `isFatal` flag. It builds an event with the JS stack, breadcrumbs, tags and device context, writes it to disk, then calls the previous handler, which in a release build terminates the app through the native exceptions manager.
 
 On the next launch the SDK sends the stored event. At that point the stack is a list of positions in the Hermes bytecode bundle. The server looks up the source map using the debug ID embedded in the bundle at build time; that map was composed from Metro's map and the Hermes map and uploaded by the build or the OTA publish step. With it, the frames become TypeScript file names, lines and function names, and the issue is grouped with similar events.
 
-If any link is missing (map not uploaded, uploaded from another build, not composed for Hermes) the stack stays minified, which is the most common observability failure in React Native.
+If any link is missing (map not uploaded, uploaded from another build, not composed for Hermes) the stack stays unreadable, which is the most common observability failure in React Native.
 
 ### Q2. How do JavaScript errors and native crashes differ in capture and symbolication?
 
@@ -592,7 +592,7 @@ The practical difference: JS maps change with every bundle, including every OTA 
 
 ### Q3. Sentry or Firebase Crashlytics for a React Native app?
 
-It depends on what we need from JavaScript. Crashlytics is free, solid for native crashes, records JS errors with stacks and non-fatal promise rejections, and fits if we already use Firebase. But it has no JavaScript source map upload, so release JS stacks stay minified, and performance monitoring is a separate product.
+It depends on what we need from JavaScript. Crashlytics is free, solid for native crashes, records JS errors with stacks and non-fatal promise rejections, and fits if we already use Firebase. But it has no JavaScript source map upload, so release JS stacks stay unsymbolicated, and performance monitoring is a separate product.
 
 Sentry symbolicates JS through source maps and debug IDs, handles native crashes too, and adds tracing with app start, TTID and TTFD, slow and frozen frames, profiling, session replay and logs, with release health per version. It costs money at volume, so sampling matters.
 
@@ -668,7 +668,7 @@ For privacy, the SDK runs with default PII off, `beforeSend` and `beforeBreadcru
 
 Detection: Sentry's ANR detection on Android and app hang tracking on iOS, plus the store dashboards, Android vitals for ANR rate per device and Xcode Organizer for hangs. These all report the main thread's stack at the time of the hang.
 
-In React Native the main thread blocks for familiar reasons: synchronous native module calls doing heavy work on the main thread, large synchronous storage reads at startup, huge layout passes, heavy native view creation in long lists, or a synchronous JSI call waiting on something slow. A busy JS thread usually causes jank and unresponsive touches rather than an ANR, because the main thread itself stays free, so a JS-heavy problem shows up as frozen frames and slow TTID instead.
+In React Native the main thread blocks for familiar reasons: synchronous native module calls doing heavy work on the main thread, large synchronous storage reads at startup, huge layout passes, heavy native view creation in long lists, or a synchronous JSI call waiting on something slow. A busy JS thread usually causes jank and unresponsive touches rather than an ANR, because the main thread itself stays free, so a JS-heavy problem shows up as JavaScript stalls (Sentry's stall tracking) and slow TTID instead.
 
 Investigation: group by main-thread stack, look for our native modules or library frames, reproduce with the profilers from the Debugging and Profiling Tools topic, and move the work off the main thread (a background queue in the native module, async APIs, lazy initialisation).
 
@@ -729,7 +729,7 @@ flowchart LR
 ## Recap
 
 - Failures come in several kinds: uncaught JS exceptions, render errors, unhandled rejections, native crashes, ANRs and hangs, and memory kills. Each is captured differently.
-- In release builds, a fatal JS exception goes through the global `ErrorUtils` handler, which crash SDKs wrap, then terminates the app natively.
+- In release builds, a fatal JS exception goes through the global `ErrorUtils` handler, which crash SDKs wrap, then terminates the app natively. An uncaught render error skips that handler, so use boundaries and a current crash SDK.
 - Error boundaries catch render errors only; place them per screen and report async errors explicitly.
 - Readable JS stacks need composed Hermes source maps matched by debug ID, uploaded for every build and every OTA update. Native crashes need dSYMs, R8 mappings and NDK symbols.
 - Sentry symbolicates JS and adds tracing, TTID and TTFD, frames, replay and logs; Crashlytics is free and good for native crashes but has no JS source map upload.

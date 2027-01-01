@@ -153,7 +153,7 @@ Add one number for the real goal, for example "minutes per letter", and one for 
 
 ### One type for all states
 
-In Dart, a sealed class makes the compiler check that you've handled every state. The mobile samples in this topic are shortened and were not compiled.
+In Dart, a sealed class makes the compiler check that you've handled every state. The mobile samples in this topic are shortened. The Swift one was run in the Simulator, the Dart one in a widget test.
 
 ```dart
 sealed class DraftState {

@@ -131,7 +131,7 @@ flowchart TD
 
 ## In practice
 
-The Python part was run. The Swift and Kotlin parts follow Apple's and Google's documentation of December 2026 and were not compiled.
+The Python part was run. The Swift and Kotlin parts follow Apple's and Google's documentation of December 2026. They were run in the Simulator and in an emulator, without Siri and Gemini.
 
 ### The level as a function
 

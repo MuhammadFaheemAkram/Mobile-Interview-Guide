@@ -15,7 +15,7 @@ Since Swift 5.9 the language has been adding explicit ownership tools, and Swift
 | Feature | Version | What it gives you |
 | --- | --- | --- |
 | `borrowing` and `consuming` parameters, `consume` operator | Swift 5.9 | Control over who owns an argument and when a value's lifetime ends |
-| `~Copyable` structs and enums, `deinit` on value types | Swift 5.9 | Unique resources with deterministic cleanup |
+| `~Copyable` structs and enums, `deinit` on `~Copyable` structs | Swift 5.9 | Unique resources with deterministic cleanup |
 | Noncopyable generics, `Optional` and `Result` of noncopyable | Swift 6.0 | Generic code over unique types |
 | `~Escapable`, `Span`, `InlineArray`, `[N of T]` | Swift 6.2 | Safe views into memory and fixed-size inline storage |
 | `UniqueBox`, `UniqueArray`, borrowing `for-in`, noncopyable `Equatable`/`Hashable` | Swift 6.4 | Containers and protocols that work with noncopyable elements |
@@ -332,7 +332,7 @@ What changes:
 
 - assignment, passing to a `consuming` parameter or returning **moves** the value; the old binding becomes unusable, checked at compile time;
 - reading through `borrowing` parameters and non-mutating methods is allowed and free;
-- the type may declare a `deinit`, which runs exactly once when the owner's lifetime ends;
+- a struct may declare a `deinit`, which runs exactly once when the owner's lifetime ends (an enum cannot, so far);
 - `consuming` methods end the value's lifetime and can call `discard self` to skip `deinit`;
 - it cannot be used where `Copyable` is required: `Array`, `Dictionary` and `Set` still require it, and before Swift 6.4 so did `for-in` and protocols such as `Equatable`.
 
@@ -351,7 +351,7 @@ In practice, most app code never needs this. It is most valuable in infrastructu
 
 ### Q6. How do `deinit` and `discard self` work on a noncopyable struct?
 
-A noncopyable struct or enum may declare `deinit`. Because the value has exactly one owner, the compiler knows exactly where its lifetime ends (end of scope, reassignment, or being consumed without being moved elsewhere) and inserts the `deinit` call there. There is no reference count and no heap allocation; it is fully deterministic.
+A noncopyable struct may declare `deinit`; on an enum the compiler does not support it yet. Because the value has exactly one owner, the compiler knows exactly where its lifetime ends (end of scope, reassignment, or being consumed without being moved elsewhere) and inserts the `deinit` call there. There is no reference count and no heap allocation; it is fully deterministic.
 
 Sometimes a consuming method already performs the cleanup, for example an explicit `close()` that can report an error. Running `deinit` afterwards would close twice. `discard self` inside a `consuming` method ends the value's lifetime without running `deinit`. It is only allowed inside the type's own consuming methods, in the same file, and currently only for types whose stored properties need no cleanup of their own (such as integers). If one path discards `self`, the compiler makes every other path say what happens too: it must also discard, or consume `self` explicitly (`_ = consume self`), which runs `deinit`. A path cannot forget by accident.
 
@@ -400,7 +400,7 @@ Caveats: `Span` is `~Escapable`, so it cannot be stored for later; many APIs tha
 
 `InlineArray<N, T>`, written `[N of T]` since Swift 6.2, stores exactly `N` elements inline, on the stack or inside the containing type. No allocation, no reference counting, no CoW. It is indexable with bounds checks and offers `span`, but it is not a `Collection`, and copying it copies every element.
 
-A tuple `(T, T, T, T)` is also inline and fixed, but has no subscript, so you cannot loop over it without unsafe tricks. It is how C fixed-size arrays were imported before.
+A tuple `(T, T, T, T)` is also inline and fixed, but has no subscript, so you cannot loop over it without unsafe tricks. It is also how Swift imports C fixed-size arrays.
 
 Use `InlineArray` for small fixed-size data on hot paths: matrices, pixels, short history buffers, C interop. Keep `Array` for anything dynamic or large, and remember `InlineArray` needs the iOS 26 runtime.
 
@@ -589,7 +589,7 @@ The original never validated `end`, so a corrupt length produced ranges past the
 - Parameters are borrowed by default; initialiser and setter arguments are owned; `inout` is exclusive mutable access.
 - `borrowing` and `consuming` make the convention explicit and forbid implicit copies; `copy x` makes one deliberately.
 - `consume x` ends a binding's lifetime and moves its value; with copyable arrays it keeps buffers unique so CoW does not copy.
-- `~Copyable` structs and enums have one owner, move on assignment, and may have a deterministic `deinit`; `discard self` skips it for trivially destructible types.
+- `~Copyable` structs and enums have one owner and move on assignment, and a struct may have a deterministic `deinit`; `discard self` skips it for trivially destructible types.
 - `T: ~Copyable` suppresses the default requirement; `Optional` and `Result` support noncopyable payloads since Swift 6.0, and types can be conditionally `Copyable`.
 - `~Escapable` ties a value's lifetime to its source; `Span` uses it to give bounds-checked, non-dangling views of memory (many producing APIs need iOS 26).
 - `InlineArray<N, T>` / `[N of T]` stores fixed-size data inline without heap or CoW; it needs iOS 26 and is not a `Collection`.

@@ -470,7 +470,7 @@ The one that bites most is `flexShrink: 0`: in a row with a long text and an ico
 </View>
 ```
 
-Yoga measures the text with the container's 200 points as the maximum, so it wraps and takes the full 200 points. Because `flexShrink` defaults to 0, it does not give any of that back for its sibling: the red square is placed at x = 200, completely outside the container, where it is drawn past the edge or clipped. Adding `flexShrink: 1` to the `Text` lets Yoga shrink it to the remaining 176 points, so it wraps there and the square stays inside; adding `numberOfLines={1}` truncates instead.
+Yoga measures the text with the container's 200 points as the maximum, so it wraps and takes the full 200 points. Because `flexShrink` defaults to 0, it does not give any of that back for its sibling: the red square is placed at x = 200, completely outside the container, where it is drawn past the edge or clipped. Adding `flexShrink: 1` to the `Text` lets Yoga shrink it to the remaining 176 points, so it wraps there and the square stays inside; adding `numberOfLines={1}` as well truncates it instead of wrapping.
 
 ### Q14. How are touch events delivered in Fabric, and what changed in 0.88?
 
@@ -494,7 +494,7 @@ For frequent visual updates use Animated with the native driver or Reanimated, b
 
 Both receive the same C++ mutation list. On iOS, the mounting manager applies mutations on the main thread to component views (`RCTViewComponentView`, `RCTParagraphComponentView`, and so on), obtained from a registry that **recycles** views: when a view is deleted it is reset with `prepareForRecycle` and reused for the next view of that type, which saves allocation during scrolling. On Android, mutations are packed into batched mount items and executed on the UI thread in a Choreographer frame callback, creating or updating `View` and `ViewGroup` instances through view managers.
 
-For component authors the iOS recycling is the important difference: a component view must fully reset its state in `prepareForRecycle`, or old content can appear in a reused view. That is covered in the Fabric native components topic.
+For component authors the iOS recycling is the important difference: a component view must clear its own state (animations, timers, loaded content) in `prepareForRecycle`, or old content can appear in a reused view. What came from props stays untouched, because the next update is compared with the old props. That is covered in the Fabric native components topic.
 
 ### Q18. A screen on iPad with a complex dashboard takes 80 ms to commit. How do you investigate and what can you change?
 

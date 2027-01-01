@@ -377,15 +377,18 @@ On iOS, add the Associated Domains capability with `applinks:rides.example.com` 
 
 ```kotlin
 // Android host: open the Flutter rating screen from a cached engine.
-class RateTripLauncher(private val context: Context) {
+class RateTripLauncher(private val activity: ComponentActivity) {
     fun open(tripId: String) {
         val engine = FlutterEngineCache.getInstance().get("main") ?: return
-        // The engine is already running, so tell the router where to go.
-        HostToFlutterApi(engine.dartExecutor.binaryMessenger)
-            .navigate("/rate/$tripId") { }
-        context.startActivity(
-            FlutterActivity.withCachedEngine("main").build(context)
-        )
+        activity.lifecycleScope.launch {
+            // The engine is already running, so tell the router where to go.
+            // Since Pigeon 28, Kotlin calls into Dart are suspend functions.
+            HostToFlutterApi(engine.dartExecutor.binaryMessenger)
+                .navigate("/rate/$tripId")
+            activity.startActivity(
+                FlutterActivity.withCachedEngine("main").build(activity)
+            )
+        }
     }
 }
 ```
@@ -554,13 +557,13 @@ Each feature package exports its routes through a small interface, and the app's
 
 ### Q14. How does state restoration work for navigation, and is it the same as persistence?
 
-Restoration saves a small serialised snapshot when the OS may kill a background process and restores it when the user returns, so the stack, scroll positions and inputs look unchanged. Enable it with `restorationScopeId` on the app and router (and on shells and their branches), and use `RestorationMixin` and restorable properties in widgets. Anything passed via `extra` needs a codec or will not restore. It is not persistence: on a fresh launch, nothing is restored, and the app should start at its normal entry point. Data the user expects to keep across launches belongs in storage.
+Restoration saves a small serialised snapshot when the OS may kill a background process and restores it when the user returns, so the stack, scroll positions and inputs look unchanged. Enable it with `restorationScopeId` on the app and router (and on shells and their branches), and use `RestorationMixin` and restorable properties in widgets. A model object passed via `extra` needs a codec or will not restore. It is not persistence: on a fresh launch, nothing is restored, and the app should start at its normal entry point. Data the user expects to keep across launches belongs in storage.
 
 ## Problem solving
 
 ### Problem 1: A deep link opens the wrong back stack
 
-Marketing sends a link to `/trips/42/receipt`. Users who open it from email see the receipt, but pressing back closes the app instead of going to the trip. The route was registered as a top-level `GoRoute(path: '/receipt/:id')` and the link handler calls `context.push`. Fix the design.
+Marketing sends a link to `/trips/42/receipt`. Users who open it from email see the receipt, but pressing back shows the home screen instead of the trip. The route was registered as a top-level `GoRoute(path: '/receipt/:id')` and the link handler calls `context.push`. Fix the design.
 
 #### Solution
 

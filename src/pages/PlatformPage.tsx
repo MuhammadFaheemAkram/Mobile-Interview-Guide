@@ -178,7 +178,7 @@ export function PlatformPage({ platform }: { platform: Platform }) {
               <div>
                 <p className="text-sm tabular-nums text-slate-500 dark:text-slate-400">{String(index).padStart(2, '0')}</p>
                 <h3 className="mt-1 font-serif text-[1.375rem] font-semibold leading-snug tracking-tight text-slate-900 dark:text-slate-100">
-                  <Link to={`/${section.id}`} className="hover:text-brand-700 dark:hover:text-brand-300">
+                  <Link to={`/${section.id}`} className="tap inline-block hover:text-brand-700 dark:hover:text-brand-300">
                     {section.title}
                   </Link>
                 </h3>

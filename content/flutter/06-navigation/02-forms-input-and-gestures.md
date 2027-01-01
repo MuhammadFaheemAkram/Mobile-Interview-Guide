@@ -43,7 +43,7 @@ Focus is a tree of **FocusNode**s parallel to the widget tree. **FocusScope** no
 - `FocusNode`s you create must be disposed.
 - `focusNode.requestFocus()` focuses a field and, for text fields, opens the keyboard.
 - `FocusManager.instance.primaryFocus?.unfocus()` (or `FocusScope.of(context).unfocus()`) closes it.
-- `textInputAction: TextInputAction.next` with `FocusScope.of(context).nextFocus()` moves through fields using the current `FocusTraversalPolicy`. `FocusTraversalGroup` and `FocusTraversalOrder` customise the order.
+- `textInputAction: TextInputAction.next` already moves the focus to the next field, using the current `FocusTraversalPolicy`. `FocusScope.of(context).nextFocus()` does the same from your own code; calling it in `onFieldSubmitted` as well skips a field. `FocusTraversalGroup` and `FocusTraversalOrder` customise the order.
 - `TextField.onTapOutside` (backed by `TapRegion`) is called when the user taps elsewhere; unfocus there to close the keyboard, because by default a touch outside does not unfocus on Android and iOS.
 - `AutofillGroup` plus `autofillHints` lets the platform's password managers and address autofill fill fields.
 - `Shortcuts`, `Actions` and `Intent`s (or `CallbackShortcuts`) handle hardware keyboard shortcuts on tablets and desktop.
@@ -207,7 +207,7 @@ class _SignUpFormState extends State<SignUpForm> {
                   if (!value.contains('@')) return 'Enter a valid email';
                   return null; // valid
                 },
-                // Move to the next field instead of closing the keyboard.
+                // Names the target; by itself, `next` goes to the following field.
                 onFieldSubmitted: (_) => _phoneFocus.requestFocus(),
                 onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
               ),
@@ -463,7 +463,7 @@ Both are long-lived resources with listeners. Create them once per `State` (in `
 
 ### Q4. How do you manage focus and the keyboard across a multi-field form?
 
-Give fields `textInputAction: next` and move focus in `onFieldSubmitted`, either to a specific `FocusNode` or with `FocusScope.of(context).nextFocus()`. Use `FocusTraversalGroup` to control order when layout order is not the logical order. The last field uses `done` and submits. Unfocus on submit and on outside taps with `onTapOutside`. Make sure the focused field and the submit button stay visible above the keyboard: `Scaffold` resizes for `viewInsets` and focused text fields scroll into view inside scroll views. Wrap fields in `AutofillGroup` with `autofillHints` so password managers work.
+Give fields `textInputAction: next`, and the keyboard button moves the focus to the next field. Use `onFieldSubmitted` only to send it to a specific `FocusNode`; an extra `nextFocus()` there skips a field. Use `FocusTraversalGroup` to control order when layout order is not the logical order. The last field uses `done` and submits. Unfocus on submit and on outside taps with `onTapOutside`. Make sure the focused field and the submit button stay visible above the keyboard: `Scaffold` resizes for `viewInsets` and focused text fields scroll into view inside scroll views. Wrap fields in `AutofillGroup` with `autofillHints` so password managers work.
 
 ### Q5. What is a TextInputFormatter and what are its limits?
 
@@ -491,7 +491,7 @@ Both stop their children from receiving pointer events. `AbsorbPointer` is still
 
 ### Q11. A horizontal carousel inside a vertical list: why does it sometimes not scroll, and how do you fix conflicts?
 
-The vertical list's drag recognizer and the carousel's horizontal one both join the arena; each accepts only when movement exceeds the slop along its own axis, so a mostly horizontal swipe should go to the carousel. Problems appear when a child uses a pan recognizer (both axes) or a custom recognizer that accepts too early. Pan needs twice the slop (36 logical pixels against 18 for touch), so it loses straight drags to a scrollable on that axis but can still take some diagonal ones, which feels random; an eager recognizer steals every drag. Fix by using axis-specific drag callbacks, letting the scrollables handle their own axes, and not wrapping scrollables in pan detectors. For true nested same-axis scrolling, use `NestedScrollView` or coordinate with `ScrollController`s rather than fighting the arena.
+The vertical list's drag recognizer and the carousel's horizontal one both join the arena; each accepts only when movement exceeds the slop along its own axis, so a mostly horizontal swipe should go to the carousel. Problems appear when a child uses a pan recognizer (both axes) or a custom recognizer that accepts too early. Pan needs twice the slop (36 logical pixels against 18 on iOS; on Android Flutter takes the system value, usually 16 against 8), so it loses straight drags to a scrollable on that axis but can still take some diagonal ones, which feels random; an eager recognizer steals every drag. Fix by using axis-specific drag callbacks, letting the scrollables handle their own axes, and not wrapping scrollables in pan detectors. For true nested same-axis scrolling, use `NestedScrollView` or coordinate with `ScrollController`s rather than fighting the arena.
 
 ### Q12. How does Dismissible work and what are its common mistakes?
 

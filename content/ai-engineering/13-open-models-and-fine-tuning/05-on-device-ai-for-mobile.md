@@ -143,7 +143,7 @@ On Android, Firebase AI Logic has such a switch built in, with modes such as `PR
 
 ## Code examples
 
-The Swift, Kotlin and Dart parts follow the official documentation of December 2026. They were **not compiled** for this guide.
+The Swift, Kotlin and Dart parts follow the official documentation of December 2026. The Swift and Dart parts were run together in the Simulator with Apple's model. The Kotlin part was compiled with `genai-prompt` 1.0.0. An emulator has no model, so only the check for a missing one was run.
 
 ### Swift: check, then ask for a typed answer
 

@@ -237,7 +237,7 @@ for (var i = 0; i < 3; i++) setTimeout(() => console.log(i));
 for (let j = 0; j < 3; j++) setTimeout(() => console.log(j));
 ```
 
-`3 3 3` then `0 1 2`. `var` has one binding shared by all callbacks; `let` creates a new binding per iteration.
+`3 3 3` then `0 1 2`. `var` has one binding shared by all callbacks; `let` creates a new binding per iteration. (In an app on Android the six timers can fire in another order, because they are due in the same millisecond; what each one prints stays the same.)
 
 ### Q9. JavaScript: How is `this` decided?
 

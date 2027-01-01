@@ -33,20 +33,20 @@ A **staging release build distributed internally** is a perfectly normal combina
 
 ### Debug and release builds in React Native
 
-A **debug build** does not contain your JavaScript. On launch it connects to the Metro dev server, downloads the bundle over HTTP, and runs it with `__DEV__ === true`: React's development warnings, LogBox, Fast Refresh and the dev menu are active, and React Native DevTools can attach. A debug build is slow by design and must never be used to judge performance.
+A **debug build** gets your JavaScript from the Metro dev server. On launch it connects, downloads the bundle over HTTP, and runs it with `__DEV__ === true`: React's development warnings, LogBox, Fast Refresh and the dev menu are active, and React Native DevTools can attach. A debug build is slow by design and must never be used to judge performance.
 
-A **release build** embeds the bundle. During the native build, a build step runs Metro in production mode, minifies the output, compiles it to **Hermes bytecode** (`.hbc`), and copies the bytecode and the assets into the app:
+A **release build** embeds the bundle. During the native build, a build step runs Metro in production mode, compiles the output to **Hermes bytecode** (`.hbc`), and copies the bytecode and the assets into the app:
 
-- On iOS, the "Bundle React Native code and images" build phase in Xcode runs the React Native bundling script for configurations that are not Debug.
+- On iOS, the "Bundle React Native code and images" build phase in Xcode runs the React Native bundling script for every configuration without `Debug` in its name. (A debug build for a physical iPhone also gets a development bundle, as a fallback when Metro is not reachable.)
 - On Android, the React Native Gradle plugin adds a bundle task (for example `createBundleReleaseJsAndAssets`) to release variants, configured from the `react { }` block in `android/app/build.gradle`.
 
-`__DEV__` is `false`, development-only code is removed by minification, and the app starts without any server. Since React Native 0.84 Hermes V1 is the default engine and iOS uses precompiled core binaries by default, which makes clean iOS builds much faster. In Expo SDK 58, R8 minification is enabled by default for Android release builds, so libraries that use reflection may need keep rules: test release builds of every variant, not only debug.
+`__DEV__` is `false`, development-only code is removed, and the app starts without any server. Since React Native 0.84 Hermes V1 is the default engine and iOS uses precompiled core binaries by default, which makes clean iOS builds much faster. In Expo SDK 58, R8 minification is enabled by default for Android release builds, so libraries that use reflection may need keep rules: test release builds of every variant, not only debug.
 
 ```mermaid
 flowchart LR
   A["Source files"] --> B["Metro bundles in production mode"]
   B --> C["Env values inlined"]
-  C --> D["Minified JS bundle"]
+  C --> D["JS bundle"]
   D --> E["Hermes compiler"]
   E --> F["Bytecode file and assets"]
   F --> G["Copied into .app or .aab"]
@@ -86,7 +86,7 @@ To install development, preview and production builds on the same device, each v
 **In bare React Native**, you use the native mechanisms directly:
 
 - Android: `productFlavors` in a flavor dimension, combined with build types, produce variants such as `stagingRelease`. `applicationIdSuffix` gives each flavor its own ID, and per-flavor source sets (`src/staging/res`, `src/staging/google-services.json`) hold resources. The React Native CLI selects one with `npx react-native run-android --mode stagingDebug` (older CLI versions called the option `--variant`); because the flavor changes the application ID, add `--appIdSuffix staging`, or the CLI installs the app but cannot launch it.
-- iOS: add build configurations (`Debug-Staging`, `Release-Staging`), give each an xcconfig file that sets `PRODUCT_BUNDLE_IDENTIFIER`, display name and any `$(VARIABLE)` used in Info.plist, and create a shared scheme per environment. Run with `npx react-native run-ios --scheme MyApp-Staging --mode Release-Staging`. CocoaPods and Swift Package Manager integration must know about the new configurations (for CocoaPods, map them in the `Podfile` with `project 'MyApp', 'Release-Staging' => :release`), or release-only settings such as optimisation are not applied.
+- iOS: add build configurations (`Debug-Staging`, `Release-Staging`), give each an xcconfig file that sets `PRODUCT_BUNDLE_IDENTIFIER`, display name and any `$(VARIABLE)` used in Info.plist, and create a shared scheme per environment. Run with `npx react-native run-ios --scheme MyApp-Staging --mode Release-Staging`. CocoaPods treats every configuration it is not told about as a release one, so map the debug ones in the `Podfile` (`project 'MyApp', 'Debug-Staging' => :debug`), or the pods in your staging debug build are compiled like release code. Swift Package Manager goes by the name, so keep `Debug` in the name of every debug configuration.
 
 ### Signing on iOS
 
@@ -320,7 +320,7 @@ android {
         dev {
             dimension "environment"
             applicationIdSuffix ".dev"
-            // Delete app_name from src/main/res/values/strings.xml, or the build fails on a duplicate.
+            // Replaces app_name from src/main/res/values/strings.xml for this flavor.
             resValue "string", "app_name", "Rides Dev"
         }
         staging {
@@ -375,7 +375,7 @@ ASSOCIATED_DOMAIN = staging.rides.example.com
 ```
 
 ```ruby
-# ios/Podfile (excerpt): tell CocoaPods which custom configurations are release-like.
+# ios/Podfile (excerpt): tell CocoaPods which custom configurations are debug; it treats unknown ones as release.
 project 'Rides',
   'Debug-Staging' => :debug,
   'Release-Staging' => :release
@@ -424,7 +424,7 @@ export function BuildInfo() {
 > "We keep the API secret in `.env`, so it is not in the code." If JavaScript reads it, it is inlined into the bundle and readable by anyone who unzips the app. `.env` keeps it out of **git**, not out of the **app**. Real secrets stay on your server; the app gets short-lived, user-scoped tokens.
 
 > [!TRAP]
-> "`process.env` works, so I can build the variable name dynamically." Inlining is a text replacement on static member expressions. `process.env[`EXPO_PUBLIC_${key}`]` or destructuring from `process.env` returns `undefined` in the app. Read each variable with a static property access in one module.
+> "`process.env` works, so I can build the variable name dynamically." Inlining is a text replacement on static member expressions. `process.env[`EXPO_PUBLIC_${key}`]` and destructuring from `process.env` work in development, where Expo CLI also puts the values on `process.env`, and return `undefined` in a release build. Read each variable with a static property access in one module.
 
 > [!TRAP]
 > "Staging is `NODE_ENV=staging`." `NODE_ENV` controls React's development mode and tooling, and since Expo SDK 58 Expo CLI sets it itself from the command. A staging release build is `NODE_ENV=production` with your own `APP_ENV=staging`. Mixing the two leads to staging builds that run React in development mode, or production builds that load the wrong `.env` file.
@@ -451,9 +451,9 @@ export function BuildInfo() {
 
 ### Q1. What is the difference between a debug build and a release build in React Native?
 
-A debug build does not contain my JavaScript. It starts, connects to the Metro dev server, downloads the bundle and runs it with `__DEV__` set to true, so React's development checks, LogBox, Fast Refresh, the dev menu and DevTools all work. It is deliberately slow, so I never judge performance on it.
+A debug build gets my JavaScript from the Metro dev server. It starts, connects, downloads the bundle and runs it with `__DEV__` set to true, so React's development checks, LogBox, Fast Refresh, the dev menu and DevTools all work. It is deliberately slow, so I never judge performance on it.
 
-A release build embeds the bundle. A build phase on iOS and a Gradle task on Android run Metro in production mode, minify the code, compile it to Hermes bytecode and copy the bytecode and assets into the binary. `__DEV__` is false, development-only branches are stripped, and on Android R8 shrinks the native side too (on by default in Expo SDK 58). The practical consequences: release builds start faster, behave differently when code relies on development-only behaviour, and can fail in ways debug builds never show, such as missing keep rules for reflection. So CI should build and smoke-test a release variant, not just run debug.
+A release build embeds the bundle. A build phase on iOS and a Gradle task on Android run Metro in production mode, compile the code to Hermes bytecode and copy the bytecode and assets into the binary. `__DEV__` is false, development-only branches are stripped, and on Android R8 shrinks the native side too (on by default in Expo SDK 58). The practical consequences: release builds start faster, behave differently when code relies on development-only behaviour, and can fail in ways debug builds never show, such as missing keep rules for reflection. So CI should build and smoke-test a release variant, not just run debug.
 
 ### Q2. How do environment variables work in a React Native app?
 
@@ -469,7 +469,7 @@ In code, one validated config module reads the variables, so a missing value cra
 
 ### Q4. How would you do the same in a bare React Native project?
 
-The native platforms already have the tools. On Android I add a flavor dimension with `dev`, `staging` and `prod` flavors, each with `applicationIdSuffix`, its own `app_name` resource and its own source set for files such as `google-services.json`; combined with debug and release build types that gives variants like `stagingRelease`. On iOS I add `Debug-Staging` and `Release-Staging` build configurations, an xcconfig per configuration for the bundle identifier, display name and associated domains, a shared scheme per environment, and I map the new configurations in the Podfile so release optimisations apply. For JavaScript values I use `react-native-config`, with the env file selected per variant or scheme. The trade-off versus Expo is maintenance: every new identifier-bound feature has to be configured in both native projects by hand, which is exactly what config plugins and Continuous Native Generation automate.
+The native platforms already have the tools. On Android I add a flavor dimension with `dev`, `staging` and `prod` flavors, each with `applicationIdSuffix`, its own `app_name` resource and its own source set for files such as `google-services.json`; combined with debug and release build types that gives variants like `stagingRelease`. On iOS I add `Debug-Staging` and `Release-Staging` build configurations, an xcconfig per configuration for the bundle identifier, display name and associated domains, a shared scheme per environment, and I map the debug ones in the Podfile, because CocoaPods treats every configuration it does not know as a release one. For JavaScript values I use `react-native-config`, with the env file selected per variant or scheme. The trade-off versus Expo is maintenance: every new identifier-bound feature has to be configured in both native projects by hand, which is exactly what config plugins and Continuous Native Generation automate.
 
 ### Q5. Something is in an `EXPO_PUBLIC_` variable with "secret" visibility on EAS. Is it safe?
 
@@ -497,7 +497,7 @@ Almost certainly the variant changed the bundle identifier but not everything bo
 
 ### Q11. How does `__DEV__` differ from your own environment variable?
 
-`__DEV__` describes the build type: it is true when the JavaScript runs in development mode, which is a debug build talking to Metro, and false in release bundles. It gates development tooling and is used by minification to drop development-only code. My `APP_ENV` describes which backend and services the build uses. A staging release build has `__DEV__` false and `APP_ENV` staging. Using `__DEV__` to choose the backend is a common mistake: it makes it impossible to test a release build against staging, and it means the first time release-only behaviour meets the production backend is in the store.
+`__DEV__` describes the build type: it is true when the JavaScript runs in development mode, which is a debug build talking to Metro, and false in release bundles. It gates development tooling and lets Metro drop development-only code. My `APP_ENV` describes which backend and services the build uses. A staging release build has `__DEV__` false and `APP_ENV` staging. Using `__DEV__` to choose the backend is a common mistake: it makes it impossible to test a release build against staging, and it means the first time release-only behaviour meets the production backend is in the store.
 
 ### Q12. Why does a release build sometimes crash when the debug build works?
 
@@ -550,7 +550,7 @@ export const config = {
 Problems:
 
 1. `__DEV__` chooses the environment, so a release build can never talk to staging and a debug build can never talk to production. Environment and build type are different axes.
-2. The dynamic `process.env[...]` access is not inlined by Expo CLI, so `apiUrl` is `undefined` in the app.
+2. The dynamic `process.env[...]` access is not inlined by Expo CLI, so `apiUrl` is `undefined` in a release build. It works in development, which hides the mistake.
 3. A Stripe **secret** key in the app is a security incident: it is public the moment the build ships. Only the publishable key belongs on the client, and payments should use server-created payment intents.
 4. `SENTRY_DSN` has no `EXPO_PUBLIC_` prefix, so it is not available to app code and is `undefined`.
 5. Nothing validates the values, so the failure shows up later as network errors.
@@ -607,7 +607,7 @@ The Android release job broke after a secrets cleanup. Locally the build works. 
 
 #### Solution
 
-The message means Gradle opened a keystore file and the store password does not match it, or the file is corrupt. Steps:
+The message means Gradle opened a keystore file and the store password does not match it, or the file is corrupt. (This is the wording for an old JKS keystore; for PKCS12, `keytool`'s default, it is "Failed to read key ... keystore password was incorrect".) Steps:
 
 1. Check what CI actually receives, without printing it: verify the decoded keystore file exists and has the expected size and SHA-256 (compute the hash locally and compare it with `sha256sum` output in CI, which is not a secret).
 2. Base64 handling is the most common cause: a secret pasted with a trailing newline or wrapped lines. Decode with `base64 --decode` (or `base64 -d`) from a single-line secret created with `base64 -w 0` on Linux or `base64 -i file` on macOS.
@@ -631,7 +631,7 @@ The lasting fix is a preflight step that validates every signing input with clea
 ## Recap
 
 - Keep three axes separate: build type (debug or release), environment (development, staging, production) and distribution (dev client, internal, store). A staging release build must be possible.
-- Debug builds load JavaScript from Metro with `__DEV__` true; release builds embed a minified bundle compiled to Hermes bytecode by a build phase on iOS and a Gradle task on Android.
+- Debug builds load JavaScript from Metro with `__DEV__` true; release builds embed a bundle compiled to Hermes bytecode by a build phase on iOS and a Gradle task on Android.
 - `process.env` values are inlined at bundle time: only static `EXPO_PUBLIC_*` reads reach app code in Expo, and every inlined value is public. Secrets stay on the server.
 - Since Expo SDK 58, Expo CLI sets `NODE_ENV` itself; model staging with your own variable and EAS environments, whose visibility (plain text, sensitive, secret) protects values on EAS, not in the app.
 - Variants need a distinct identifier plus per-variant push, links, Firebase and sign-in configuration. Expo does it in `app.config.ts` from `APP_VARIANT`; bare projects use flavors, configurations, xcconfig and schemes.

@@ -338,7 +338,7 @@ final class CatalogModel: ObservableObject {
         }
     }
 
-    deinit { viewModel.clear() }   // cancel viewModelScope when the screen goes away (helper exposed from Kotlin)
+    isolated deinit { viewModel.clear() }   // cancel viewModelScope when the screen goes away (helper exposed from Kotlin)
 }
 ```
 

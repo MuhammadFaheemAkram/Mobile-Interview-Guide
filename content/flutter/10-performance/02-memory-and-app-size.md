@@ -140,13 +140,11 @@ FutureOr<void> testExecutable(FutureOr<void> Function() testMain) async {
   // Objects created in testWidgets (controllers, notifiers, focus nodes...) must
   // now be disposed. Leaks are reported at the end of each test file.
   LeakTesting.enable();
-  // Off by default and experimental: also check they are garbage collected.
-  LeakTesting.settings = LeakTesting.settings.withTracked(experimentalAllNotGCed: true);
   await testMain();
 }
 ```
 
-`leak_tracker` reports three kinds of problems: objects **not disposed** before being garbage collected, objects **not GCed** after disposal (something still references them), and objects **GCed late**. The Flutter framework itself runs its tests this way. To adopt it gradually on a large codebase, ignore known leaking classes with `LeakTesting.settings.withIgnored(classes: [...])`. A single test can opt out through the `experimentalLeakTesting` parameter of `testWidgets`, which is documented as experimental.
+`leak_tracker` knows three kinds of problems: objects **not disposed** before being garbage collected, objects **not GCed** after disposal (something still references them), and objects **GCed late**. In widget tests only the first kind counts by default. The check for the other two is experimental and also reports objects in healthy tests. The Flutter framework itself runs its tests with the default. To adopt it gradually on a large codebase, ignore known leaking classes with `LeakTesting.settings.withIgnored(classes: [...])`. A single test can opt out through the `experimentalLeakTesting` parameter of `testWidgets`, which is documented as experimental.
 
 ### A bounded LRU cache
 
@@ -255,15 +253,12 @@ flutter symbolize -i crash.txt -d build/symbols/1.4.0+120/app.android-arm64.symb
 ```kotlin
 // android/app/build.gradle.kts (Kotlin DSL), release build type
 // Flutter already turns both flags on for release builds; shown here explicitly.
+// It also adds the default R8 rules, and your proguard-rules.pro if that file exists.
 android {
     buildTypes {
         release {
             isMinifyEnabled = true      // R8 shrinks and optimises Kotlin/Java code
             isShrinkResources = true    // removes unused Android resources
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro",
-            )
         }
     }
 }

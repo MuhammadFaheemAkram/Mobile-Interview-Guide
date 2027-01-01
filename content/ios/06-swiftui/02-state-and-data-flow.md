@@ -276,7 +276,7 @@ struct AddressForm: View {
 }
 ```
 
-Each label measures itself with a `GeometryReader` in its background (which does not affect its size), publishes the width, the key keeps the maximum, and the parent stores it and hands it back down. On iOS 18 SDKs the closure of `onPreferenceChange` is `@Sendable`; with main-actor views you may need `MainActor.assumeIsolated { labelWidth = $0 }` in strict concurrency mode, or use `onGeometryChange` instead (see the layout topic).
+Each label measures itself with a `GeometryReader` in its background (which does not affect its size), publishes the width, the key keeps the maximum, and the parent stores it and hands it back down. Before Xcode 16.3, the iOS 18 SDK wanted a `@Sendable` closure for `onPreferenceChange`, so main-actor views needed `MainActor.assumeIsolated { labelWidth = $0 }` in strict concurrency mode. Now the code compiles as it stands. `onGeometryChange` is an alternative (see the layout topic).
 
 ### `@FocusState` with an enum
 
@@ -319,6 +319,8 @@ extension Binding where Value == String {
 
 // TextField("Code", text: $code.limited(to: 6))
 ```
+
+The state never gets more than six characters, but the field can still show more of them. When the setter cuts off the seventh one, the state doesn't change, so SwiftUI has no reason to update the field. To shorten the visible text too, bind the field to `$code` and cut it in `.onChange(of: code) { code = String(code.prefix(6)) }`, which does change the state.
 
 ## Pitfalls and interview traps
 
@@ -537,7 +539,7 @@ struct CardRow: View {
 }
 ```
 
-As in the earlier example, strict concurrency checking with the iOS 18 SDK may require wrapping the write in `MainActor.assumeIsolated { }` because the callback is `@Sendable`.
+As in the earlier example, only toolchains before Xcode 16.3 may ask you to wrap the write in `MainActor.assumeIsolated { }`.
 
 The geometry reader measures the text's natural height before the `minHeight` frame is applied, so writing the height back cannot change what is measured and the loop settles after one pass. The comparison before writing avoids redundant updates. A simpler alternative for exactly this case is `HStack` with `.frame(maxHeight: .infinity)` on each card inside a `.fixedSize(horizontal: false, vertical: true)` container, which makes the stack take the tallest child's height and stretches the others; mention it as the layout-only solution.
 

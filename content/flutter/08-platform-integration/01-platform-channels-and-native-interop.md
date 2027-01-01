@@ -75,9 +75,9 @@ Type mapping for the standard codec is worth knowing: a Dart `int` arrives in Ko
 
 Since Flutter 3.29 on iOS and Android, the Dart UI isolate runs on the platform's **main thread** ("merged threads"). The raster thread is still separate.
 
-- By default, native channel handlers run on the **platform main thread**, and replies must be sent from that thread.
+- By default, native channel handlers run on the **platform main thread**. The reply may be sent from any thread, but a message that native code starts (an event, `invokeMethod`) must go out on the main thread.
 - Because Dart now shares that thread, a slow native handler no longer just blocks native UI; it also stalls Dart frame building. Heavy native work must move off the main thread.
-- A **TaskQueue** (`makeBackgroundTaskQueue()` on the messenger, available on Android and iOS) lets a channel's handler run on a background queue. Replies can then be sent from that queue.
+- A **TaskQueue** (`makeBackgroundTaskQueue()` on the messenger, available on Android and iOS) lets a channel's handler run on a background queue, and it can reply from there.
 - On the Dart side, a background isolate can also call channels after `BackgroundIsolateBinaryMessenger.ensureInitialized(rootIsolateToken)`. It cannot receive calls or event channel messages from native code; those reach only the root isolate.
 
 ### Where the others fit
@@ -397,7 +397,7 @@ In practice you generate these bindings with FFIgen from the C header instead of
 > `MissingPluginException` is not a Dart bug. It means no native handler is registered for that channel name on the engine that received the call. Common causes: hot restart after adding a plugin (needs a full rebuild), a second `FlutterEngine` in add-to-app that never ran `GeneratedPluginRegistrant`, or a typo in the channel name. (A background isolate that never called `BackgroundIsolateBinaryMessenger.ensureInitialized` fails differently, with a `StateError`.)
 
 > [!WARNING]
-> Calling `result.success` twice, or never calling it, are both bugs. Twice crashes on Android ("Reply already submitted"). Never leaves the Dart `Future` pending forever, which looks like a hang with no error.
+> Calling `result.success` twice, or never calling it, are both bugs. On Android the second call throws "Reply already submitted", and from a callback that crashes the app. Never leaves the Dart `Future` pending forever, which looks like a hang with no error.
 
 > [!TRAP]
 > "FFI is always faster than channels." It removes serialisation, but crossing into native and back still has a cost, and a long synchronous FFI call on the UI isolate blocks frames exactly like slow Dart code. FFI wins for chatty, small, latency-sensitive calls and for sharing large buffers by pointer. For one call a minute, a channel is simpler and safer.
@@ -421,7 +421,7 @@ Native code replies with an error envelope: `result.error(code, message, details
 
 ### Q4. On which thread do channel handlers run, and how do you move work off it?
 
-By default, on the platform main thread, and replies must also be sent from it. Since 3.29 the Dart UI isolate shares that thread, so blocking it stalls both native UI and Flutter frames. There are two fixes. First, create the channel with a **TaskQueue** from `binaryMessenger.makeBackgroundTaskQueue()` on Android or `messenger().makeBackgroundTaskQueue?()` on iOS; the handler then runs on a background queue and may reply from there. Second, keep the handler on main but hand the work to a coroutine dispatcher or a `DispatchQueue` and reply when it finishes, hopping back to main if the API requires it. TaskQueue is cleaner because the threading contract is declared once at the channel.
+By default, on the platform main thread. The reply may come from any thread; only messages that native code starts, such as events, must go out on the main thread. Since 3.29 the Dart UI isolate shares that thread, so blocking it stalls both native UI and Flutter frames. There are two fixes. First, create the channel with a **TaskQueue** from `binaryMessenger.makeBackgroundTaskQueue()` on Android or `messenger().makeBackgroundTaskQueue?()` on iOS; the handler then runs on a background queue and may reply from there. Second, keep the handler on main but hand the work to a coroutine dispatcher or a `DispatchQueue` and reply when it finishes, from whatever thread it is on. TaskQueue is cleaner because the threading contract is declared once at the channel.
 
 ### Q5. Can you use platform channels from a background isolate?
 

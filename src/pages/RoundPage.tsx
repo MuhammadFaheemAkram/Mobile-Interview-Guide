@@ -46,7 +46,7 @@ export function RoundPage({ platform }: { platform: Platform }) {
 function Breadcrumb({ to, children }: { to: string; children: string }) {
   return (
     <nav className="text-[0.9375rem] text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
-      <Link to={to} className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
+      <Link to={to} className="tap inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
         <ChevronLeft width={14} height={14} /> {children}
       </Link>
     </nav>
@@ -402,7 +402,7 @@ function StepBar({ view, seconds, notes, onPick }: { view: number; seconds: numb
               onClick={() => onPick(index)}
               aria-current={view === index ? 'step' : undefined}
               aria-label={`Step ${index + 1}: ${step.name}, ${step.minutes} minutes${notes[index].trim() ? ', has notes' : ''}`}
-              className="group block w-full py-1 text-left"
+              className="group block min-h-11 w-full py-1 text-left"
             >
               <span className="block h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
                 <span className="block h-full bg-brand-500" style={{ width: `${filled * 100}%` }} />
@@ -428,7 +428,7 @@ function Interviewer({ round, failed, asked }: { round: Round | null; failed: bo
   return (
     <div className="mt-4">
       <p className={`leading-relaxed ${muted}`}>Think of your own questions first. Then tap the ones you would ask, and the interviewer answers.</p>
-      {!round && <p className={`mt-3 ${muted}`}>{failed ? 'The interviewer’s answers could not load. Trying again…' : 'Loading…'}</p>}
+      {!round && <p className={`mt-3 ${muted}`}>{failed ? 'The interviewer’s answers could not load. Reload the page when you are connected. Your notes are saved.' : 'Loading…'}</p>}
       <ul className="mt-3 space-y-2">
         {round?.asks.map((ask, index) => {
           const open = asked.includes(index);
@@ -470,7 +470,7 @@ function RoundScore({ platform, refInfo, active, round, failed }: { platform: Pl
     return (
       <div className="mx-auto max-w-3xl px-4 pb-24 pt-10 sm:px-8 sm:pt-16">
         <h1 className={`text-3xl ${heading}`}>Score your answer</h1>
-        <p className="mt-3 lede">{failed ? 'The sample answer could not load. Your notes are saved, and this page keeps trying.' : 'Loading the sample answer…'}</p>
+        <p className="mt-3 lede">{failed ? 'The sample answer could not load. Your notes are saved, so reload the page when you are connected.' : 'Loading the sample answer…'}</p>
       </div>
     );
   }

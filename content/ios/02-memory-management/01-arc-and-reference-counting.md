@@ -115,7 +115,7 @@ When the strong count hits zero, the release that caused it runs `deinit` synchr
 
 Inside `deinit`, `self` is still fully usable, but you must not let it escape. If code in `deinit` stores `self` somewhere that outlives the call, the runtime aborts with a message saying the object was deallocated with a non-zero retain count.
 
-`deinit` runs on whatever thread performed the last release, and it is synchronous and nonisolated. Since Swift 6.2, a class isolated to a global actor can declare `isolated deinit` (iOS 18.4+) so the body runs on that actor (hopping if needed), which makes it safe to touch actor-isolated state while tearing down.
+`deinit` runs on whatever thread performed the last release, and it is synchronous and nonisolated. Since Swift 6.2, a class isolated to a global actor can declare `isolated deinit` (for the main actor on older iOS versions too, for others iOS 18.4+) so the body runs on that actor (hopping if needed), which makes it safe to touch actor-isolated state while tearing down.
 
 ### Object lifetime is not lexical scope
 
@@ -307,7 +307,7 @@ The notification centre keeps an unretained reference to selector-based observer
 > "Swift weak references are zeroed when the object dies." Objective-C zeroes them eagerly at dealloc. Swift does not touch them; the read goes through the side table and returns `nil`. The visible behaviour is the same, the mechanism and cost are not.
 
 > [!WARNING]
-> `deinit` runs on whichever thread performed the last release. If a background task holds the last reference to a `@MainActor` view model, its `deinit` runs on that background thread. (UIKit moves deallocation of its own views and view controllers to the main thread, but your other classes get no such help.) Main-actor-isolated classes that touch UI in `deinit` should use `isolated deinit` (Swift 6.2+, iOS 18.4+) or avoid UI work there.
+> `deinit` runs on whichever thread performed the last release. If a background task holds the last reference to a `@MainActor` view model, its `deinit` runs on that background thread. (UIKit moves deallocation of its own views and view controllers to the main thread, but your other classes get no such help.) Main-actor-isolated classes that touch UI in `deinit` should use `isolated deinit` (Swift 6.2+) or avoid UI work there.
 
 > [!TRAP]
 > "Structs avoid ARC." A struct is not counted, but every reference it stores is. Copying a struct with many `String`, `Array` or class fields does many retains.
@@ -489,7 +489,7 @@ How I reduce it, after confirming in a release-build Time Profiler trace that `s
 
 `weak let` (SE-0481, Swift 6.3) allows a weak reference that is never reassigned. Before, weak references had to be `var`, which made any class holding one mutable from the compiler's point of view and blocked it from being `Sendable`. A `final class` with only `let` properties of `Sendable` types can now include a `weak let` to a `Sendable` object and still be `Sendable`. The reference still becomes `nil` when the target dies; `let` only means you cannot point it somewhere else.
 
-`isolated deinit` (SE-0371, Swift 6.2) lets a deinitialiser of an actor or a global-actor-isolated class run isolated to that actor. Without it, `deinit` is nonisolated and runs on whatever thread released the last reference, so calling `@MainActor` methods or reading non-`Sendable` isolated properties there is a compile-time error in Swift 6 mode. With it, the runtime hops to the actor if the last release happened elsewhere. It needs runtime support, so the deployment target must be iOS 18.4 or later.
+`isolated deinit` (SE-0371, Swift 6.2) lets a deinitialiser of an actor or a global-actor-isolated class run isolated to that actor. Without it, `deinit` is nonisolated and runs on whatever thread released the last reference, so calling `@MainActor` methods or reading non-`Sendable` isolated properties there is a compile-time error in Swift 6 mode. With it, the runtime hops to the actor if the last release happened elsewhere. For the main actor the compiler adds what older systems lack, so any deployment target works. For other actors it needs runtime support, so the deployment target must be iOS 18.4 or later.
 
 Both changes exist because strict concurrency made the old ARC rules collide with isolation checking.
 

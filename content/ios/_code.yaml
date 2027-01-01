@@ -20,7 +20,7 @@
     - text: "[1, 2, 3]"
       why: "The loop reads a copy, but `append` changes the variable `queue` itself. The new numbers stay in it."
     - text: "It crashes"
-      why: "`NSMutableArray` throws when it changes during fast enumeration. A Swift array is a value, so the loop and the variable can't disturb each other."
+      why: "In Objective-C, `for in` throws when an `NSMutableArray` changes during the loop. A Swift array is a value, so the loop and the variable can't disturb each other."
 
 - id: private-is-not-overridden
   topic: swift-language/method-dispatch-and-compiler-performance
@@ -314,7 +314,7 @@
     why: "The detached task and `fill` could change `basket` at the same time. The class isn't `Sendable`, so the compiler lets you hand it over only if you don't touch it while the task may run."
   wrong:
     - text: "2"
-      why: "In the Swift 5 mode it builds and often prints 2, but that is luck: two threads may append at once. Awaiting the task protects only the lines after the `await`."
+      why: "In the Swift 5 mode it builds and prints 2 or 1, and that is luck: two threads may append at once. Awaiting the task protects only the lines after the `await`."
     - text: "1"
       why: "`Basket` is a class, so both appends go to the same object. A lost append is a real risk here, and that data race is what the compiler refuses."
     - text: "0"

@@ -230,7 +230,7 @@ final class WaveView: UIView {
         self.link = link                 // the link retains the proxy, not the view
     }
 
-    isolated deinit { link?.invalidate() }   // Swift 6.2+, iOS 18.4+; runs now, because nothing keeps the view alive
+    isolated deinit { link?.invalidate() }   // Swift 6.2+; runs now, because nothing keeps the view alive
 
     private func advance(by delta: CFTimeInterval) { setNeedsDisplay() }
 }
@@ -293,7 +293,7 @@ final class PlayerViewController: UIViewController {
         }
     }
 
-    isolated deinit {                            // Swift 6.2+, iOS 18.4+: runs on the main actor
+    isolated deinit {                            // Swift 6.2+: runs on the main actor
         if let token { NotificationCenter.default.removeObserver(token) }
     }
 
@@ -302,7 +302,7 @@ final class PlayerViewController: UIViewController {
 ```
 
 > [!NOTE]
-> A `UIViewController` or `UIView` is main-actor isolated, but a plain `deinit` is nonisolated, so in Swift 6 mode it cannot read a non-`Sendable` stored property such as an observer token or a `CADisplayLink`. `isolated deinit` fixes that, but it needs Swift 6.2+ and a deployment target of iOS 18.4 or later. Otherwise, store the token in a `nonisolated(unsafe)` property or remove the observer on a lifecycle event instead.
+> A `UIViewController` or `UIView` is main-actor isolated, but a plain `deinit` is nonisolated, so in Swift 6 mode it cannot read a non-`Sendable` stored property such as an observer token or a `CADisplayLink`. `isolated deinit` fixes that from Swift 6.2 on, and for the main actor it works with older deployment targets too. With an older compiler, store the token in a `nonisolated(unsafe)` property or remove the observer on a lifecycle event instead.
 
 ### `URLSession` with a delegate
 
@@ -604,7 +604,7 @@ final class FeedViewController: UIViewController {
                                             userInfo: nil, repeats: true)
     }
 
-    deinit { refreshTimer?.invalidate() }
+    isolated deinit { refreshTimer?.invalidate() }
 
     @objc private func refresh() { viewModel.reload() }
     private func showAlert(_ error: Error) {}

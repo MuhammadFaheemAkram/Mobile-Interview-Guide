@@ -308,7 +308,7 @@ export function ThreadDemo() {
 }
 ```
 
-After pressing the button, for three seconds: the tick counter freezes, the square keeps spinning, and the list keeps scrolling. Then the counter jumps. This is the single most useful demo for explaining React Native's threading in an interview.
+After pressing the button, for three seconds: the tick counter freezes, the square keeps spinning, and the list keeps scrolling. Then the counter moves on: on Android it jumps, because the missed ticks were queued, and on iOS it continues from where it stopped. This is the single most useful demo for explaining React Native's threading in an interview.
 
 ### Reading layout synchronously before paint
 
@@ -326,7 +326,7 @@ export function Tooltip({ text }: { text: string }) {
     // Runs after commit, before the result is shown. Since React Native 0.82
     // native refs are DOM-like element nodes with getBoundingClientRect().
     const rect = anchorRef.current?.getBoundingClientRect();
-    if (rect) setTop(rect.bottom + 8); // this update is applied before paint
+    if (rect) setTop(rect.height + 8); // just below the anchor; applied before paint
   }, []);
 
   return (
@@ -361,7 +361,7 @@ In the legacy architecture the equivalent used `onLayout` or `measure` callbacks
 > "Every component becomes a native view." Composite components (your `Card`, `Screen`, `Row`) never reach native code. Only host components produce shadow nodes, and view flattening then removes many layout-only `View`s from the native hierarchy. The docs cite 600 to 1000 shadow nodes becoming around 200 host views.
 
 > [!WARNING]
-> Long work in an event handler delays everything that depends on JavaScript, including a `Pressable`'s pressed style, because `Pressable`'s visual feedback is driven by React state on the JS thread. Users perceive this as "the button didn't react". Defer heavy work with a transition or move it off the JS thread.
+> Long work in an event handler delays everything that depends on JavaScript, including a `Pressable`'s pressed style, because `Pressable`'s visual feedback is driven by React state on the JS thread. Users perceive this as "the button didn't react". Defer the heavy work to a later task or move it off the JS thread. A transition does not help, because `startTransition` runs its callback immediately.
 
 > [!TRAP]
 > "The bridge serialises my calls to JSON." That was the legacy architecture. Since 0.82 the New Architecture is the only one, calls go through JSI, and since 0.89 bridgeless mode is always on and most `RCTBridge` APIs are removed. Saying "the bridge" about a 2026 app is a red flag unless you are describing history.
@@ -459,7 +459,7 @@ function Checkout() {
 
 The text does not change to "Submitting…" until after `buildReceipt` finishes. `setSubmitting(true)` only schedules a render; React renders when the handler returns and the JS thread is free. For 800 ms the button looks dead, and the pressed style may also stick because it too is driven from JavaScript.
 
-Fixes, in order of preference: make `buildReceipt` cheaper or move it to native or a worker runtime; or let the "Submitting…" state commit first by deferring the heavy work to a later task (for example a `setTimeout(..., 0)` or an effect that reacts to `submitting`), so the UI updates before the thread is blocked. Wrapping the heavy work in `startTransition` does not help here: transitions make React's *rendering* interruptible, not arbitrary synchronous code.
+Fixes, in order of preference: make `buildReceipt` cheaper or move it to native or a worker runtime; or let the "Submitting…" state commit first by deferring the heavy work to a later task (for example a `setTimeout(..., 0)`), so the UI updates before the thread is blocked. An effect that reacts to `submitting` is too early: after a press React runs effects before the new text is on screen. Wrapping the heavy work in `startTransition` does not help here: transitions make React's *rendering* interruptible, not arbitrary synchronous code.
 
 ### Q12. Where do native modules run, and how does a call from JavaScript reach Swift or Kotlin?
 

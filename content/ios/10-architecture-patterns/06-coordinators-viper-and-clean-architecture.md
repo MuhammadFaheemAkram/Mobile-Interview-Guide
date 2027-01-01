@@ -247,6 +247,7 @@ final class BookingCoordinator: NSObject, Coordinator {
     private let navigation: UINavigationController
     private let deps: BookingDependencies
     private weak var firstScreen: UIViewController?
+    private var entered = false                 // the first screen has been on the stack
     private var paymentMethod: PaymentMethod = .cash
     private var finished = false
 
@@ -304,7 +305,8 @@ extension BookingCoordinator: UINavigationControllerDelegate {
                               didShow viewController: UIViewController, animated: Bool) {
         // Look at the stack, not only at the "from" controller: the back button's long-press menu
         // and popToRoot can remove several screens at once. A nil firstScreen was popped and freed.
-        if let firstScreen, navigationController.viewControllers.contains(firstScreen) { return }
+        if let firstScreen, navigationController.viewControllers.contains(firstScreen) { entered = true; return }
+        guard entered else { return }               // an older transition's didShow: our screen isn't on the stack yet
         finish(.cancelled)                          // user went back out of the flow
     }
 }
@@ -736,7 +738,7 @@ The app coordinator is owned by the scene delegate. Each coordinator strongly ow
 
 ### Q3. How do you detect that the user swiped back out of a coordinator's flow?
 
-Set the coordinator (or a shared navigation delegate) as the `UINavigationController` delegate and implement `navigationController(_:didShow:animated:)`. Check whether the flow's first screen is still in `viewControllers`. If it is not, the flow was popped and the coordinator calls finish with a cancelled outcome. Many tutorials instead read the "from" controller with `transitionCoordinator?.viewController(forKey: .from)` and compare it with the first screen, but that misses pops that remove several screens at once, such as the back button's long-press menu or `popToRootViewController`. For modal flows, use `UIAdaptivePresentationControllerDelegate.presentationControllerDidDismiss(_:)`, which is called only for user-initiated dismissal such as swipe-down.
+Set the coordinator (or a shared navigation delegate) as the `UINavigationController` delegate and implement `navigationController(_:didShow:animated:)`. Check whether the flow's first screen is still in `viewControllers`. If it was there and is gone, the flow was popped and the coordinator calls finish with a cancelled outcome. Remember that it was there: a flow that starts while another transition runs first gets the `didShow` of that transition, when its own screen isn't on the stack yet. Many tutorials instead read the "from" controller with `transitionCoordinator?.viewController(forKey: .from)` and compare it with the first screen, but that misses pops that remove several screens at once, such as the back button's long-press menu or `popToRootViewController`. For modal flows, use `UIAdaptivePresentationControllerDelegate.presentationControllerDidDismiss(_:)`, which is called only for user-initiated dismissal such as swipe-down.
 
 ### Q4. How do coordinators pass data between screens and back to the parent?
 
@@ -812,6 +814,7 @@ import UIKit
 final class NavigationRouter: NSObject, UINavigationControllerDelegate {
     let navigationController: UINavigationController
     private var popHandlers: [ObjectIdentifier: () -> Void] = [:]
+    private var onStack: Set<ObjectIdentifier> = []   // as of the last didShow
 
     init(navigationController: UINavigationController = UINavigationController()) {
         self.navigationController = navigationController
@@ -834,9 +837,11 @@ final class NavigationRouter: NSObject, UINavigationControllerDelegate {
 
     func navigationController(_ navigationController: UINavigationController,
                               didShow viewController: UIViewController, animated: Bool) {
-        // Any controller with a handler that is no longer on the stack was popped.
+        // Any controller that was on the stack at the last didShow and is gone now was popped.
+        // A handler alone proves nothing: a push can still wait for a running transition.
         let alive = Set(navigationController.viewControllers.map { ObjectIdentifier($0) })
-        let popped = popHandlers.keys.filter { !alive.contains($0) }
+        let popped = onStack.subtracting(alive)
+        onStack = alive
         for id in popped {
             popHandlers.removeValue(forKey: id)?()
         }
@@ -847,7 +852,7 @@ final class NavigationRouter: NSObject, UINavigationControllerDelegate {
 // router.push(pickupScreen, onPop: { [weak self] in self?.finish(.cancelled) })
 ```
 
-Checking the whole stack on every `didShow` handles single pops, swipe-back and `popToRoot` that removes several controllers at once. Cancelling an interactive swipe halfway does not trigger the handler, because the controller is still on the stack when `didShow` fires. Keys are `ObjectIdentifier`s, so the router does not retain popped controllers.
+Comparing the whole stack with the last one on every `didShow` handles single pops, swipe-back and `popToRoot` that removes several controllers at once. It also survives two pushes in quick succession, where `didShow` for the first arrives before the second screen is on the stack. Cancelling an interactive swipe halfway does not trigger the handler, because the controller is still on the stack when `didShow` fires. Keys are `ObjectIdentifier`s, so the router does not retain popped controllers.
 
 ### Problem 2: Test the booking router's deep link and finish behaviour
 

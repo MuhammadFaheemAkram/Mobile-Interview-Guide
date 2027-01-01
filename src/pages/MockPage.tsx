@@ -63,7 +63,7 @@ export function MockPage({ platform }: { platform?: Platform }) {
 function Breadcrumb({ to, children }: { to: string; children: string }) {
   return (
     <nav className="text-[0.9375rem] text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
-      <Link to={to} className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
+      <Link to={to} className="tap inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
         <ChevronLeft width={14} height={14} /> {children}
       </Link>
     </nav>
@@ -203,7 +203,7 @@ function MockSetup({ platform, mock }: { platform?: Platform; mock: Mock | null 
       </button>
       {state === 'failed' && (
         <p role="alert" className="mt-3 font-semibold text-rose-800 dark:text-rose-300">
-          The questions could not load. Check your connection and try again.
+          The questions could not load. Check your connection and reload the page.
         </p>
       )}
       {!chosen && <p className={`mt-3 text-sm ${muted}`}>Pick a track first.</p>}
@@ -433,7 +433,7 @@ function MockTalk({ platform, mock }: { platform: Platform; mock: Mock }) {
 
       <div className="flex-1 pb-8 pt-7 sm:pt-10">
         <p className={small}>{part > 0 ? `Follow-up ${part} of ${item.next.length}` : partName(items, at)}</p>
-        <h1 ref={title} tabIndex={-1} className={`mt-2 text-2xl leading-snug !outline-none !ring-0 sm:text-3xl sm:leading-snug ${heading}`}>
+        <h1 ref={title} tabIndex={-1} className={`mt-2 break-words text-2xl leading-snug !outline-none !ring-0 sm:text-3xl sm:leading-snug ${heading}`}>
           <InlineCode text={text} />
         </h1>
         {part > 0 && (
@@ -604,7 +604,7 @@ function FullAnswer({ id, topic, number, summary }: { id: string; topic: string;
     <details className="rounded-2xl border border-slate-200 dark:border-slate-800" onToggle={(event) => event.currentTarget.open && load()}>
       <summary className="cursor-pointer px-4 py-3 font-semibold text-brand-700 dark:text-brand-300 sm:px-5">{summary}</summary>
       <div className="border-t border-slate-200 px-4 py-4 dark:border-slate-800 sm:px-5">
-        {failed && <p>This answer could not load. Close it and open it again when you are connected.</p>}
+        {failed && <p>This answer could not load. Reload the page when you are connected.</p>}
         {!failed && answer === null && <p role="status">Loading the answer…</p>}
         {answer !== null && (
           <div className="article prose prose-slate dark:prose-invert">
@@ -704,7 +704,7 @@ function MockCheck({ platform, mock }: { platform: Platform; mock: Mock }) {
         <p className={`mt-6 ${small}`}>
           {partName(items, view)}, you took {clock(item.spent[0] / 1000)}
         </p>
-        <h1 ref={title} tabIndex={-1} className={`mt-2 max-w-3xl text-2xl leading-snug !outline-none !ring-0 sm:text-3xl sm:leading-snug ${heading}`}>
+        <h1 ref={title} tabIndex={-1} className={`mt-2 max-w-3xl break-words text-2xl leading-snug !outline-none !ring-0 sm:text-3xl sm:leading-snug ${heading}`}>
           <InlineCode text={item.text} />
         </h1>
 
@@ -770,7 +770,7 @@ function MockCheck({ platform, mock }: { platform: Platform; mock: Mock }) {
             <ol className="mt-5 space-y-8">
               {asked.map((next, place) => (
                 <li key={next.id} className="space-y-3 border-t border-slate-200 pt-5 dark:border-slate-800">
-                  <h3 className={`text-lg leading-snug ${heading}`}>
+                  <h3 className={`break-words text-lg leading-snug ${heading}`}>
                     <InlineCode text={next.text} />
                   </h3>
                   <Takes mock={mock} index={view} part={place + 1} label={`Your answer to follow-up ${place + 1}`} />
@@ -941,7 +941,7 @@ function SheetRow({ mock, item, index, points }: { mock: Mock; item: MockItem; i
         {partName(mock.items, index)}
         {asked && `, ${clock(item.spent.reduce((sum, ms) => sum + ms, 0) / 1000)}`}
       </span>
-      <span className="mt-0.5 block font-semibold leading-snug text-slate-900 dark:text-slate-100">
+      <span className="mt-0.5 block break-words font-semibold leading-snug text-slate-900 dark:text-slate-100">
         <InlineCode text={item.text} />
       </span>
     </span>
@@ -977,7 +977,7 @@ function SheetRow({ mock, item, index, points }: { mock: Mock; item: MockItem; i
           return (
             <div key={next.id} className="space-y-3 border-l-2 border-slate-200 pl-4 dark:border-slate-700">
               <div className="flex items-start gap-3">
-                <p className="min-w-0 flex-1 font-semibold leading-snug text-slate-900 dark:text-slate-100">
+                <p className="min-w-0 flex-1 break-words font-semibold leading-snug text-slate-900 dark:text-slate-100">
                   <span className={`block text-sm font-normal ${muted}`}>Follow-up {place + 1}</span>
                   <InlineCode text={next.text} />
                 </p>

@@ -70,7 +70,14 @@ export function PlanForm({ initial = {}, fixedTrack = false, submitLabel, onSubm
               {label}
             </Choice>
           ))}
-          <Choice active={picking} onClick={() => setPicking(true)}>
+          <Choice
+            active={picking}
+            onClick={() => {
+              setPicking(true);
+              // An iPhone opens an empty calendar on today, which is too late to plan, so a first date is set.
+              setDays((day) => day ?? 7);
+            }}
+          >
             Pick a date
           </Choice>
         </div>
@@ -89,7 +96,7 @@ export function PlanForm({ initial = {}, fixedTrack = false, submitLabel, onSubm
                 const day = parseIsoDay(event.target.value);
                 if (day !== null && day > today()) setDays(Math.min(180, day - today()));
               }}
-              className="mt-1 min-h-11 rounded-xl border border-slate-300 bg-panel px-3 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              className="mt-1 h-11 rounded-xl border border-slate-300 bg-panel px-3 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             />
           </div>
         )}

@@ -623,7 +623,7 @@ final class Throttler {
 // throttler.submit { analytics.track("feed_scrolled", offset: offset) }
 ```
 
-Leading plus trailing edge is what product teams usually want: immediate feedback on the first event and the final state at the end of the burst. Leading-only throttling loses the last value; trailing-only adds latency to the first. Over an `AsyncSequence`, swift-async-algorithms offers the same with `throttle(for: .seconds(1), latest: true)`.
+Leading plus trailing edge is what product teams usually want: immediate feedback on the first event and the final state at the end of the burst. Leading-only throttling loses the last value; trailing-only adds latency to the first. Over an `AsyncSequence`, `_throttle(for: .seconds(1), latest: true)` from swift-async-algorithms is not the same: it has no trailing edge, so the last value of a burst waits until the next one arrives or the sequence ends.
 
 The class is `@MainActor` because its callers (scroll delegates, gesture handlers) already are; that makes its state safe without locks, and the trailing task captures `self` weakly so a dismissed screen does not keep it alive.
 
@@ -1135,8 +1135,8 @@ final class DeliveryTracker {
 
     func track(orderID: String, every interval: Duration = .seconds(5)) async {
         var delay = interval
+        var planned = clock.now
         while !Task.isCancelled {
-            let started = clock.now
             do {
                 let latest = try await api.status(orderID: orderID)
                 status = latest
@@ -1150,9 +1150,11 @@ final class DeliveryTracker {
                 isStale = true                           // keep showing the last status
                 delay = min(delay * 2, .seconds(60))     // back off while failing
             }
-            // Schedule from the start of this round, so request time does not add drift.
+            // Count from the planned start of this round, not from the real one: then neither
+            // request time nor a late wake-up adds drift.
+            planned = max(planned.advanced(by: delay), clock.now)
             // try? is safe here because the loop condition checks cancellation.
-            try? await clock.sleep(until: started.advanced(by: delay), tolerance: .milliseconds(500))
+            try? await clock.sleep(until: planned, tolerance: .milliseconds(500))
         }
     }
 }
@@ -1175,7 +1177,7 @@ struct DeliveryView: View {
 }
 ```
 
-The loop is plain structured code: cancellation ends it (from `.task` when the view disappears or the scene phase changes), `isFinal` ends it, and errors only lengthen the delay. Scheduling the next round from `started` keeps a steady cadence instead of "five seconds plus request time". The `tolerance` lets the system coalesce timers, which saves battery.
+The loop is plain structured code: cancellation ends it (from `.task` when the view disappears or the scene phase changes), `isFinal` ends it, and errors only lengthen the delay. Scheduling each round from the planned start of the one before keeps a steady cadence instead of "five seconds plus request time", and late wake-ups do not add up. The `tolerance` lets the system coalesce timers, which saves battery.
 
 The senior follow-up is whether to poll at all. For live tracking at scale, a server push channel (WebSocket, server-sent events, or push updates to a Live Activity) is cheaper for both battery and backend, and polling becomes the fallback when the push channel is unavailable. If polling stays, add server-driven intervals (the response says when to ask next) so the backend can shed load during incidents.
 

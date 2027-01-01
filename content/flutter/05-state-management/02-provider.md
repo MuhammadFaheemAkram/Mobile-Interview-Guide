@@ -112,7 +112,7 @@ class CartModel extends ChangeNotifier {
     try {
       await _repository.save(_items);
     } on Exception {
-      _items = [for (final i in _items) if (!identical(i, item)) i]; // undo this add only
+      _items = [..._items]..remove(item); // undo this add only, not an earlier one
       _error = 'Could not save your cart';
     } finally {
       _isSaving = false;

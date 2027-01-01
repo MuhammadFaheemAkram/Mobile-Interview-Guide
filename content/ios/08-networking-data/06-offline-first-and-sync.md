@@ -558,7 +558,7 @@ struct TodoApp: App {
 func scheduleAppRefresh() {
     let request = BGAppRefreshTaskRequest(identifier: "com.example.todo.refresh")
     request.earliestBeginDate = .now.addingTimeInterval(30 * 60)   // a hint, not a schedule
-    try? BGTaskScheduler.shared.submit(request)
+    try? BGTaskScheduler.shared.submit(request)   // iOS 27: submitTaskRequest
 }
 
 final class AppDelegate: NSObject, UIApplicationDelegate {
@@ -583,7 +583,7 @@ final class AppEnvironment: @unchecked Sendable {
 
     private init() {
         container = try! ModelContainer(for: TodoItem.self, OutboxEntry.self)
-        // A model actor created on the main thread can end up working there: in production, create it off the main thread.
+        // Called from the main actor, a model actor works on the main thread: in production, create and call it in the background.
         engine = SyncEngine(store: TodoStore(modelContainer: container), api: LiveSyncAPI())
         let engine = self.engine
         monitor.pathUpdateHandler = { path in

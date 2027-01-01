@@ -133,7 +133,7 @@ It's one line of code with three consequences:
 
 ## In practice
 
-The Swift and Kotlin parts follow Firebase's documentation of December 2026 and were not compiled. The Python parts were run.
+The Swift and Kotlin parts follow Firebase's documentation of December 2026. They were compiled with Firebase's libraries, but not run with a real project. The Python parts were run.
 
 ### The app side is small
 
@@ -155,6 +155,8 @@ func explain(_ sentence: String) async throws -> String? {
 ```
 
 ```kotlin
+@file:OptIn(PublicPreviewAPI::class)     // templates are still a preview
+
 val model = Firebase.ai(
     backend = GenerativeBackend.googleAI(),
     useLimitedUseAppCheckTokens = true,

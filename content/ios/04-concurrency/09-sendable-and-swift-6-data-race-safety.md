@@ -93,7 +93,7 @@ The standard library adopted it widely. `Task.init` and `TaskGroup.addTask` take
 
 | | Swift 5 mode, strict concurrency `complete` | Swift 6 language mode |
 | --- | --- | --- |
-| Data-race diagnostics | Warnings | Errors |
+| Data-race diagnostics | Warnings | Errors. Misuse of SDK API stays a warning, for example a `UIView` touched off the main actor, or a non-`Sendable` value captured in `DispatchQueue.async` |
 | Region-based isolation | On (with a Swift 6 compiler) | On |
 | Global variable checks and isolated default values (`GlobalConcurrency`, `IsolatedDefaultValues`) | On, as warnings | On |
 | Other Swift 6 upcoming features (for example `InferSendableFromCaptures`, `DisableOutwardActorInference`) | Opt in one by one | On |
@@ -523,7 +523,7 @@ The standard library uses it heavily: `Task.init`, `addTask`, `CheckedContinuati
 
 ### Q8. What is the difference between Swift 6 language mode and Swift 5 mode with strict concurrency set to complete?
 
-Both run the same data-race analysis. In Swift 5 mode with `complete`, violations are **warnings** and the build still succeeds; in Swift 6 mode they are **errors**. Global variable checking and isolated default values are part of complete checking too. Swift 6 mode also enables the other Swift 6 upcoming features as a bundle, such as inferring `Sendable` for method references and key paths, and removing actor inference from property wrappers.
+Both run the same data-race analysis. In Swift 5 mode with `complete`, violations are **warnings** and the build still succeeds; in Swift 6 mode they are **errors** (misuse of SDK API such as UIKit or `DispatchQueue.async` stays a warning). Global variable checking and isolated default values are part of complete checking too. Swift 6 mode also enables the other Swift 6 upcoming features as a bundle, such as inferring `Sendable` for method references and key paths, and removing actor inference from property wrappers.
 
 The subtle difference is runtime behaviour. Swift 6 mode inserts **dynamic isolation checks** where isolated code meets code the compiler cannot verify, for example a `@MainActor` closure passed to an Objective-C API or a `@preconcurrency` conformance. If the callback arrives on the wrong thread, the app traps.
 
@@ -594,7 +594,7 @@ With the `InferIsolatedConformances` feature (part of approachable concurrency),
 
 ### Q14. After moving a module to Swift 6 mode, a delegate callback crashes with an executor assertion. Why, and how do you fix it?
 
-In Swift 6 mode the compiler adds dynamic isolation checks wherever isolated code is entered from code it cannot verify. The delegate method lives on a `@MainActor` view controller, the SDK's protocol is not annotated, and the SDK calls the method from a background queue. In Swift 5 mode that was a silent data race; in Swift 6 mode the inserted check traps with a message about an incorrect actor executor assumption.
+In Swift 6 mode the compiler adds dynamic isolation checks wherever isolated code is entered from code it cannot verify. The delegate method lives on a `@MainActor` view controller, the SDK's protocol is not annotated, and the SDK calls the method from a background queue. In Swift 5 mode that was a silent data race; in Swift 6 mode the inserted check stops the app, with `_dispatch_assert_queue_fail` at the top of the crash log.
 
 Fixes, from best to worst:
 

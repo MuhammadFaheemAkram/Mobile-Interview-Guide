@@ -362,7 +362,7 @@ Without this test you find a broken chain on the bill.
 
 ### Read it in Flutter
 
-Both clients below are shortened and were not compiled. This one uses `AbortableRequest` from `package:http` 1.5 or later.
+Both clients below are shortened and were run with prepared answers. This one uses `AbortableRequest` from `package:http` 1.5 or later.
 
 ```dart
 Stream<String> askLibrary(

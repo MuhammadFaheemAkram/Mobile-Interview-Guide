@@ -340,7 +340,7 @@ export function OpenJobsList() {
 }
 ```
 
-Without the debounce, a sync that writes 500 rows would reload 500 times, and the last reload could still read the data from before the commit. Drizzle's `useLiveQuery`, below, saves the boilerplate, but it re-runs per change event without a debounce and watches only the query's main table, not joined ones.
+Without the debounce, a sync that writes 500 rows would reload 500 times, and the last reload could still read the data from before the commit. Drizzle's `useLiveQuery`, below, saves the boilerplate, but it re-runs per change event without a debounce and watches only the query's main table, not joined ones. Because those events come before the commit, its list stays on the old rows after a write through `writeTransaction`, until the next change. For such tables, keep the debounced listener.
 
 ### The same with Drizzle: typed schema, generated migrations, live queries
 
@@ -405,7 +405,8 @@ import { db } from '../../app/_layout';
 import { jobs } from '../../db/schema';
 
 export function OpenJobsLive() {
-  // Re-runs on every change event of the jobs table; fully typed rows.
+  // Re-runs on every change event of the jobs table; fully typed rows. After an exclusive transaction
+  // it can still show the rows from before the commit.
   const { data } = useLiveQuery(
     db.select({ id: jobs.id, title: jobs.title })
       .from(jobs)
@@ -722,6 +723,7 @@ WatermelonDB tracks local changes per record for you (its own outbox) and expect
 // db/opDb.ts
 import { open } from '@op-engineering/op-sqlite';
 
+// FTS5 is off by default: set "op-sqlite": { "fts5": true } in package.json, then rebuild the app.
 const db = open({ name: 'search.db' });
 
 export async function searchProducts(term: string) {
@@ -838,7 +840,7 @@ The fix: one exclusive transaction that updates the job and inserts an outbox ro
 
 ### Q11. How do you keep the UI in sync with the local database?
 
-The UI should observe queries rather than load once. Options: Drizzle's `useLiveQuery` with expo-sqlite (with `enableChangeListener` on), which re-runs a typed query when its main table changes (not joined tables); expo-sqlite's `addDatabaseChangeListener` with my own reload logic; op-sqlite's reactive queries; WatermelonDB's observable queries; or a store (TanStack Query with local query functions, or Zustand) that the repository invalidates after each write.
+The UI should observe queries rather than load once. Options: Drizzle's `useLiveQuery` with expo-sqlite (with `enableChangeListener` on), which re-runs a typed query when its main table changes (not joined tables, and it can miss the commit of an exclusive transaction, because the events come before it); expo-sqlite's `addDatabaseChangeListener` with my own reload logic; op-sqlite's reactive queries; WatermelonDB's observable queries; or a store (TanStack Query with local query functions, or Zustand) that the repository invalidates after each write.
 
 Performance details: debounce reloads, because a sync that writes 500 rows fires 500 change events; select only rendered columns and limit rows; and scope observation to the tables a screen uses. For very large lists I page from SQL (keyset pagination on an indexed column) rather than observing a query that returns everything.
 

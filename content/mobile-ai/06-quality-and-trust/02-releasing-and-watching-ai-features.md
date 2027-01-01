@@ -145,7 +145,7 @@ Save three small fields with each generated text: model, prompt version, and whe
 
 ## In practice
 
-The Python part was run. The Swift part follows Apple's documentation of December 2026 and was not compiled.
+The Python part was run. The Swift part follows Apple's documentation of December 2026 and was run on a Mac.
 
 ### Rules with a last line
 

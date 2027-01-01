@@ -264,10 +264,10 @@ const ITEM_NAMES: Record<string, string> = {
 
 function TopicLinks({ ids }: { ids: string[] }) {
   return (
-    <ul className="mt-2 space-y-1.5 border-l-2 border-slate-200 pl-4 dark:border-slate-700">
+    <ul className="mt-2 border-l-2 border-slate-200 pl-4 dark:border-slate-700">
       {ids.map((id) => (
         <li key={id}>
-          <Link to={`/${id}?view=short`} className="font-semibold text-slate-700 hover:text-brand-700 hover:underline dark:text-slate-300 dark:hover:text-brand-300">
+          <Link to={`/${id}?view=short`} className="inline-flex min-h-11 items-center font-semibold text-slate-700 hover:text-brand-700 hover:underline dark:text-slate-300 dark:hover:text-brand-300">
             {findTopic(id)?.topic.title ?? id}
           </Link>
         </li>
@@ -295,7 +295,7 @@ function LeftOut({ plan }: { plan: Plan }) {
         {topics.length > 0 && (
           <li>
             <details>
-              <summary className="cursor-pointer font-semibold">{plural(topics.length, 'topic')}</summary>
+              <summary className="tap cursor-pointer font-semibold">{plural(topics.length, 'topic')}</summary>
               <TopicLinks ids={topics} />
             </details>
           </li>
@@ -303,7 +303,7 @@ function LeftOut({ plan }: { plan: Plan }) {
         {shortOnly.length > 0 && (
           <li>
             <details>
-              <summary className="cursor-pointer font-semibold">The full version of {plural(shortOnly.length, 'topic')}, which you read in short form</summary>
+              <summary className="tap cursor-pointer font-semibold">The full version of {plural(shortOnly.length, 'topic')}, which you read in short form</summary>
               <TopicLinks ids={shortOnly} />
             </details>
           </li>

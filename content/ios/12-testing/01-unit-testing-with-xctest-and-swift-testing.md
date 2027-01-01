@@ -565,7 +565,7 @@ struct FixedDateTrait: TestTrait, SuiteTrait, TestScoping {
     func provideScope(
         for test: Test,
         testCase: Test.Case?,
-        performing function: @Sendable () async throws -> Void
+        performing function: @concurrent @Sendable () async throws -> Void
     ) async throws {
         // Task-local: visible to this test and its child tasks only,
         // so parallel tests with different dates do not interfere.
@@ -599,7 +599,7 @@ struct GreetingTests {
 }
 ```
 
-`TestScoping` (Swift 6.1+) runs code around each test. A task-local value is the right carrier because it is scoped to the test's task tree, unlike a static variable, which parallel tests would overwrite. The same pattern works for a locale, a feature flag set or an in-memory database. Note that task-locals do not flow into work started on other threads outside structured concurrency, such as a `DispatchQueue` callback.
+`TestScoping` (Swift 6.1+) runs code around each test. Its `function` parameter is `@concurrent` (you can write that since Swift 6.2). Without the word, the trait doesn't conform in a target with approachable concurrency, which new Xcode projects turn on. A task-local value is the right carrier because it is scoped to the test's task tree, unlike a static variable, which parallel tests would overwrite. The same pattern works for a locale, a feature flag set or an in-memory database. Note that task-locals do not flow into work started on other threads outside structured concurrency, such as a `DispatchQueue` callback.
 
 ## Recap
 

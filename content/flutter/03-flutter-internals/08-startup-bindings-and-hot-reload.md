@@ -190,7 +190,7 @@ What hot reload does **not** pick up, and why:
 | Changing an enum to a class or a class to an enum | The VM cannot convert existing instances | Hot restart |
 | Changing generic type parameters of a class | Existing instances' type arguments cannot be migrated | Hot restart |
 | Native code (Kotlin, Swift, Objective-C, Gradle, Podfile, Package.swift, manifest, Info.plist) | Not Dart; needs a native rebuild | Full restart (stop and run again) |
-| New dependencies in `pubspec.yaml` | Packages must be resolved and compiled in; plugins also add native code | Hot restart for pure Dart packages; full restart for plugins with native code |
+| New dependencies in `pubspec.yaml` | Packages must be resolved first; plugins also add native code | `flutter pub get`, then hot reload for pure Dart packages; full restart for plugins with native code |
 | Errors that prevent compilation | The reload is rejected | Fix and reload again |
 
 ### Hot reload vs hot restart vs full restart

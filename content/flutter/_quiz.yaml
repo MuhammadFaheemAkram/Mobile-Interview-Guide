@@ -1470,7 +1470,7 @@
 
 - platform-integration/platform-channels-and-native-interop: "On which thread do channel handlers run, and how do you move work off it?"
   points:
-    - "By default on the platform main thread, and replies go out from there too"
+    - "By default on the platform main thread; the reply may come from any thread"
     - "Since Flutter 3.29 Dart UI code shares that thread, so blocking it stops Flutter frames"
     - "Fix one: a `TaskQueue` from `makeBackgroundTaskQueue()` when the channel is created"
     - "Fix two: pass the work to a coroutine dispatcher or `DispatchQueue`, then reply"

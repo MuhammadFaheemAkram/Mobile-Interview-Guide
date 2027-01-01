@@ -44,7 +44,7 @@ flowchart LR
 
 | Mode | Used for | Output | Key property |
 | --- | --- | --- | --- |
-| JIT | `flutter run` in debug, `dart run` | Kernel loaded by the VM, compiled to machine code lazily at runtime | Hot reload, rich debugging, slower startup, assertions on |
+| JIT | `flutter run` in debug, `dart run` | Kernel loaded by the VM, compiled to machine code lazily at runtime | Hot reload, rich debugging, slower startup, assertions on in a Flutter debug build (`dart run` needs `--enable-asserts`) |
 | AOT | Flutter profile and release, `dart compile exe` | Native machine code snapshot (on Android a shared library, on iOS a framework) | Fast startup, no warm-up, tree shaking, no JIT allowed on iOS anyway |
 | dart2js | Flutter web (default JS build) | Optimized JavaScript | Numbers follow JS semantics |
 | dart2wasm | Flutter web with `--wasm` | WebAssembly using the WasmGC proposal | 64-bit integers, faster execution, needs a WasmGC-capable browser |

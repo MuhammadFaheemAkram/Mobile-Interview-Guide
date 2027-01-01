@@ -231,7 +231,7 @@ The average passes every limit. The phone path fails on colours. A possible answ
 
 ### One result for the screen
 
-This Kotlin sketch is plain code without any AI library. It was not compiled.
+This Kotlin sketch is plain code without any AI library. It was compiled with Kotlin 2.5.
 
 ```kotlin
 enum class Origin { RULES, PHONE, CLOUD, PERSON }

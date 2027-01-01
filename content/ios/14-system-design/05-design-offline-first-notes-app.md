@@ -213,7 +213,7 @@ The editor is a special case. If a remote change arrives for the note being edit
 ### Concurrency model
 
 - **UI and screen models are `@MainActor`** (and with main-actor default isolation, which new Xcode app targets use since Xcode 26, that is the default there anyway).
-- **`NoteStore` is a `@ModelActor` actor** owning its own `ModelContext` on its own executor (create it off the main thread, or its work can end up running there). All writes go through it. SwiftData `@Model` instances are **not `Sendable`** and must not cross actors; pass `PersistentIdentifier` (which is `Sendable`) or value snapshots.
+- **`NoteStore` is a `@ModelActor` actor** owning its own `ModelContext` on its own executor (call it from a background task: called from the main actor, its work runs on the main thread). All writes go through it. SwiftData `@Model` instances are **not `Sendable`** and must not cross actors; pass `PersistentIdentifier` (which is `Sendable`) or value snapshots.
 - **The main actor reads through its own context** (`@Query`, or `container.mainContext`). Saves from the store actor's context become visible to the main context after save; SwiftData merges them.
 - **`SyncCoordinator` is a plain actor** that runs one sync pass at a time. Because actors are re-entrant, "one at a time" is not automatic: two callers can both enter `sync()` and interleave at every `await`. You coalesce explicitly with an in-flight `Task` and a "run again" flag (see the code).
 - **Merge logic is pure and synchronous**: no actor, no I/O, trivially testable.

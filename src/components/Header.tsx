@@ -89,7 +89,19 @@ function Dropdown({
 
   return (
     <div className={wrapperClass} ref={wrapper} onKeyDown={onKeyDown} onBlur={onBlur}>
-      <button ref={button} type="button" className={className} aria-expanded={open} aria-controls={open ? id : undefined} aria-label={name} onClick={() => setOpen((value) => !value)}>
+      <button
+        ref={button}
+        type="button"
+        className={className}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-label={name}
+        onPointerUp={(event) => {
+          // Safari gives a button no focus when it is clicked, and then Escape and the arrow keys would do nothing.
+          if (event.pointerType === 'mouse') button.current?.focus();
+        }}
+        onClick={() => setOpen((value) => !value)}
+      >
         {label}
       </button>
       {open && (
@@ -177,15 +189,18 @@ function TrackBar({ platformId }: { platformId?: string }) {
   );
 }
 
-/** Phone and tablet: one button with the open track's name, and every track under its group. */
+/**
+ * Phone and tablet: one button with the open track's name, and every track under its group.
+ * Below 1024 pixels the list stands at the edge of the page. Under its button it would run out of the window.
+ */
 function TrackPicker({ platformId }: { platformId?: string }) {
   const current = findPlatform(platformId);
   return (
     <Dropdown
-      wrapperClass="flex h-full min-w-0 items-center sm:relative xl:hidden"
+      wrapperClass="flex h-full min-w-0 items-center lg:relative xl:hidden"
       className="nav-link min-w-0 !px-2"
       name={current ? `${current.name}, choose another track` : undefined}
-      panelClass="inset-x-3 top-[calc(100%+0.25rem)] max-h-[calc(100dvh-var(--header-h)-1rem)] overflow-y-auto overscroll-contain p-2 sm:inset-x-auto sm:left-0 sm:w-[37rem] sm:p-3"
+      panelClass="inset-x-3 top-[calc(100%+0.25rem)] max-h-[calc(100dvh-var(--header-h)-1rem)] overflow-y-auto overscroll-contain p-2 sm:inset-x-6 sm:max-w-[37rem] sm:p-3 lg:inset-x-auto lg:left-0 lg:w-[37rem]"
       label={
         <>
           <span className="truncate">{current ? barName(current) : 'Tracks'}</span> <ChevronDown width={16} height={16} className={chevron} />
@@ -230,7 +245,7 @@ function ThemeButton() {
 function TextSizeMenu() {
   const size = useFontSize();
   return (
-    <Dropdown wrapperClass="relative" className="icon-button" name="Text size" panelClass="right-0 top-[calc(100%+0.5rem)] w-[17rem] p-4" label={<TextSizeIcon />}>
+    <Dropdown wrapperClass="relative max-[300px]:hidden" className="icon-button" name="Text size" panelClass="right-0 top-[calc(100%+0.5rem)] w-[17rem] p-4" label={<TextSizeIcon />}>
       <p className="label" id="reading-size">
         Text size
       </p>
@@ -263,13 +278,14 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
 
   return (
     <header className="site-header">
-      <div className="mx-auto flex h-full max-w-[90rem] items-center gap-1 px-2 sm:gap-2 sm:px-6">
+      {/* At 200% zoom an iPhone has room for four buttons. The start and the plan are at the end of the page too. */}
+      <div className="relative mx-auto flex h-full max-w-[90rem] items-center gap-1 px-2 sm:gap-2 sm:px-6">
         {onMenu && (
           <button type="button" className="icon-button lg:hidden" aria-label="Topics of this track" onClick={onMenu}>
             <MenuIcon />
           </button>
         )}
-        <Link to="/" aria-label={`${SITE_NAME}, home`} className="flex h-11 shrink-0 items-center gap-2.5 rounded-xl px-1.5 text-[1.0625rem] font-semibold tracking-tight text-slate-900 dark:text-slate-100 xl:mr-3">
+        <Link to="/" aria-label={`${SITE_NAME}, home`} className="flex h-11 shrink-0 items-center gap-2.5 rounded-xl px-1.5 max-[300px]:hidden text-[1.0625rem] font-semibold tracking-tight text-slate-900 dark:text-slate-100 xl:mr-3">
           <LogoMark />
           <span className={`whitespace-nowrap ${onMenu ? 'hidden md:inline' : 'hidden min-[416px]:inline'}`}>{SITE_NAME}</span>
         </Link>
@@ -284,7 +300,7 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
               {path ? 'My Path' : 'Paths'}
             </Link>
           )}
-          <Link to="/plan" aria-label={plan ? 'My Plan' : 'Plan'} className="header-link max-sm:w-11 max-sm:justify-center max-[415px]:w-10 max-sm:px-0">
+          <Link to="/plan" aria-label={plan ? 'My Plan' : 'Plan'} className="header-link max-sm:w-11 max-sm:justify-center max-[415px]:w-10 max-sm:px-0 max-[300px]:hidden">
             <ChecklistIcon width={20} height={20} className="sm:h-[18px] sm:w-[18px] xl:max-2xl:hidden" />
             <span className="hidden sm:inline">{plan ? 'My Plan' : 'Plan'}</span>
           </Link>

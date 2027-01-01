@@ -315,7 +315,12 @@ final class ShareViewController: UIViewController {
             .flatMap { $0.attachments ?? [] }
 
         for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-            if let url = try? await provider.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL {
+            // Not loadItem(forTypeIdentifier:): for some apps it returns Data, so the link would
+            // get lost, and iOS 27 deprecates it.
+            let url = await withCheckedContinuation { continuation in
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
+            }
+            if let url {
                 // Write to the App Group queue; the app or a background
                 // URLSession with a sharedContainerIdentifier uploads it.
                 SharedQueue.enqueue(url)

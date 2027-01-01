@@ -32,7 +32,7 @@ For React Native the key fact is that all of this requires the **New Architectur
 
 Every state update gets a **priority** (React calls them lanes; the reconciliation topic covers lanes in detail). Updates from discrete user input, a tap or a keystroke, are urgent and render synchronously. Updates wrapped in `startTransition` get a transition lane, which is lower.
 
-During a transition render React works through the fiber tree in small units and **yields** to the host regularly (every few milliseconds) so urgent work can run. If an urgent update arrives, React pauses the transition, renders and commits the urgent update, then restarts or resumes the transition with the latest state. If a newer transition supersedes an older one, the older unfinished work is discarded.
+During a transition render React works through the fiber tree in small units and can **yield** between them so urgent work can run: on the web about every 5 milliseconds, in React Native when another task, such as a touch event, is waiting. If an urgent update arrives, React pauses the transition, renders and commits the urgent update, then restarts or resumes the transition with the latest state. If a newer transition supersedes an older one, the older unfinished work is discarded.
 
 ```mermaid
 sequenceDiagram
@@ -40,7 +40,7 @@ sequenceDiagram
   participant R as React on JS thread
   participant F as Fabric
   U->>R: tap Feed tab, startTransition
-  R->>R: render heavy Feed, yield every few ms
+  R->>R: render heavy Feed, check for waiting tasks
   U->>R: types in search box, urgent
   R->>R: pause transition
   R->>F: commit search text
@@ -107,7 +107,7 @@ Details that come up in interviews:
 
 ### `use` with promises
 
-`use(promise)` returns the resolved value, or suspends if the promise is pending, or throws the rejection to an error boundary. The rule that trips everyone up: **the promise must be stable across renders**. If you create it during render, each retry creates a new pending promise and the component suspends forever. React warns about promises created in render that are not cached. Promises should come from a cache: a Suspense-enabled library, a framework loader, a module-level cache keyed by arguments, or a parent that created the promise once and passed it down.
+`use(promise)` returns the resolved value, or suspends if the promise is pending, or throws the rejection to an error boundary. The rule that trips everyone up: **the promise must be stable across renders**. If you create it during render, each retry creates a new pending promise and the component suspends forever. Don't count on a warning: React prints one only if such a promise is already resolved; with a real request you just keep seeing the fallback. Promises should come from a cache: a Suspense-enabled library, a framework loader, a module-level cache keyed by arguments, or a parent that created the promise once and passed it down.
 
 ### React 19 Actions: `useActionState` and `useOptimistic`
 
@@ -436,7 +436,7 @@ In real apps a navigation library usually manages tab screens. React Navigation 
 > "Concurrent React runs rendering on multiple threads." No. Everything still runs on the single JS thread. Concurrency means React can pause a render between components, handle urgent work, and resume or discard the paused work. To use more threads you need worklets, native modules or other runtimes, covered in the concurrency section.
 
 > [!TRAP]
-> Wrapping a controlled `TextInput`'s own state update in `startTransition`. The input value must update urgently, or characters lag and the cursor jumps. Keep the input state urgent and transition (or defer) the expensive work that depends on it.
+> Wrapping a controlled `TextInput`'s own state update in `startTransition`. The input value must update urgently, or characters lag and, on Android, can get lost. Keep the input state urgent and transition (or defer) the expensive work that depends on it.
 
 > [!TRAP]
 > "`startTransition` delays the function." It runs the function **synchronously**. Only the state updates scheduled inside it are marked as low priority. A `setTimeout` or debounce delays; a transition prioritises.
@@ -463,7 +463,7 @@ In real apps a navigation library usually manages tab screens. React Navigation 
 
 ### Q1. What does "concurrent rendering" mean in React, and what does it not mean?
 
-It means React's render phase is interruptible and prioritised. React can start rendering an update, yield to the host every few milliseconds, handle an urgent update such as a tap or a keystroke, and then resume the paused work or throw it away if newer state made it obsolete. The commit phase stays synchronous, so users only ever see complete, consistent trees.
+It means React's render phase is interruptible and prioritised. React can start rendering an update, yield to the host between components when other work is waiting, handle an urgent update such as a tap or a keystroke, and then resume the paused work or throw it away if newer state made it obsolete. The commit phase stays synchronous, so users only ever see complete, consistent trees.
 
 It does not mean multithreading. All rendering still happens on the single JS thread. It also does not make a slow component faster: a component that takes 200 milliseconds to render still takes 200 milliseconds. What changes is that those 200 milliseconds can be split and scheduled behind urgent input, so the app stays responsive. In React Native this requires the New Architecture, because Fabric can prepare a new immutable shadow tree without touching the mounted views.
 
@@ -498,7 +498,7 @@ function Weather({ city }: { city: string }) {
 }
 ```
 
-It creates a new promise on every render. The first render suspends on promise A; when React retries after A resolves, it renders `Weather` again, which creates promise B, which is pending, so it suspends again, forever. React warns that a component was suspended by an uncached promise.
+It creates a new promise on every render. The first render suspends on promise A; when React retries after A resolves, it renders `Weather` again, which creates promise B, which is pending, so it suspends again, forever. Nothing is logged for a real request like this; React only warns about an uncached promise if it is already resolved.
 
 The promise must be stable: create it outside render, for example in a cache keyed by city, in a framework loader, or in a parent that creates it once and passes it down; or use a Suspense-enabled library such as TanStack Query's `useSuspenseQuery`, which manages the cache, deduplication and errors. There is also no error handling: a failed request would throw to the nearest error boundary, so there should be one.
 
@@ -745,7 +745,7 @@ To show the header first, give the posts their own nested boundary:
 </Suspense>
 ```
 
-Now: spinner until about 200 ms, then the profile header with a posts skeleton, then posts at about 1 second. Boundaries are a design decision about loading sequence: group what should appear together, and nest what may appear later. To avoid a waterfall when `Posts` only starts fetching after `Profile` renders, prefetch both at the route level (a loader, or starting both queries in the parent).
+Now: spinner until about 300 ms (the profile is ready after 200 ms, but React leaves 300 ms between showing one fallback and the next), then the profile header with a posts skeleton, then posts at about 1 second. Boundaries are a design decision about loading sequence: group what should appear together, and nest what may appear later. To avoid a waterfall when `Posts` only starts fetching after `Profile` renders, prefetch both at the route level (a loader, or starting both queries in the parent).
 
 ## Recap
 

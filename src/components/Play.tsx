@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { plays } from 'virtual:plays';
 import { CheckIcon, ChevronLeft, ChevronRight, CloseIcon } from './Icons';
 import { CodeLines } from './CodeLines';
@@ -22,7 +22,7 @@ export function Play({ id }: { id: string }) {
       {failed ? (
         <>
           <p>This part didn't load.</p>
-          <button type="button" className={`${secondaryButton} mt-3`} onClick={load}>
+          <button type="button" className={`${secondaryButton} mt-3`} onClick={() => window.location.reload()}>
             Try again
           </button>
         </>
@@ -138,6 +138,11 @@ function Player({ play }: { play: PlayData }) {
     else back();
   };
 
+  // Safari gives a button no focus when a mouse clicks it, and then the arrow keys would do nothing.
+  const keep = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType === 'mouse') (event.target as HTMLElement).closest('button')?.focus({ preventScroll: true });
+  };
+
   const old = moved && at > 0 ? steps[at - 1].board : null;
   const changed = (thing: PlayThing, lane: number) => {
     if (!old) return false;
@@ -203,7 +208,7 @@ function Player({ play }: { play: PlayData }) {
           )}
         </div>
 
-        <div className="play__bar no-print">
+        <div className="play__bar no-print" onPointerUp={keep}>
           <button type="button" className="play__button" onClick={back} disabled={at === 0 && !asking}>
             <ChevronLeft width={16} height={16} aria-hidden="true" /> Back
           </button>

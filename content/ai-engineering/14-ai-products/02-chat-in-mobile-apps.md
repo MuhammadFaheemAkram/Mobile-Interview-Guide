@@ -357,7 +357,7 @@ The app was away for the last two pieces and gets exactly those. The repeated PO
 
 ### Flutter: the controller
 
-The mobile code is shortened and was not compiled. `api.events` parses the lines as in the Streaming Responses topic.
+The mobile code is shortened. The Swift and Dart parts were run with a fake API. `api.events` parses the lines as in the Streaming Responses topic.
 
 ```dart
 class ChatController extends ChangeNotifier {

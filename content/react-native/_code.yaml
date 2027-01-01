@@ -464,7 +464,7 @@
 - id: day-list-opens-early
   topic: core-ui/lists-flatlist-sectionlist-and-flashlist
   language: tsx
-  ask: "The list has a row for each day of the year and should open on today. On 1 January it does. In December it opens about a month too early. Tap the line that moves it."
+  ask: "The list has a row for each day of the year and should open on today. On 1 January it does. In December it ends up about 11 days too early. Tap the line that moves it."
   code: |
     const ROW = 72;
     const GAP = 8;
@@ -484,8 +484,8 @@
       );
     }
   bug: 13
-  why: "`offset` is where a row starts, so it has to count the separators above it. Each row adds an error of 8 points. After 340 rows that's 2,720 points, or 34 days."
-  fix: "        length: ROW, offset: (ROW + GAP) * index, index,"
+  why: "`offset` is where a row starts, so it has to count the separators above it. The list opens at the right row, and then it mounts about 110 rows above it. Each one takes 8 points more than your numbers say, so the list slides back about 900 points, or 11 days."
+  fix: "        length: ROW + GAP, offset: (ROW + GAP) * index, index,"
   fine:
     - line: 11
       why: "`initialScrollIndex` is made for this, and it needs `getItemLayout`. It trusts the offset that it gets."

@@ -33,7 +33,7 @@ The screen reads only from the local database, never from the network. An edit w
 
 ## iOS
 
-With SwiftData I use a `@ModelActor`, so writes stay off the main actor. The context of a model actor doesn't autosave, so one explicit `save()` commits the note and the outbox entry together.
+With SwiftData I use a `@ModelActor`. I call it from a background task, because a call from the main actor does its work on the main thread. The context of a model actor doesn't autosave, so one explicit `save()` commits the note and the outbox entry together.
 
 ```swift
 @ModelActor

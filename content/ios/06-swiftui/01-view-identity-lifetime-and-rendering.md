@@ -186,8 +186,8 @@ struct CounterScreen: View {
 
     var body: some View {
         // Prints the reason for each body evaluation, e.g.
-        // "CounterScreen: @self, @identity, _count, _unrelated changed." first,
-        // then "CounterScreen: _count changed." on each tap.
+        // "CounterScreen: @self, @identity, __count, __unrelated changed." first,
+        // then "CounterScreen: __count changed." on each tap.
         let _ = Self._printChanges()
 
         VStack(spacing: 16) {
@@ -209,7 +209,7 @@ struct ExpensiveFooter: View {
 }
 ```
 
-`_printChanges()` is a debugging aid, not public API, and it prints to the console. `@self` means the view value changed, `@identity` means the identity is new, and `_count` names the backing storage of a `@State` property. On iOS 17+ `Self._logChanges()` writes the same information to the unified log.
+`_printChanges()` is a debugging aid, not public API, and it prints to the console. `@self` means the view value changed, `@identity` means the identity is new, and `__count` names the backing storage of a `@State` property (that is Xcode 27, where `@State` is a macro; older toolchains print `_count`). On iOS 17.1+ `Self._logChanges()` writes the same information to the unified log.
 
 ### Resetting state on purpose with `.id`
 
@@ -364,7 +364,7 @@ It is SwiftUI's internal dependency graph, implemented in the private AttributeG
 
 ### Q8. What does `Self._printChanges()` print, and when would you use it?
 
-Called inside `body`, it prints the reasons the body was evaluated: `@self` if the view value differed from the previous one, `@identity` if this is a new identity, and the names of changed dynamic properties such as `_count` for a `@State var count`. I use it to answer "why does this body run so often?": if I see `@self` on every keystroke elsewhere on the screen, a parent is passing a changing value or a closure; if I see a property I did not expect, the body reads more than it should. It is underscored, unsupported API, so it must never ship. On iOS 17+ `_logChanges()` sends the same data to the unified log, and in Xcode 26+ the SwiftUI instrument gives the production-grade version of this view.
+Called inside `body`, it prints the reasons the body was evaluated: `@self` if the view value differed from the previous one, `@identity` if this is a new identity, and the names of changed dynamic properties, such as `__count` for a `@State var count` (`_count` before Xcode 27). I use it to answer "why does this body run so often?": if I see `@self` on every keystroke elsewhere on the screen, a parent is passing a changing value or a closure; if I see a property I did not expect, the body reads more than it should. It is underscored, unsupported API, so it must never ship. On iOS 17.1+ `_logChanges()` sends the same data to the unified log, and in Xcode 26+ the SwiftUI instrument gives the production-grade version of this view.
 
 ### Q9. What is the difference between `onAppear` and `.task`?
 
@@ -395,7 +395,7 @@ First I make sure the field's state is local to the smallest view that needs it,
 
 ### Q15. What happens to a view's state when its row is scrolled out of a `LazyVStack` and back?
 
-Do not count on all of it. The lazy stack may discard off-screen row content. The identity is the `ForEach` element's ID and that element still exists, so `@State` declared directly on the row view is generally kept, but state in views nested deeper inside the row can be reset when the row comes back. `onDisappear` and `onAppear` fire as the row leaves and returns, and `.task` is cancelled and restarted, because those track appearance, not identity. So never use `onAppear` as "created" or `onDisappear` as "destroyed" in lazy containers. State that must survive scrolling belongs in the model or on the top-level row view, passed down as a binding. Keep expensive data such as decoded images in a shared cache so memory stays bounded.
+Do not count on it. The lazy stack may discard rows that are far off screen together with their state, although the `ForEach` element and its ID still exist. After a short scroll the state is usually still there. After a long one it is gone: first in views nested deeper inside the row, then also `@State` declared directly on the row view. `List` drops it even sooner. So the bug rarely shows in a quick test. `onDisappear` and `onAppear` fire as the row leaves and returns, and `.task` is cancelled and restarted, because those track appearance, not identity. So never use `onAppear` as "created" or `onDisappear` as "destroyed" in lazy containers. State that must survive scrolling belongs in the model, keyed by the element's ID, and the row gets a binding to it. Keep expensive data such as decoded images in a shared cache so memory stays bounded.
 
 ## Problem solving
 

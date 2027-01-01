@@ -699,7 +699,7 @@ function NowPlayingTitle() {
 }
 ```
 
-Key points to say out loud: the context value is the store, which never changes, so context itself never triggers renders; `useSyncExternalStore` compares the selector's result with `Object.is`, so selectors must return primitives or existing references (returning `{ a, b }` would re-render every time and, in development, React warns that `getSnapshot` should be cached); and `initialState` is read only on the first render, the same contract as `useState`.
+Key points to say out loud: the context value is the store, which never changes, so context itself never triggers renders; `useSyncExternalStore` compares the selector's result with `Object.is`, so selectors must return primitives or existing references (returning `{ a, b }` makes React render again and again until it throws "Maximum update depth exceeded"; in development it first warns that `getSnapshot` should be cached); and `initialState` is read only on the first render, the same contract as `useState`.
 
 ### Problem 3: Diagnose the stale value
 

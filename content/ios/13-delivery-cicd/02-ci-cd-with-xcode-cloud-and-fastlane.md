@@ -277,7 +277,7 @@ jobs:
       run:
         working-directory: ios
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: swiftlint lint --strict --reporter github-actions-logging
 
   test:
@@ -285,7 +285,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -298,7 +298,7 @@ jobs:
           working-directory: ios
 
       - name: Cache Swift packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ios/SourcePackages
           key: spm-${{ runner.os }}-${{ hashFiles('ios/Rides.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
@@ -309,7 +309,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results
           path: |
@@ -326,7 +326,7 @@ jobs:
     permissions:
       contents: write                # the lane pushes a git tag
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0             # changelog and tags need history
 
@@ -340,7 +340,7 @@ jobs:
           bundler-cache: true
           working-directory: ios
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ios/SourcePackages
           key: spm-${{ runner.os }}-${{ hashFiles('ios/Rides.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
@@ -357,7 +357,7 @@ jobs:
         run: bundle exec fastlane beta
 
       - name: Keep the archive and dSYMs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: archive-${{ github.run_number }}
           path: |

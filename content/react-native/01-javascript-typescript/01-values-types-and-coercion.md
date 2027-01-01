@@ -177,7 +177,7 @@ A JavaScript string is a sequence of 16-bit code units. Characters outside the B
 
 ### Immutability and copying
 
-`const` makes a **binding** constant, not a value: `const list = []; list.push(1)` is legal. To prevent mutation of the object itself, use `Object.freeze`, which is **shallow**: nested objects stay mutable. In strict mode (all ES modules and all code Metro bundles from modules), writing to a frozen property throws a `TypeError`; in sloppy mode it fails silently.
+`const` makes a **binding** constant, not a value: `const list = []; list.push(1)` is legal. To prevent mutation of the object itself, use `Object.freeze`, which is **shallow**: nested objects stay mutable. In strict mode (all ES modules), writing to a frozen property throws a `TypeError`; in sloppy mode it fails silently. An Expo app keeps its modules strict; the Babel preset of a bare React Native app leaves strict mode out, so there the write is silently ignored.
 
 Copying options, from shallowest to deepest:
 
@@ -499,7 +499,7 @@ Spread and `Object.assign` are shallow: they copy own enumerable properties one 
 
 It helps, but only partly. `Object.freeze` makes an object's existing properties read-only and prevents adding or removing properties, and in strict mode (which includes every ES module) a write throws a `TypeError`. But it is shallow: `Object.freeze({ user: { name: "A" } }).user.name = "B"` succeeds. A deep freeze has to recurse.
 
-In practice the state library does it. Immer, which Redux Toolkit uses, deep-freezes the state it produces, in production too since version 8 unless you call `setAutoFreeze(false)`, so accidental mutations throw early. Freezing large objects has a cost, and TypeScript's `readonly` and `ReadonlyArray` give compile-time protection for free, so my default is `readonly` types everywhere in state plus the freezing from the state library, not manual `Object.freeze` calls.
+In practice the state library does it. Immer, which Redux Toolkit uses, deep-freezes the state it produces, in production too since version 8 unless you call `setAutoFreeze(false)`, so accidental mutations never take effect, and throw early in strict mode. Freezing large objects has a cost, and TypeScript's `readonly` and `ReadonlyArray` give compile-time protection for free, so my default is `readonly` types everywhere in state plus the freezing from the state library, not manual `Object.freeze` calls.
 
 ### Q15. Why is `"😀".length` 2? How does this affect a text input limit?
 

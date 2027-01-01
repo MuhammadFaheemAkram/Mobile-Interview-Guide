@@ -1053,7 +1053,7 @@
     - "Add: `addChild`, add its view with constraints, then `didMove(toParent: self)`"
     - "Remove: `willMove(toParent: nil)`, remove the view, then `removeFromParent()`"
     - "UIKit sends one half of the pair, you send the other half"
-    - "The child then gets appearance callbacks, traits and safe area from the parent"
+    - "The child then gets appearance callbacks, rotation and safe area from the parent"
   ask: "You call `addChild(child)`, add `child.view` to your view and set its constraints. Which call is still missing?"
   right:
     text: "`child.didMove(toParent: self)`, because UIKit has sent only `willMove`"

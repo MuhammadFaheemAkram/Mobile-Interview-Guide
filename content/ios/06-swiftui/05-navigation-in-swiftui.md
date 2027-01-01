@@ -467,7 +467,7 @@ struct Screen: View {
 }
 ```
 
-It will often work in a quick test and still be wrong. The destination is registered inside a `List` row, which is a lazy container, and it is registered three times for the same type. SwiftUI logs warnings about destinations in lazy containers and duplicates. Whether "Jump" pushes depends on whether a row with the modifier is currently materialised. The fix is to move the single `navigationDestination(for: Int.self)` onto the `List` itself, outside the rows. With that fix, tapping "Jump" builds a stack of two detail screens in one update, animating only the top one, and back goes to "Detail 1" then the list.
+It pushes two screens, but each of them shows only a warning sign instead of "Detail". Tapping a row does nothing at all. The destination is registered inside a `List` row, which is a lazy container, so the stack does not use it, and SwiftUI logs that a navigation destination does not belong there. That is what iOS 26 and 27 do. On older versions it may seem to work while a row is on screen, so don't trust a quick test there. It is also registered three times for the same type. The fix is to move the single `navigationDestination(for: Int.self)` onto the `List` itself, outside the rows. With that fix, tapping "Jump" builds a stack of two detail screens in one update, animating only the top one, and back goes to "Detail 1" then the list.
 
 ## Problem solving
 

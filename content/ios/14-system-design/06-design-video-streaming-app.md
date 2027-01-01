@@ -237,7 +237,7 @@ flowchart LR
 
 - **`PlaybackController` is `@MainActor`**. AVPlayer is designed to be driven from the main thread for UI-facing state, and its KVO and notifications are delivered on whatever queue you ask for; keep them on main for simplicity.
 - **Asset loading uses the async `load(_:)` API** (`try await asset.load(.isPlayable, .duration)`), never the deprecated synchronous properties, which block the calling thread on network I/O.
-- **DRM key handling runs on a private serial queue** that you give to `AVContentKeySession.setDelegate(_:queue:)`. AVFoundation's key request objects are not `Sendable`; keep each request confined to that queue and its own callbacks.
+- **DRM key handling runs on a private serial queue** that you give to `AVContentKeySession.setDelegate(_:queue:)`. The key request objects are `Sendable`, so the task that fetched the license can answer its request directly.
 - **`ResumePositionStore` is an actor**: periodic writes from the player, writes from downloads played offline, and uploads to the server are serialised there.
 - **Downloads use a background `AVAssetDownloadURLSession`** whose delegate runs on a queue you choose; the system runs the transfer outside your process and relaunches the app to deliver completion events.
 - **Image decoding** happens off the main actor and at display size; the decoded bitmap goes to the cell on the main actor.
@@ -480,8 +480,8 @@ final class PlaybackController {
         let item = AVPlayerItem(asset: asset)
         item.preferredPeakBitRate = caps.peakBitRate
         item.preferredMaximumResolution = caps.maxResolution
-        // Seek before playing so segments from 0 are not fetched. No completion handler:
-        // passing one before the item is ready to play raises an exception.
+        // Seek before playing so segments from 0 are not fetched. The nil picks the version that
+        // does not wait: in an async function, plain seek(to:) is the async one.
         item.seek(to: CMTime(seconds: grant.resumeAtSeconds, preferredTimescale: 600),
                   completionHandler: nil)
         player.replaceCurrentItem(with: item)
@@ -511,7 +511,10 @@ final class PlaybackController {
 
     private func observe(titleID: String) {
         statusTask = Task { [weak self, player] in
-            for await status in player.publisher(for: \.timeControlStatus).values {
+            // Without the buffer, `.values` gets only the first value of a KVO publisher.
+            let changes = player.publisher(for: \.timeControlStatus)
+                .buffer(size: 8, prefetch: .byRequest, whenFull: .dropOldest)
+            for await status in changes.values {
                 self?.handle(status)
             }
         }
@@ -674,9 +677,7 @@ final class FairPlayKeyLoader: NSObject, AVContentKeySessionDelegate, @unchecked
     func attach(_ asset: AVURLAsset) { session.addContentKeyRecipient(asset) }
 
     func contentKeySession(_ session: AVContentKeySession,
-                           didProvide keyRequest: AVContentKeyRequest) {
-        // Key requests are not Sendable; this one is used only by its own callbacks.
-        nonisolated(unsafe) let request = keyRequest
+                           didProvide request: AVContentKeyRequest) {
         guard let uri = request.identifier as? String,      // "skd://asset-123"
               let assetID = URL(string: uri)?.host else {
             request.processContentKeyResponseError(KeyError.badIdentifier); return

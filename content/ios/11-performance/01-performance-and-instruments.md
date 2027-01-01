@@ -558,6 +558,7 @@ final class MainThreadWatchdog: @unchecked Sendable {
         var pingSent: Date?
         var reported = false
         var running = false
+        var looping = false   // after stop(), the loop ends at its next tick
     }
 
     init(threshold: TimeInterval = 0.25,
@@ -567,11 +568,12 @@ final class MainThreadWatchdog: @unchecked Sendable {
     }
 
     func start() {
-        let alreadyRunning = state.withLock { state in
-            defer { state.running = true }
-            return state.running
+        let alreadyLooping = state.withLock { state in
+            state.running = true
+            defer { state.looping = true }
+            return state.looping
         }
-        if !alreadyRunning { tick() }   // a second start() must not create a second loop
+        if !alreadyLooping { tick() }   // a second start() must not create a second loop
     }
 
     func stop() {
@@ -579,7 +581,11 @@ final class MainThreadWatchdog: @unchecked Sendable {
     }
 
     private func tick() {
-        guard state.withLock({ $0.running }) else { return }
+        let goesOn = state.withLock { state in
+            state.looping = state.running
+            return state.running
+        }
+        guard goesOn else { return }
         let now = Date()
         state.withLock { $0.pingSent = now; $0.reported = false }
 

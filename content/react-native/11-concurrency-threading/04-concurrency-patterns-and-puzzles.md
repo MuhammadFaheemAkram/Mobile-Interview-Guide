@@ -12,7 +12,7 @@ checked: 2026-12-23
 
 Each puzzle has the code and a collapsed solution with the output and the reason. Cover the solution, say your prediction and your reasoning out loud, then check. The second half of the page covers the concurrency primitives you build by hand in JavaScript, because the language gives you promises and nothing else: a mutex for read-modify-write across `await`, a semaphore for concurrency limits, a serial queue, and a rate limiter.
 
-**Assumptions** unless a puzzle says otherwise: the code runs in a React Native 0.89 app on Hermes (bridgeless, New Architecture), the JS thread is otherwise idle, and React components render without Strict Mode, which in development deliberately renders twice and runs effects twice. Timers fire no earlier than their delay, and timers with the same delay fire in the order they were scheduled.
+**Assumptions** unless a puzzle says otherwise: the code runs in a React Native 0.89 app on Hermes (bridgeless, New Architecture), the JS thread is otherwise idle, and React components render without Strict Mode, which in development deliberately renders twice and runs effects twice. Timers fire no earlier than their delay, and timers with the same delay fire in the order they were scheduled (always so on iOS, not always on Android, see rule 3).
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** the event loop rules here are almost exactly Dart's: `Promise.then` and `queueMicrotask` behave like `scheduleMicrotask` and `Future.value().then`, and `setTimeout(fn, 0)` behaves like `Future(() => ...)` or `Timer.run`. If you can solve Dart's print-order puzzles, the first section will feel familiar. The React section has no Flutter equivalent for batching and state snapshots, so slow down there.
@@ -25,7 +25,7 @@ Eight rules solve almost every puzzle on this page.
 
 **2. After each task, the microtask queue is drained completely.** Microtasks are promise reactions (`.then`, `.catch`, `.finally` callbacks), `await` continuations and `queueMicrotask` callbacks. Microtasks queued while draining are run in the same drain, before any timer or event. An endless chain of microtasks starves everything.
 
-**3. Timers are tasks.** `setTimeout` and `setInterval` callbacks run as separate tasks, after the current task and its microtasks, in order of due time and then scheduling order. The delay is a minimum.
+**3. Timers are tasks.** `setTimeout` and `setInterval` callbacks run as separate tasks, after the current task and its microtasks, in order of due time. Timers that are due together normally keep their scheduling order, but on Android three or more that are due in the same millisecond can swap places. The delay is a minimum.
 
 **4. An `async` function runs synchronously until its first `await`.** Calling it executes its body immediately up to the first `await`, then returns a pending promise. The rest of the function runs later as a microtask, once the awaited value is ready.
 
@@ -103,7 +103,7 @@ React renders parent then child (a parent must render to produce its children). 
 
 ### Q6. Why does Strict Mode run my effects twice, and what should I conclude from it?
 
-In development, Strict Mode mounts every component, runs its effects, simulates an unmount by running the cleanups, then runs the effects again. It does this to surface effects that do not clean up properly: a subscription that is added twice, a request that is not cancelled, a timer that leaks. If your app behaves differently with the double invocation, it will also misbehave when React reuses state in real scenarios, such as `<Activity>` hiding and showing a screen or Fast Refresh.
+In development, Strict Mode mounts a component, runs its effects, simulates an unmount by running the cleanups, then runs the effects again (in React Native this starts with what mounts after the app's first render). It does this to surface effects that do not clean up properly: a subscription that is added twice, a request that is not cancelled, a timer that leaks. If your app behaves differently with the double invocation, it will also misbehave when React reuses state in real scenarios, such as `<Activity>` hiding and showing a screen or Fast Refresh.
 
 The conclusion is never "remove Strict Mode"; it is "make the effect symmetric": whatever setup does, cleanup undoes. It only happens in development, so it costs nothing in production.
 
@@ -141,9 +141,9 @@ Then I test the adversarial orders deliberately: response B before A, failure of
 
 ### Q13. What does "yield to the event loop" mean, and which APIs actually yield in React Native?
 
-Yielding means ending the current task so the event loop can run other tasks (touches, timers, native callbacks) and the rendering step before your work continues. Only scheduling a new task does that: `setTimeout(fn, 0)`, `requestIdleCallback`, a message from native code. Awaiting a resolved promise or calling `queueMicrotask` does not yield, because the microtask queue is drained before the event loop moves on, and in bridgeless React Native `setImmediate` is built on microtasks too, so it does not yield either.
+Yielding means ending the current task so the event loop can run other tasks (touches, timers, native callbacks) and the rendering step before your work continues. Only scheduling a new task does that: `setTimeout(fn, 0)`, `requestIdleCallback`, a message from native code. (On iOS, timers get their turn only when no other task is waiting, so a chain of `requestIdleCallback` steps lets touches through but no timers.) Awaiting a resolved promise or calling `queueMicrotask` does not yield, because the microtask queue is drained before the event loop moves on, and in bridgeless React Native `setImmediate` is built on microtasks too, so it does not yield either.
 
-React yields on your behalf during concurrent rendering (transitions, deferred values): it renders a few milliseconds of components, checks whether something more urgent is waiting, and continues later. That only works between components. A single slow function never yields unless you split it yourself.
+React yields on your behalf during concurrent rendering (transitions, deferred values): it renders component by component, checks in between whether another task is waiting, lets it run and continues later. That only works between components. A single slow function never yields unless you split it yourself.
 
 ### Q14. Why might a child's render log disappear after enabling the React Compiler?
 
@@ -258,7 +258,7 @@ t2
 t3
 ```
 
-After the script, the microtask queue runs `p1`, which schedules `t3` behind the two existing timers. Then the event loop runs `t1` as a task. Its microtask, `p-in-t1`, runs as soon as `t1` finishes, before the next task `t2`. That is the key rule: microtasks run after **every** task, not once per "round". `t3` was scheduled last and runs last.
+After the script, the microtask queue runs `p1`, which schedules `t3` behind the two existing timers. Then the event loop runs `t1` as a task. Its microtask, `p-in-t1`, runs as soon as `t1` finishes, before the next task `t2`. That is the key rule: microtasks run after **every** task, not once per "round". `t3` was scheduled last and runs last. (That is the order iOS prints. In an Android release build `t3` almost always overtakes `t2`, because the native timer queue does not keep the order of timers due in the same millisecond.)
 
 ### Problem 5: The classic `async` ordering question
 
@@ -493,7 +493,7 @@ let 1
 let 2
 ```
 
-`var` creates one function-scoped variable shared by every iteration; by the time the timers run, the loop has finished and `i` is 3. `let` creates a fresh binding per iteration, so each closure captures its own `j`. The same mechanism produces stale state in React: closures capture the variables of the render that created them.
+`var` creates one function-scoped variable shared by every iteration; by the time the timers run, the loop has finished and `i` is 3. `let` creates a fresh binding per iteration, so each closure captures its own `j`. (On Android the timers can fire in a different order when they are due in the same millisecond, see rule 3; what each one prints stays the same.) The same mechanism produces stale state in React: closures capture the variables of the render that created them.
 
 ### Problem 13: A long task delays everything
 
@@ -961,7 +961,7 @@ before
 answer 42
 ```
 
-`runOnUISync` blocks the JS thread until the worklet has run on the UI runtime and returned, so it reads like ordinary synchronous code. The cost is the wait: if the main thread is busy with a heavy frame, the JS thread stalls for that long, and if the main thread is ever synchronously waiting for the JS thread at the same moment, both deadlock. Use it for trivial reads; prefer `runOnUIAsync` for anything else.
+`runOnUISync` blocks the JS thread until the worklet has run on the UI runtime and returned, so it reads like ordinary synchronous code. The cost is the wait: if the UI runtime is busy with another worklet, the JS thread stalls for that long, and if that worklet is synchronously waiting for the JS thread at the same moment, both deadlock. Use it for trivial reads; prefer `runOnUIAsync` for anything else.
 
 ### Problem 31: Ordering within and across worker runtimes
 
@@ -1254,7 +1254,7 @@ Note also that `add` never runs a job synchronously: the job starts in a microta
 
 - **Sync first, then all microtasks, then the next task.** Microtasks queued during the drain run in the same drain; timers wait for all of them.
 - An **`async` function runs synchronously until its first `await`**; a promise **executor** runs synchronously; **`.then` callbacks never** do.
-- **Timers** are new tasks; the delay is a minimum, and same-delay timers fire in scheduling order. A long task or microtask delays all of them.
+- **Timers** are new tasks; the delay is a minimum, and same-delay timers normally fire in scheduling order (on Android three or more can swap places). A long task or microtask delays all of them.
 - `forEach` ignores promises; `Promise.race` and `Promise.all` do not cancel the losers; forgetting `await` turns a thrown error into an unhandled rejection.
 - `setImmediate` is environment-specific (a microtask-based shim in bridgeless React Native); exact thenable-adoption tick counts are not something to rely on.
 - **`setState` schedules**: state is a per-render snapshot, updates are batched per event or task and applied in order, updaters build on the previous update, and closures keep the values of their render.

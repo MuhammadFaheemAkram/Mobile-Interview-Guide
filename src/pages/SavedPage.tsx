@@ -100,7 +100,7 @@ function Row({ entry, onRemove }: { entry: Entry; onRemove: () => void }) {
   const [writing, setWriting] = useState(false);
   return (
     <>
-      <Link to={entry.address} className="group block">
+      <Link to={entry.address} className="group -mb-1.5 -mt-4 block pb-1.5 pt-4">
         <span className="block text-[1.0625rem] font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">
           <InlineCode text={entry.title} />
         </span>

@@ -46,7 +46,7 @@ Interviewers test this topic in three ways:
 | Inheritance | No | No | Single | No |
 | Identity (`===`) | No | No | Yes | Yes |
 | Reference counted | No (but its stored references are) | No (unless `indirect`) | Yes | Yes |
-| Deinitialiser | Only for `~Copyable` structs | Only for `~Copyable` enums | Yes | Yes |
+| Deinitialiser | Only for `~Copyable` structs | No (not even for `~Copyable` enums) | Yes | Yes |
 | Mutation through `let` | Not allowed | Not allowed | Allowed for `var` properties | Allowed inside the actor |
 | Thread safety | Copies are independent | Copies are independent | None by default | State isolated to the actor, access with `await` from outside |
 | Implicit `Sendable` | Yes, if non-public and all stored properties are `Sendable` | Same | Only `final` with immutable `Sendable` state, declared explicitly | Always |

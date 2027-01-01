@@ -83,6 +83,11 @@ android {
     namespace = "com.example.rides"
     compileSdk = flutter.compileSdkVersion
 
+    compileOptions { // Same Java version here and in the kotlin block, or the build fails
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
     defaultConfig {
         applicationId = "com.example.rides"
         minSdk = flutter.minSdkVersion
@@ -122,10 +127,17 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = true   // R8; Flutter already defaults both flags to true
+            // R8; Flutter already defaults both flags to true and adds the default rules,
+            // plus your proguard-rules.pro if that file exists.
+            isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 
@@ -141,14 +153,14 @@ In `AndroidManifest.xml`, `android:label="${appLabel}"` picks up the placeholder
 For each flavor, duplicate the `Debug`, `Release` and `Profile` configurations as `Debug-dev`, `Release-dev`, `Profile-dev`, create a scheme named `dev` that uses them, and set per-configuration build settings. Keeping them in `.xcconfig` files makes diffs reviewable:
 
 ```bash
-# ios/Flutter/dev.xcconfig (included by the Debug-dev, Profile-dev and Release-dev configurations)
+// ios/Flutter/dev.xcconfig (included by the Debug-dev, Profile-dev and Release-dev configurations)
 #include "Generated.xcconfig"
 PRODUCT_BUNDLE_IDENTIFIER = com.example.rides.dev
 APP_DISPLAY_NAME = Rides Dev
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon-dev
 ```
 
-`Info.plist` then uses `$(APP_DISPLAY_NAME)` for `CFBundleDisplayName`. A build phase script copies the right `GoogleService-Info.plist` for the configuration if Firebase is used.
+Flutter's template sets the bundle identifier and the app icon name on the Runner target itself, and a value on the target wins over the file, so delete both there for these configurations. `Info.plist` then uses `$(APP_DISPLAY_NAME)` for `CFBundleDisplayName`. A build phase script copies the right `GoogleService-Info.plist` for the configuration if Firebase is used.
 
 ### Flavor-specific assets
 
@@ -347,7 +359,7 @@ Make configuration impossible to mix. Each flavor has exactly one defines file, 
 
 ### Q11. How do you reduce app size?
 
-Measure first with `flutter build appbundle --analyze-size` (or `apk`/`ipa`) and DevTools' app size tool. Then: ship an App Bundle so Play delivers per-ABI and per-density splits; use `--split-debug-info` to strip symbols; keep R8 and resource shrinking on for Android (Flutter's release default); compress and resize images, prefer vector assets and remove unused ones; keep icon tree shaking on (Flutter subsets icon fonts by default in release); audit plugins that pull large native SDKs; and consider deferred components on Android for rarely used features. Track size per release in CI so growth is visible.
+Measure first with `flutter build appbundle --analyze-size --target-platform android-arm64` (or `flutter build ipa --analyze-size`) and DevTools' app size tool. Then: ship an App Bundle so Play delivers per-ABI and per-density splits; use `--split-debug-info` to strip symbols; keep R8 and resource shrinking on for Android (Flutter's release default); compress and resize images, prefer vector assets and remove unused ones; keep icon tree shaking on (Flutter subsets icon fonts by default in release); audit plugins that pull large native SDKs; and consider deferred components on Android for rarely used features. Track size per release in CI so growth is visible.
 
 ### Q12. What are flavor-specific assets and appFlavor?
 

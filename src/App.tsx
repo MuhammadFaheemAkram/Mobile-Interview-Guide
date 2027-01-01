@@ -1,11 +1,13 @@
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { cases, comparisons, findCase, findComparison, findPath, findPlatform, findSection, findTopic, paths, roundTracks } from './content';
+import { useModal } from './lib/modal';
 import { useRoute } from './lib/router';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { SearchDialog } from './components/SearchDialog';
 import { Footer } from './components/Footer';
 import { CloseIcon } from './components/Icons';
+import { PageGuard } from './components/PageGuard';
 import { HomePage } from './pages/HomePage';
 import { PlatformPage } from './pages/PlatformPage';
 import { SectionPage } from './pages/SectionPage';
@@ -36,7 +38,7 @@ export default function App() {
       if ((event.key === 'k' && (event.metaKey || event.ctrlKey)) || (event.key === '/' && !typing)) {
         event.preventDefault();
         setSearch(true);
-      } else if (event.key === 'Escape') setDrawer(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -75,32 +77,48 @@ export default function App() {
   const focused = route.path === '/today' || route.path === '/mock' || Boolean(exercise) || Boolean(story) || Boolean(platform && ['drill', 'shared', 'mock', 'round'].includes(sectionSlug ?? ''));
   const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound && !focused);
 
+  // The list of topics stands beside the page from 1024 px, so its window closes when the screen gets that wide.
+  const listOpen = hasSidebar && drawer;
+  const closeList = useRef<HTMLButtonElement>(null);
+  useModal(listOpen, () => setDrawer(false), closeList);
+  useEffect(() => {
+    if (!listOpen) return;
+    const wide = window.matchMedia('(min-width: 1024px)');
+    const close = () => setDrawer(false);
+    wide.addEventListener('change', close);
+    return () => wide.removeEventListener('change', close);
+  }, [listOpen]);
+
   return (
     <div className="min-h-screen overflow-x-clip">
-      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-panel focus:px-3 focus:py-2 focus:font-semibold dark:focus:bg-panel-dark">
-        Skip to content
-      </a>
-      <Header platformId={platform?.id} onMenu={hasSidebar ? () => setDrawer(true) : undefined} onSearch={() => setSearch(true)} />
+      <div className="contents" inert={search || listOpen}>
+        <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-panel focus:px-3 focus:py-2 focus:font-semibold dark:focus:bg-panel-dark">
+          Skip to content
+        </a>
+        <Header platformId={platform?.id} onMenu={hasSidebar ? () => setDrawer(true) : undefined} onSearch={() => setSearch(true)} />
 
-      <div className="mx-auto flex max-w-[90rem]">
-        {hasSidebar && platform && (
-          <aside className="no-print sticky top-[var(--header-h)] hidden h-[calc(100vh-var(--header-h))] w-72 shrink-0 border-r border-slate-200 dark:border-slate-800 lg:block">
-            <Sidebar platform={platform} activeSection={sectionSlug} activeTopic={topic?.topic.id} />
-          </aside>
-        )}
-        <div className="min-w-0 flex-1">
-          <main id="main" className="relative min-h-[calc(100dvh-var(--header-h)-8rem)]">
-            <Suspense fallback={<div className="min-h-[70vh]" />}>{page}</Suspense>
-          </main>
-          <Footer quiet={focused} />
+        <div className="site-body mx-auto flex max-w-[90rem]">
+          {hasSidebar && platform && (
+            <aside className="no-print sticky top-[var(--header-h)] hidden h-[calc(100vh-var(--header-h))] w-72 shrink-0 border-r border-slate-200 dark:border-slate-800 lg:block">
+              <Sidebar platform={platform} activeSection={sectionSlug} activeTopic={topic?.topic.id} />
+            </aside>
+          )}
+          <div className="min-w-0 flex-1">
+            <main id="main" className="relative min-h-[calc(100dvh-var(--header-h)-8rem)]">
+              <PageGuard path={route.path}>
+                <Suspense fallback={<div className="min-h-[70vh]" />}>{page}</Suspense>
+              </PageGuard>
+            </main>
+            <Footer quiet={focused} />
+          </div>
         </div>
       </div>
 
-      {hasSidebar && platform && drawer && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+      {platform && listOpen && (
+        <div className="drawer fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
           <div className="absolute inset-0 bg-slate-950/50" onClick={() => setDrawer(false)} />
-          <div className="absolute inset-y-0 left-0 flex w-[86%] max-w-sm flex-col bg-paper shadow-2xl dark:bg-paper-dark">
-            <button type="button" className="icon-button absolute right-2 top-3 z-10" aria-label="Close navigation" onClick={() => setDrawer(false)}>
+          <div className="absolute inset-y-0 left-0 flex w-[86%] max-w-sm flex-col bg-paper pl-[env(safe-area-inset-left)] shadow-2xl dark:bg-paper-dark">
+            <button ref={closeList} type="button" className="icon-button absolute right-2 top-3 z-10" aria-label="Close navigation" onClick={() => setDrawer(false)}>
               <CloseIcon />
             </button>
             <Sidebar platform={platform} activeSection={sectionSlug} activeTopic={topic?.topic.id} onNavigate={() => setDrawer(false)} />

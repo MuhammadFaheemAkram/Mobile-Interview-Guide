@@ -150,7 +150,7 @@ One case deserves a red line in the review. A **dynamic profile** can change the
 
 ## Code examples
 
-The Swift parts follow Apple's documentation of December 2026 and were not compiled.
+The Swift parts follow Apple's documentation of December 2026. They were compiled with Xcode 27.2 and run on a Mac with Apple's model. The part for Apple's server model was only compiled.
 
 ### A proposing tool in Swift
 

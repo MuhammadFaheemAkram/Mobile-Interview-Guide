@@ -80,7 +80,7 @@ Two different knobs, often confused:
 | Affects | Which operation the queue starts next | How fast and how efficiently it runs once started |
 | Does not | Override dependencies, or apply across queues | Change the order of starting |
 
-The queue's `qualityOfService` is the default for operations that do not set their own. An operation's own QoS, when set, takes precedence. As with GCD, QoS is about the user's perception: what the user waits for goes high, prefetching goes low.
+The queue's `qualityOfService` is the default for operations that do not set their own. An operation's own QoS is a minimum: it wins when it is higher than the queue's. A lower one only counts if you leave the queue's `qualityOfService` unset. As with GCD, QoS is about the user's perception: what the user waits for goes high, prefetching goes low.
 
 ### Cancellation is cooperative
 
@@ -399,7 +399,7 @@ Dependencies become sequential `await`s inside each child, the concurrency limit
 > "Cancelling an operation cancels everything that depends on it." It does not. A cancelled operation counts as finished, so its dependents become **ready** and run. Either cancel the whole chain or make each dependent check its inputs.
 
 > [!WARNING]
-> An asynchronous operation that never posts the `isFinished` KVO change, or posts it under the wrong key (`"finished"` instead of `"isFinished"`), stays in the queue forever. Its slot in `maxConcurrentOperationCount` is never freed, its dependents never run, and it leaks. The usual symptom is "the queue stops after N operations", where N is the concurrency limit.
+> An asynchronous operation that never posts the `isFinished` KVO change stays in the queue forever. Its slot in `maxConcurrentOperationCount` is never freed, its dependents never run, and it leaks. The usual symptom is "the queue stops after N operations", where N is the concurrency limit.
 
 > [!TRAP]
 > "I should call `super.start()` in my override." Never. The default `start()` calls `main()` and marks the operation finished when `main()` returns, which is wrong for asynchronous work. It can also throw an exception if the state is not what it expects.
@@ -443,7 +443,7 @@ Output: `B`, `C`, `A`. The queue runs one operation at a time. When the operatio
 
 ### Q5. What is the difference between `queuePriority` and `qualityOfService`?
 
-`queuePriority` affects **which ready operation a queue starts next**. It is a relative ordering among operations in the same queue: `.veryHigh` ready operations start before `.normal` ones. It does not cross queues, does not override dependencies, and has no effect once an operation is running. `qualityOfService` tells the **system** how important the work is: it maps to the GCD QoS classes and drives CPU priority, performance or efficiency cores, I/O priority and energy behaviour while the operation runs. The queue's `qualityOfService` is the default for its operations; an operation's own value takes precedence. In practice you use QoS to express user impact (the image the user tapped is `.userInitiated`, prefetching is `.utility` or `.background`) and `queuePriority` to reorder a backlog, for example bumping visible cells' downloads to `.high` when the user scrolls.
+`queuePriority` affects **which ready operation a queue starts next**. It is a relative ordering among operations in the same queue: `.veryHigh` ready operations start before `.normal` ones. It does not cross queues, does not override dependencies, and has no effect once an operation is running. `qualityOfService` tells the **system** how important the work is: it maps to the GCD QoS classes and drives CPU priority, performance or efficiency cores, I/O priority and energy behaviour while the operation runs. The queue's `qualityOfService` is the default for its operations; an operation's own value wins when it is higher. In practice you use QoS to express user impact (the image the user tapped is `.userInitiated`, prefetching is `.utility` or `.background`) and `queuePriority` to reorder a backlog, for example bumping visible cells' downloads to `.high` when the user scrolls.
 
 ### Q6. How does cancellation work for operations?
 
@@ -459,7 +459,7 @@ Four things. First, **state storage**: keep a private state (ready, executing, f
 
 ### Q9. What happens if an asynchronous operation never posts `isFinished`?
 
-The queue never learns that the operation is done. It keeps the operation retained, keeps counting it towards `maxConcurrentOperationCount`, and never makes its dependents ready. If the limit is 4 and four operations get stuck, the queue stops making progress entirely, with no crash and no log. Everything the stuck operations reference (closures, view models, data) is leaked. The same happens if you post the notification with the wrong key path, such as `"finished"` instead of `"isFinished"`: the getter returns `true` but nobody is told. Debug it by inspecting the queue's operations in the debugger or by logging state transitions. Prevent it with a well-tested base class, an idempotent `finish()`, `defer`-style finishing in every code path, and a unit test that enqueues more operations than the concurrency limit and asserts they all complete.
+The queue never learns that the operation is done. It keeps the operation retained, keeps counting it towards `maxConcurrentOperationCount`, and never makes its dependents ready. If the limit is 4 and four operations get stuck, the queue stops making progress entirely, with no crash and no log. Everything the stuck operations reference (closures, view models, data) is leaked. The same happens if you change the state without the KVO calls: the getter returns `true` but nobody is told. Debug it by inspecting the queue's operations in the debugger or by logging state transitions. Prevent it with a well-tested base class, an idempotent `finish()`, `defer`-style finishing in every code path, and a unit test that enqueues more operations than the concurrency limit and asserts they all complete.
 
 ### Q10. What is `completionBlock`, and why is it not a good place for the next step?
 
@@ -623,20 +623,19 @@ A team reports that their upload queue "stops after three uploads" in production
 
 ```swift
 final class UploadOperation: Operation {
-    var executing = false
-    var finished = false
+    var running = false
+    var done = false
     override var isAsynchronous: Bool { true }
-    override var isExecuting: Bool { executing }
-    override var isFinished: Bool { finished }
+    override var isExecuting: Bool { running }
+    override var isFinished: Bool { done }
 
     override func start() {
         super.start()
-        executing = true
+        running = true
         upload { success in
             if success {
-                self.willChangeValue(forKey: "finished")
-                self.finished = true
-                self.didChangeValue(forKey: "finished")
+                self.running = false
+                self.done = true
             }
         }
     }
@@ -652,12 +651,12 @@ final class UploadOperation: Operation {
 // Bugs:
 // 1. super.start() runs main() (empty) and then marks the operation finished
 //    through the default machinery, racing with the custom state. Never call super.
-// 2. KVO uses "finished" instead of the documented "isFinished", and there is no
-//    KVO at all for "isExecuting". The queue never hears that the operation ended,
-//    so with maxConcurrentOperationCount = 3 the queue stops after three operations.
+// 2. The flags change without KVO: nothing posts "isExecuting" and "isFinished".
+//    The queue never hears that the operation ended, so with
+//    maxConcurrentOperationCount = 3 the queue stops after three operations.
 // 3. On failure nothing marks the operation finished: it is stuck forever.
 // 4. The cancellation check is missing: a cancelled operation must still finish.
-// 5. `executing` and `finished` are plain vars written from a callback thread and
+// 5. `running` and `done` are plain vars written from a callback thread and
 //    read from the queue's threads: a data race.
 //
 // Fix: subclass the AsyncOperation base class shown earlier.

@@ -125,7 +125,7 @@ In Swift 6.2, `nonisolated` on an async function means `nonisolated(nonsending)`
 Isolation is a property of a function, and you can choose the actor at the call site:
 
 - **`isolated` parameters.** `func transfer(_ amount: Int, from account: isolated BankAccount)` runs on `account`'s executor. Inside, you can touch `account`'s state synchronously. It is useful for batching many operations on one actor in a single hop, and for free functions and extensions that need actor access.
-- **`#isolation`.** A default argument `isolation: isolated (any Actor)? = #isolation` captures the caller's actor (or `nil` when the caller is nonisolated), so a generic async helper runs on its caller's actor. Before Swift 6.2 this was the way to write "inherit the caller's isolation"; `nonisolated(nonsending)` now does it by default with approachable concurrency. Many standard library APIs use it, such as `withCheckedContinuation` and `withTaskGroup`, which is why their bodies can touch actor state.
+- **`#isolation`.** A default argument `isolation: isolated (any Actor)? = #isolation` captures the caller's actor (or `nil` when the caller is nonisolated), so a generic async helper runs on its caller's actor. Before Swift 6.2 this was the way to write "inherit the caller's isolation"; `nonisolated(nonsending)` now does it by default with approachable concurrency. Many standard library APIs use one of the two, such as `withTaskGroup` and `withCheckedContinuation`, which is why their bodies can touch actor state.
 - **`@isolated(any)` function types** (SE-0431). A closure of this type carries its isolation with it, readable through `fn.isolation`. `Task.init` and `addTask` take `@isolated(any)` closures, which lets the runtime enqueue a new task directly on the right actor. As a result, tasks created one after another from the same actor start in creation order on that actor.
 
 ### MainActor and global actors
@@ -153,7 +153,7 @@ Ways to get onto the main actor:
 | Waiting | Suspends the task, thread is free | Blocks the thread |
 | Compiler checking | Full isolation and `Sendable` checking | State stored inside a `Mutex` is reachable only through `withLock`; with a separate lock (`NSLock`), correct use is on you |
 | Methods that `await` | Allowed, but the actor is released at each `await` (reentrancy) | Never hold the lock across `await` |
-| Overhead per operation | An actor hop, possibly a thread switch | Tens of nanoseconds uncontended |
+| Overhead per operation | An actor hop, possibly a thread switch | A few nanoseconds uncontended |
 | Composes with async code | Naturally | Only for tiny synchronous sections |
 | Best for | Stateful services with async operations | Synchronous APIs, hot paths, C callbacks, state read by UI synchronously |
 
@@ -465,7 +465,7 @@ Actors solve shared mutable state without data races, with the compiler checking
 
 A class with a separate lock such as `NSLock` gives mutual exclusion too, but nothing checks that every access takes the lock (`Mutex` improves this by storing the state inside the lock), and a lock blocks the calling thread while it waits. An actor suspends the caller instead, freeing the thread. Its methods can also `await`, which must never happen while holding a lock, because the actor is released at each suspension.
 
-The trade-offs run the other way as well. A lock gives a synchronous API and costs tens of nanoseconds; an actor forces callers to be async, costs a hop, and is reentrant at every `await`, so logic must be written to tolerate interleaving. I default to actors for stateful services with async operations and to `Mutex` for small synchronous state such as counters, caches read during cell configuration, or C callback bridges.
+The trade-offs run the other way as well. A lock gives a synchronous API and costs a few nanoseconds; an actor forces callers to be async, costs a hop, and is reentrant at every `await`, so logic must be written to tolerate interleaving. I default to actors for stateful services with async operations and to `Mutex` for small synchronous state such as counters, caches read during cell configuration, or C callback bridges.
 
 ### Q2. How does an actor actually execute code? Does it have a thread?
 
@@ -537,7 +537,7 @@ For async functions, the meaning changed in Swift 6.2: with approachable concurr
 
 An `isolated` parameter makes a function run on the executor of the actor passed in, and gives it synchronous access to that actor's state. `func applyRestock(_ items: [Delivery], to inventory: isolated Inventory)` updates many entries in one hop instead of awaiting each one. It also lets free functions and extensions work with actor state without being members.
 
-`#isolation` is a macro that expands to the caller's actor, or `nil` if the caller is nonisolated. As a default argument, `isolation: isolated (any Actor)? = #isolation` makes a generic async helper run on whatever actor called it, so non-`Sendable` values never cross a boundary. Standard APIs such as `withCheckedContinuation` and `withTaskGroup` use it, which is why their closures can touch your actor's state. Since Swift 6.2, `nonisolated(nonsending)` gives the same behaviour more simply.
+`#isolation` is a macro that expands to the caller's actor, or `nil` if the caller is nonisolated. As a default argument, `isolation: isolated (any Actor)? = #isolation` makes a generic async helper run on whatever actor called it, so non-`Sendable` values never cross a boundary. Standard APIs such as `withTaskGroup` use it, which is why their closures can touch your actor's state. Since Swift 6.2, `nonisolated(nonsending)` gives the same behaviour more simply, and `withCheckedContinuation` uses that in the iOS 27 SDK.
 
 `@isolated(any)` is an attribute on function types. Such a closure carries its isolation, readable as `fn.isolation`. `Task.init` and `addTask` take `@isolated(any)` closures, so the runtime can enqueue a new task directly on the right actor, which makes tasks created in sequence from one actor start in that order.
 

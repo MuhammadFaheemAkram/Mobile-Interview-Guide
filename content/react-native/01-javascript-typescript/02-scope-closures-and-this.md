@@ -123,7 +123,7 @@ Every non-arrow function call receives a hidden `this` value. It is determined b
 | 3. Implicit binding | `obj.fn()` | `obj`, the object before the dot at the moment of the call |
 | 4. Default binding | `fn()` | `undefined` in strict mode, `globalThis` in sloppy mode |
 
-ES modules and class bodies are always strict, and Metro-bundled app code comes from modules, so in practice the default binding is `undefined`, and calling a method that uses `this` without a receiver throws `TypeError: Cannot read property 'x' of undefined` (Hermes' wording).
+Class bodies are always strict, and so are ES modules in an Expo app, so there the default binding is `undefined`, and calling a method that uses `this` without a receiver throws `TypeError: Cannot read property 'x' of undefined` (Hermes' wording). The Babel preset of a bare React Native app leaves strict mode out of modules, so outside classes the default binding is the global object there, and the same call fails silently.
 
 Implicit binding is **lost** whenever the function is separated from the object before being called:
 
@@ -431,7 +431,7 @@ for (var i = 0; i < 3; i++) {
 
 It prints `3`, `3`, `3`. `var` creates one function-scoped `i`. The loop finishes synchronously, leaving `i` at `3`, and only then do the timer callbacks run; all three closures reference the same binding and read `3`.
 
-The fix is `let i`: the specification creates a fresh binding for each iteration and copies the value forward, so each callback captures its own `i` and it prints `0 1 2`. The pre-2015 fix was an immediately invoked function that took `i` as a parameter, which creates a new scope per iteration. Dart's `for` loop behaves like `let` here, so a Dart engineer's intuition is correct for `let` and wrong for `var`.
+The fix is `let i`: the specification creates a fresh binding for each iteration and copies the value forward, so each callback captures its own `i` and it prints `0 1 2` (on an Android device `1` and `2` can swap, because the three timers are due in the same millisecond). The pre-2015 fix was an immediately invoked function that took `i` as a parameter, which creates a new scope per iteration. Dart's `for` loop behaves like `let` here, so a Dart engineer's intuition is correct for `let` and wrong for `var`.
 
 ### Q6. Do closures capture values or variables?
 

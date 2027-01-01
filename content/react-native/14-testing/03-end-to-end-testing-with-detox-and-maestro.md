@@ -29,7 +29,7 @@ Interviewers ask about E2E testing to see whether you understand **why E2E tests
 | App changes | Test build includes the Detox native library | None; any build that can be installed |
 | How it waits | Knows when the app is busy (network, timers, animations, JS thread) and acts when idle | Polls the screen until the element appears or a timeout passes |
 | Speed per step | Fast, no fixed waits | Fast when elements appear quickly; tolerant waits add time on failure |
-| Typical flakiness source | App that never becomes idle (looping animations, polling, websockets) | Elements that appear and disappear, timing between screens |
+| Typical flakiness source | App that never becomes idle (looping animations, polling, long-lived requests) | Elements that appear and disappear, timing between screens |
 | Test language | JavaScript or TypeScript with Jest | YAML (with optional JavaScript) |
 | Platforms | React Native on iOS simulators and Android emulators or devices | Any app framework; Android, iOS and web |
 
@@ -64,7 +64,7 @@ sequenceDiagram
 - animations,
 - the React Native JavaScript thread and its pending work, and the UI updates React Native is about to apply.
 
-When the app is idle, the action runs. That removes the need for `sleep(2000)` and is why well-behaved Detox suites can be fast and stable. The flip side: if the app **never** becomes idle (an infinite shimmer animation, a `setTimeout` of a second that keeps re-arming itself, back-to-back polling requests, a long poll or websocket, a Lottie loop) Detox waits until it times out, and the test fails with a "the app is busy" report listing what is pending.
+When the app is idle, the action runs. That removes the need for `sleep(2000)` and is why well-behaved Detox suites can be fast and stable. The flip side: if the app **never** becomes idle (an infinite shimmer animation, a `setTimeout` of a second that keeps re-arming itself, back-to-back polling requests, a long poll, a Lottie loop) Detox waits until it times out, and the test fails with a "the app is busy" report listing what is pending.
 
 Detox's README states full New Architecture compatibility for React Native 0.77 to 0.84 at the time of its latest releases. Because synchronisation hooks into React Native internals, Detox support for a new React Native minor can lag by a release or two; check its compatibility notes before upgrading React Native in a project with a large Detox suite.
 
@@ -196,7 +196,7 @@ npx detox test --configuration ios.sim.release --cleanup
 
 Prefer **release builds** for E2E in CI: the JavaScript bundle is embedded, Hermes bytecode is used, there is no Metro dependency and no dev menu or LogBox overlays, and you test what ships. Debug builds are handy locally for fast iteration.
 
-On Android, Detox also needs a small instrumentation test class in `android/app/src/androidTest` and Gradle settings (`testBuildType`, `testInstrumentationRunner`), described in the Detox setup guide. Expo projects add these during prebuild with the `@config-plugins/detox` config plugin.
+On Android, Detox also needs a small instrumentation test class in `android/app/src/androidTest` and Gradle settings (`testBuildType`, `testInstrumentationRunner`), described in the Detox setup guide. Expo projects can add these during prebuild with a community config plugin such as `expo-detox-config-plugin`; the older `@config-plugins/detox` stopped at SDK 53.
 
 ### A Detox spec
 
@@ -481,7 +481,7 @@ The `e2e-test` profile in `eas.json` sets `"android": { "buildType": "apk" }` an
 > "The test is flaky, so I added `await new Promise(r => setTimeout(r, 3000))`." Fixed sleeps are either too short on a slow CI machine or waste time on a fast one. In Detox, rely on synchronisation and `waitFor(...).withTimeout(...)`; in Maestro, rely on its polling and `extendedWaitUntil`. Find out what the test is actually waiting for.
 
 > [!TRAP]
-> "Detox hangs and then times out with the app busy." Something keeps the app from becoming idle: a looping animation (skeleton shimmer, Lottie), constant polling requests, a short `setTimeout` that keeps re-arming, a long-lived request, or a websocket. Read Detox's busy-resources report, then fix the app under test (pause loops with a launch argument), blacklist URLs with `device.setURLBlacklist`, or as a last resort disable synchronisation around that step.
+> "Detox hangs and then times out with the app busy." Something keeps the app from becoming idle: a looping animation (skeleton shimmer, Lottie), constant polling requests, a short `setTimeout` that keeps re-arming, or a long-lived request such as a long poll. Read Detox's busy-resources report, then fix the app under test (pause loops with a launch argument), blacklist URLs with `device.setURLBlacklist`, or as a last resort disable synchronisation around that step.
 
 > [!WARNING]
 > Tests that depend on each other's leftovers (test 2 assumes test 1 logged in) break when run in parallel, sharded, retried or reordered. Each test or flow must set up its own state: fresh install or `clearState`, its own account created through a test API, its own data.
@@ -521,9 +521,9 @@ Trade-offs: gray-box gives precise, fast synchronisation and deeper control (rel
 
 Every Detox action and expectation is sent to the client inside the app, which waits for idle before executing. "Idle" means no tracked activity: no in-flight network requests, no pending main queue or dispatch work, no `setTimeout` due within 1.5 seconds, no running animations, nothing pending on the React Native JavaScript side, and no UI updates queued from React. When everything is quiet, it performs the action and reports back.
 
-It goes wrong in two ways. First, the app **never** becomes idle: an infinite animation, back-to-back polling requests, a long poll or websocket, a third-party SDK sending analytics in a loop. Detox waits until the timeout and reports which resources were busy. Fixes, in order of preference: make the app quiet under test (launch argument that disables loops and analytics), blacklist URLs with `device.setURLBlacklist`, and only then `disableSynchronization()` around the specific step, using `waitFor(...).withTimeout(...)` while it is off.
+It goes wrong in two ways. First, the app **never** becomes idle: an infinite animation, back-to-back polling requests, a long poll, a third-party SDK sending analytics in a loop. Detox waits until the timeout and reports which resources were busy. Fixes, in order of preference: make the app quiet under test (launch argument that disables loops and analytics), blacklist URLs with `device.setURLBlacklist`, and only then `disableSynchronization()` around the specific step, using `waitFor(...).withTimeout(...)` while it is off.
 
-Second, the app is idle but **not done**: the work that matters is not tracked, for example a `setInterval` or a timer longer than 1.5 seconds, a queued background task, or native work Detox does not see. Then an explicit `waitFor` on the expected UI is the fix.
+Second, the app is idle but **not done**: the work that matters is not tracked, for example a `setInterval` or a timer longer than 1.5 seconds, a message expected over a websocket (Detox does not see React Native's websockets), a queued background task, or native work Detox does not see. Then an explicit `waitFor` on the expected UI is the fix.
 
 ### Q4. How does Maestro decide when to act, and why are Maestro flows often less flaky out of the box?
 
@@ -538,7 +538,7 @@ The limits: Maestro cannot know about work that is not visible, so "wait until t
 I would ask what matters most for this team and app:
 
 - **Who writes the tests?** If QA engineers without TypeScript experience will own E2E, Maestro's YAML and Studio are far more approachable. If developers own them alongside features, Detox's TypeScript, shared constants and IDE support fit well.
-- **App behaviour**: an app with continuous animations, maps, live tracking or websockets fights Detox synchronisation constantly; Maestro is indifferent to it.
+- **App behaviour**: an app with continuous animations, maps or live tracking fights Detox synchronisation constantly; Maestro is indifferent to it.
 - **Scope**: if flows involve system UI (permission dialogs, notifications, the browser for OAuth, another app), Maestro handles them; Detox is mostly limited to the app.
 - **Frameworks**: a company with React Native, Flutter and native apps can standardise on Maestro.
 - **Speed and control**: Detox can reload the JS bundle between tests and control the app precisely, which makes large suites fast. Maestro's per-flow app relaunches cost more time.
@@ -718,20 +718,23 @@ tags:
 - tapOn: "Get started"
 - tapOn:
     id: "permissions.enableLocation"
+- tapOn:
+    text: "Don.t allow" # Android still asks; iOS does not. The dot matches the typographic apostrophe
+    optional: true
 - assertVisible: "Location is off"
 - assertVisible:
     id: "permissions.openSettings"
 ```
 
-Points to mention: matching the system dialog text is inherently brittle across OS versions and languages, so the flow pins the device language in CI, marks the dialog tap optional, and asserts on the app's own outcome. The deny path is set up through launch permissions rather than tapping "Don't allow", which is more deterministic. Text matching in Maestro accepts regular expressions, which the `|` relies on.
+Points to mention: matching the system dialog text is inherently brittle across OS versions and languages, so the flow pins the device language in CI, marks the dialog tap optional, and asserts on the app's own outcome. The deny path is set up through launch permissions: on iOS no dialog appears any more, but on Android `deny` only revokes the permission, so the app's request still opens the dialog and the flow has to decline it. Text matching in Maestro accepts regular expressions, which the `|` relies on.
 
 ### Problem 2: Diagnose a Detox timeout
 
-A Detox test fails on CI with a timeout on `await element(by.id('feed.firstPost')).tap()`. The report says the app was busy: one network request to `wss://realtime.example.com` and a 1000 ms `setTimeout` from a `usePolling` hook that re-arms itself every time it fires. Locally on a fast Mac it sometimes passes. What is happening, and how do you fix it properly?
+A Detox test fails on CI with a timeout on `await element(by.id('feed.firstPost')).tap()`. The report says the app was busy: one network request to `https://realtime.example.com/poll` and a 1000 ms `setTimeout` from a `usePolling` hook that re-arms itself every time it fires. Locally on a fast Mac it sometimes passes. What is happening, and how do you fix it properly?
 
 #### Solution
 
-What is happening: the feed screen opens a websocket for live updates and keeps a one-second timer going (a "time ago" label refresher or a polling fallback). Detox ignores `setInterval`, but it does track every `setTimeout` of up to 1.5 seconds, so a chain of them is always pending. With the open connection, the app is **never idle**. Locally it sometimes passes because of timing: a brief window before the socket opens or between two timers. On CI it never quite gets there.
+What is happening: the feed screen holds a long poll open for live updates and keeps a one-second timer going (a "time ago" label refresher or a polling fallback). Detox ignores `setInterval`, but it does track every `setTimeout` of up to 1.5 seconds, so a chain of them is always pending. With the open request, the app is **never idle**. Locally it sometimes passes because of timing: a brief window before the request starts or between two timers. On CI it never quite gets there.
 
 Fixes, best first:
 

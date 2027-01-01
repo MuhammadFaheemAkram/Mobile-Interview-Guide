@@ -77,7 +77,7 @@ flowchart TD
 ```
 
 - **Dynamic resolution** lets a class add an implementation lazily with `class_addMethod`. Core Data uses this idea for `@dynamic` properties.
-- **Fast forwarding**, `forwardingTargetForSelector:`, redirects the message to another object with almost no overhead. Good for wrappers and composition.
+- **Fast forwarding**, `forwardingTargetForSelector:`, redirects the message to another object, an order of magnitude faster than full forwarding. Good for wrappers and composition.
 - **Full forwarding** packages the call into an `NSInvocation` (target, selector, arguments, return value) that you can inspect, modify, send to several targets or drop. It is slow but maximally flexible: proxies, multicast delegates and mocking libraries use it.
 - `NSProxy` is a root class designed for this: it implements almost nothing, so nearly every message goes through forwarding.
 
@@ -406,7 +406,7 @@ Because a `SEL` has no type, two unrelated classes declaring the same selector w
 The runtime gives it three chances before crashing:
 
 1. **Dynamic method resolution**: `+resolveInstanceMethod:` (or `+resolveClassMethod:`) is called. If it adds an implementation with `class_addMethod` and returns `YES`, the lookup is retried.
-2. **Fast forwarding**: `-forwardingTargetForSelector:`. Returning another object resends the same message to it, almost as cheaply as a normal send.
+2. **Fast forwarding**: `-forwardingTargetForSelector:`. Returning another object resends the same message to it. This is slower than a normal send, but still cheap.
 3. **Full forwarding**: `-methodSignatureForSelector:` must return a signature, then `-forwardInvocation:` receives an `NSInvocation` it can inspect, modify, redirect, send to many targets, or swallow.
 4. If none of these handles it, `-doesNotRecognizeSelector:` raises `NSInvalidArgumentException` with "unrecognized selector sent to instance".
 
@@ -414,7 +414,7 @@ Real uses: `@dynamic` accessors (resolution), wrappers that expose an inner obje
 
 ### Q5. When would you use `forwardingTargetForSelector:` instead of `forwardInvocation:`?
 
-Use `forwardingTargetForSelector:` when the whole message should go unchanged to exactly one other object, for example a decorator that adds a few methods and passes everything else to the wrapped object. The runtime just resends the message to the returned object; no `NSInvocation` is created, so the cost is close to a normal message send.
+Use `forwardingTargetForSelector:` when the whole message should go unchanged to exactly one other object, for example a decorator that adds a few methods and passes everything else to the wrapped object. The runtime just resends the message to the returned object; no `NSInvocation` is created, so it costs far less than full forwarding.
 
 Use `forwardInvocation:` when you need to do something with the call itself: send it to several targets (multicast delegate), change arguments, record it (undo, mocking), delay it to another thread, or decide per call whether to drop it. The price is building an `NSInvocation` and a method signature for every call, which is an order of magnitude slower, and you must implement `methodSignatureForSelector:` correctly or the forward fails. `NSProxy` subclasses typically implement full forwarding for everything.
 
@@ -573,7 +573,7 @@ self.timer = [NSTimer scheduledTimerWithTimeInterval:1.0
 // dealloc can now run, and should call [self.timer invalidate].
 ```
 
-The timer retains the proxy, the proxy holds the controller weakly, so the controller can be deallocated and invalidate the timer. When the target is alive, `forwardingTargetForSelector:` makes the forward nearly free. When it is `nil`, `forwardingTargetForSelector:` returns `nil`, so the runtime falls back to full forwarding, which returns a harmless dummy signature and drops the call instead of crashing.
+The timer retains the proxy, the proxy holds the controller weakly, so the controller can be deallocated and invalidate the timer. When the target is alive, `forwardingTargetForSelector:` keeps the forward cheap. When it is `nil`, `forwardingTargetForSelector:` returns `nil`, so the runtime falls back to full forwarding, which returns a harmless dummy signature and drops the call instead of crashing.
 
 ### Problem 2: Implement a minimal KVO by hand
 

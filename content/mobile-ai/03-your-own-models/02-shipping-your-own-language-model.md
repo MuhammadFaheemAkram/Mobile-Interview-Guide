@@ -175,7 +175,7 @@ Send "disabled after two lost loads" as an event with device type and model vers
 
 ### Loading in the app
 
-The Kotlin and Swift parts follow the official documentation of December 2026 and were not compiled. `initialize()` can take up to 10 seconds according to Google, so it never runs on the main thread.
+The Kotlin and Swift parts follow the official documentation of December 2026. They were compiled with the real libraries, but not run with a model. `initialize()` can take up to 10 seconds according to Google, so it never runs on the main thread.
 
 ```kotlin
 suspend fun open(file: File, cache: File): Engine? =

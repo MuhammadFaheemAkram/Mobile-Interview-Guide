@@ -60,7 +60,7 @@ function TrackRow({ platform, result }: { platform: Platform; result: ReturnType
       <ReadinessRing score={result.score} size={72} />
       <div className="min-w-0">
         <h3 className="text-lg font-semibold leading-snug text-slate-900 dark:text-slate-100">
-          <Link to={`/${platform.id}`} className="hover:text-brand-700 dark:hover:text-brand-300">
+          <Link to={`/${platform.id}`} className="tap hover:text-brand-700 dark:hover:text-brand-300">
             {platform.name}
           </Link>
         </h3>
@@ -85,7 +85,7 @@ function TrackRow({ platform, result }: { platform: Platform; result: ReturnType
           </p>
         ) : (
           <p className="mt-3">
-            <Link to={`/${platform.id}/drill`} className="text-link">
+            <Link to={`/${platform.id}/drill`} className="text-link tap">
               Quick drill
             </Link>
           </p>

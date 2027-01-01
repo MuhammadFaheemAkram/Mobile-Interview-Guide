@@ -48,7 +48,7 @@ Some terminations produce no report a third-party SDK can catch: watchdog kills 
 | --- | --- | --- |
 | Exception Type | `EXC_BAD_ACCESS (SIGSEGV)` | Category of failure |
 | Exception Codes | `KERN_INVALID_ADDRESS at 0x0000000000000010` | For bad access: the faulting address; near zero means a nil-ish pointer plus offset |
-| Termination Reason | `FRONTBOARD 0x8badf00d` | Who killed the process and why |
+| Termination Reason | `FRONTBOARD 2343432205` (`0x8badf00d`) | Who killed the process and why |
 | Triggered by Thread | `0` | Thread 0 is the main thread |
 | Last Exception Backtrace | Frames inside `-[NSArray objectAtIndex:]` | For uncaught Objective-C exceptions: where it was thrown |
 | Binary Images | `0x104b28000 - ... Rides arm64 <uuid>` | Which dSYM is needed to symbolicate |
@@ -57,9 +57,9 @@ Some terminations produce no report a third-party SDK can catch: watchdog kills 
 
 | Type | Typical cause in iOS apps |
 | --- | --- |
-| `EXC_BREAKPOINT (SIGTRAP)` | Swift runtime trap: force unwrap of `nil`, array index out of range, integer overflow, failed `as!`, `fatalError`, `preconditionFailure`, misuse of libdispatch |
+| `EXC_BREAKPOINT (SIGTRAP)` | Swift runtime trap: force unwrap of `nil`, array index out of range, integer overflow, `fatalError`, `preconditionFailure`, misuse of libdispatch |
 | `EXC_BAD_ACCESS (SIGSEGV or SIGBUS)` | Invalid memory: use after free via `unowned(unsafe)` or unsafe pointers, data races corrupting objects, Objective-C messages to deallocated objects, stack overflow from deep recursion |
-| `EXC_CRASH (SIGABRT)` | `abort()`: uncaught `NSException` (`NSInvalidArgumentException`, `NSInternalInconsistencyException` from table or collection view batch updates), C++ exceptions, reading a Swift `unowned` reference after deallocation, failed assertions in system frameworks |
+| `EXC_CRASH (SIGABRT)` | `abort()`: uncaught `NSException` (`NSInvalidArgumentException`, `NSInternalInconsistencyException` from table or collection view batch updates), C++ exceptions, a failed Swift `as!`, reading a Swift `unowned` reference after deallocation, failed assertions in system frameworks |
 | `EXC_CRASH (SIGKILL)` with `0x8badf00d` | **Watchdog**: the main thread did not respond in time during launch, scene creation, backgrounding or foregrounding |
 | `0xdead10cc` | App suspended while holding a file lock or SQLite lock on a file in a **shared App Group container** |
 | `0xc00010ff` | Killed for thermal reasons |
@@ -379,7 +379,7 @@ The faulting thread raises a Mach exception in the kernel, such as `EXC_BAD_ACCE
 
 `EXC_BAD_ACCESS` means the CPU tried to access memory it could not: an address that is unmapped or not allowed. Typical causes are use after free (an `unowned(unsafe)` reference, unsafe pointer misuse, a message to a deallocated Objective-C object), data races corrupting memory, and stack overflow. The exception codes include the faulting address, and an address close to zero hints at a nil base pointer plus an offset.
 
-`EXC_BREAKPOINT` on arm64 means the code executed a trap instruction on purpose. Swift inserts these for runtime checks: force unwrapping `nil`, index out of range, arithmetic overflow, failed `as!` and `fatalError`. (Reading an `unowned` reference after its object died also stops the app on purpose, but through `abort()`, so it shows as `SIGABRT`.) So it is usually a precondition failure with a clear message in the report, not memory corruption.
+`EXC_BREAKPOINT` on arm64 means the code executed a trap instruction on purpose. Swift inserts these for runtime checks: force unwrapping `nil`, index out of range, arithmetic overflow and `fatalError`. (A failed `as!`, or reading an `unowned` reference after its object died, also stops the app on purpose, but through `abort()`, so it shows as `SIGABRT`.) So it is usually a precondition failure with a clear message in the report, not memory corruption.
 
 ### Q3. What is 0x8badf00d and how do you fix it?
 

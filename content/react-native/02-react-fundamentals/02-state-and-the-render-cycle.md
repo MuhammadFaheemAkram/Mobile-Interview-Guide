@@ -56,7 +56,7 @@ flowchart LR
 1. **Trigger.** Something schedules work: the initial `AppRegistry` render, a state setter, a `useSyncExternalStore` subscription, or a context value change. The setter adds an update object to that hook's queue, gives it a priority (a **lane**, covered in the reconciliation topic), and marks the fiber and its ancestors as having pending work. Nothing renders yet.
 2. **Render.** React walks the tree from the root, skipping subtrees with no pending work, and calls each component that needs to render. For each `useState`, it processes the queued updates to compute the new value. The output is a new tree of fibers marked with what changed. This phase is **pure** and **interruptible** for non-urgent updates: React can pause it, throw it away and start again. Nothing is visible yet.
 3. **Commit.** React applies the changes in one synchronous pass. In React Native, the host changes become a new immutable **shadow tree** in Fabric's C++ layer, which Yoga lays out. Refs are attached and layout effects (`useLayoutEffect`) run here.
-4. **Mount.** Fabric diffs the new shadow tree against the previously mounted one and sends the minimal set of view operations to the **UI thread**, which updates the native views. Then the user sees the change. Passive effects (`useEffect`) usually run after that, without blocking the frame; for an update caused by a discrete event such as a press, React may run them right at the end of the commit.
+4. **Mount.** Fabric diffs the new shadow tree against the previously mounted one (on iOS on the main thread, on Android currently on the thread that committed), and the **UI thread** applies the minimal set of view operations to the native views. Then the user sees the change. Passive effects (`useEffect`) usually run after that, without blocking the frame; for an update caused by a discrete event such as a press, React may run them right at the end of the commit.
 
 Two consequences matter in interviews: "render" does not mean "touched native views" (a render that produces the same output changes nothing on screen), and calling a component is cheap compared with creating native views, which is why React is comfortable re-rendering often.
 
@@ -239,7 +239,7 @@ When the app is wrapped in `<StrictMode>`, React in development:
 - Calls `useState`, `useMemo` and `useReducer` initialisers and updater functions twice.
 - Runs every effect's setup, cleanup and setup again on mount (covered in the useEffect topic).
 
-In React 19, during the second render `useMemo` and `useCallback` reuse the result of the first, so expensive memoised work is not repeated. None of this happens in production builds. If a counter jumps by two in development, the code is impure: typically a mutation inside an updater (`setCart((c) => { c.items.push(x); return { ...c }; })`) that runs twice on the same array.
+In React 19, the second render reuses the `useMemo` and `useCallback` results of the first, so their identity stays the same. The work is still done twice: in Strict Mode `useMemo` calls its calculation two times and keeps one result. None of this happens in production builds. If a counter jumps by two in development, the code is impure: typically a mutation inside an updater (`setCart((c) => { c.items.push(x); return { ...c }; })`) that runs twice on the same array.
 
 ## Code examples
 
@@ -417,7 +417,7 @@ Both calls read `count` from the snapshot of the render that created this handle
 
 Render is React calling your components to compute the new tree. It is pure, can run more than once and, for non-urgent updates, can be paused and discarded. It produces a work-in-progress fiber tree with flags for what changed. Nothing on screen changes during render.
 
-Commit is React applying those changes in one synchronous pass: running cleanups, updating host nodes, attaching refs, running layout effects. In React Native, the host updates go to Fabric, which builds a new immutable shadow tree in C++, runs Yoga layout, diffs it against the mounted tree and sends view mutations to the UI thread, where native views are created, updated or removed. Then the user sees it, and passive effects run afterwards.
+Commit is React applying those changes in one synchronous pass: running cleanups, updating host nodes, attaching refs, running layout effects. In React Native, the host updates go to Fabric, which builds a new immutable shadow tree in C++, runs Yoga layout and diffs it against the mounted tree; the UI thread then applies the view mutations, so native views are created, updated or removed. Then the user sees it, and passive effects run afterwards.
 
 So a component can render without anything changing on screen, if it returns the same output. That is why "it re-rendered" is not automatically a performance problem: the cost is JavaScript work, not native view work, unless the subtree is large or the render is expensive.
 

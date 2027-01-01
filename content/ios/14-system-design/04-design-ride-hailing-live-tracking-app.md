@@ -762,8 +762,11 @@ final class TripLiveActivityController {
     }
 
     func end(with final: TripActivityAttributes.ContentState) async {
-        await activity?.end(ActivityContent(state: final, staleDate: nil),
-                            dismissalPolicy: .after(.now.addingTimeInterval(15 * 60)))
+        // Activity is not Sendable: end a fresh reference to it, not the stored one.
+        for running in Activity<TripActivityAttributes>.activities where running.id == activity?.id {
+            await running.end(ActivityContent(state: final, staleDate: nil),
+                              dismissalPolicy: .after(.now.addingTimeInterval(15 * 60)))
+        }
         tokenTask?.cancel()
         activity = nil
     }

@@ -168,6 +168,7 @@ Key techniques:
 ```typescript
 // test/nativeMocks.ts: imported once from jest.setup.ts
 import 'react-native-gesture-handler/jestSetup';
+import type { Spec } from '@/specs/NativeBiometrics';
 
 // Library-provided mocks: they track the library's real API.
 jest.mock('react-native-safe-area-context', () =>
@@ -180,7 +181,7 @@ jest.mock('@/specs/NativeBiometrics', () => ({
   default: {
     isAvailable: jest.fn(async () => true),
     authenticate: jest.fn(async () => ({ success: true })),
-  } satisfies import('@/specs/NativeBiometrics').Spec,
+  } satisfies Spec,
 }));
 
 // Storage: a fake with real behaviour rather than a call recorder.
@@ -670,7 +671,7 @@ module.exports = {
 - **Mocking 140 modules including our own hooks** means tests check a fantasy app. Mocks belong at boundaries only.
 - Putting mocks in `setupFiles` means they run before the test framework is installed; mocks and global hooks that need `expect` or `beforeEach` belong in `setupFilesAfterEnv`.
 - A **30-second default timeout** hides slow and hanging tests; a test that needs 30 seconds is usually waiting on something real (timers, network) that should be faked.
-- No `--ci` flag, so missing snapshots are written silently in CI.
+- No `--ci` flag. Jest switches it on by itself only where it recognises the CI system; anywhere else missing snapshots are written silently.
 - No `restoreMocks` or `clearMocks`, so spies leak between tests.
 
 Fixed: remove `|| true`, add `--ci`, keep the default timeout (or a modest one), move setup into `setupFilesAfterEnv`, shrink mocks to boundaries, enable `restoreMocks`, and add coverage thresholds for the critical areas.
@@ -760,6 +761,10 @@ const TRANSFORM_PACKAGES = [
   'react-native-gesture-handler',
   'react-native-safe-area-context',
   'react-native-screens',
+  // MSW 2 uses these, and they ship only ES modules.
+  'rettime',
+  'until-async',
+  '@open-draft',
 ].join('|');
 
 /** @param {string} packageDir @returns {import('jest').Config} */
@@ -767,8 +772,13 @@ module.exports = (packageDir) => ({
   rootDir: packageDir,
   preset: '@react-native/jest-preset',
   setupFilesAfterEnv: [path.join(__dirname, 'setup.ts')],
+  transform: { '^.+\\.mjs$': 'babel-jest' },
   transformIgnorePatterns: [`node_modules/(?!(${TRANSFORM_PACKAGES})/)`],
-  moduleNameMapper: { '^@/(.*)$': '<rootDir>/src/$1' },
+  moduleNameMapper: {
+    '^@/(.*)$': '<rootDir>/src/$1',
+    // MSW closes this entry for the react-native condition, so point at the file.
+    '^msw/node$': path.join(path.dirname(require.resolve('msw/package.json')), 'lib/node/index.js'),
+  },
   clearMocks: true,
   restoreMocks: true,
   testPathIgnorePatterns: ['/node_modules/', '/e2e/', '\\.quarantine\\.test\\.tsx?$'],
@@ -804,7 +814,7 @@ beforeEach(() => {
 module.exports = require('../../tooling/jest/base.config')(__dirname);
 ```
 
-Points to explain: the allowlist is in one place, so adding a library is a one-line change for every package; `restoreMocks` and the `console.error` rule remove the two biggest sources of silent test rot; and because `setup.ts` imports the native mock registry from the shared package, mocks are reviewed once and updated once during React Native upgrades. If the shared MSW server is on MSW 3, the allowlist also needs the ESM-only `msw` packages, or the team pins MSW 2 for Jest.
+Points to explain: the allowlist is in one place, so adding a library is a one-line change for every package; `restoreMocks` and the `console.error` rule remove the two biggest sources of silent test rot; and because `setup.ts` imports the native mock registry from the shared package, mocks are reviewed once and updated once during React Native upgrades. The three MSW settings are for MSW 2. If the shared MSW server is on MSW 3, the allowlist also needs the ESM-only `msw` packages, or the team pins MSW 2 for Jest.
 
 ## Recap
 

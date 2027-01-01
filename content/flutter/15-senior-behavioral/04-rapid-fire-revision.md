@@ -440,7 +440,7 @@ It gives a subtree its own layer, so repainting it does not repaint its neighbou
 
 ### Q97. Why is Opacity expensive and what to use instead?
 
-An `Opacity` widget with a value between 0 and 1 can force an offscreen `saveLayer`. For simple shapes, put the alpha in the colour, which avoids it. For animation use `FadeTransition` or `AnimatedOpacity`: they save rebuilds and repaints, though not the offscreen pass.
+An `Opacity` widget with a value between 0 and 1 can force an offscreen `saveLayer`. For simple shapes, put the alpha in the colour, which avoids it. For animation use `FadeTransition` or `AnimatedOpacity`: they save rebuilds, though not the offscreen pass.
 
 ### Q98. What are common memory leaks?
 

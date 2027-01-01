@@ -543,6 +543,7 @@ final class FeedModel {
             do {
                 let page = try await service.page(after: cursor)
                 guard current == generation else { return }
+                if cursor == nil { items = []; seenIDs = [] } // Retry after a failed refresh starts over.
                 append(page)
             } catch {
                 guard current == generation, !Task.isCancelled else { return }
@@ -1008,6 +1009,7 @@ struct CountdownView: View {
                 .font(.system(.largeTitle, design: .rounded, weight: .semibold))
                 .monospacedDigit()
                 .contentTransition(.numericText(countsDown: true))
+                .animation(.default, value: model.display) // The transition needs an animation.
                 .accessibilityLabel("Time remaining")
                 .accessibilityValue(model.display)
             HStack {

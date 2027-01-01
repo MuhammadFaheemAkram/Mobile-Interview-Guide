@@ -269,8 +269,8 @@ final class SettingsViewController: UIViewController {
             do {
                 try await settingsService.save(currentSettings())
                 showSavedBanner() // already on the main actor, no hop needed
-            } catch is CancellationError {
-                // ignore
+            } catch where Task.isCancelled {
+                // Replaced by a newer save. URLSession throws URLError(.cancelled) then.
             } catch {
                 showError(error)
             }

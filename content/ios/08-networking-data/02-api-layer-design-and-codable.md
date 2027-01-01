@@ -319,8 +319,9 @@ final class APIClient: Sendable {
             guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
             return (data, http)
         }
-        // First middleware in the array is the outermost layer.
-        self.chain = middleware.reversed().reduce(transport) { next, layer in
+        // First middleware in the array is the outermost layer. (`next` has its type written out because
+        // Swift 5 mode with the main actor by default, a new app project, can't work it out.)
+        self.chain = middleware.reversed().reduce(transport) { (next: @escaping Next, layer) in
             { @Sendable request in try await layer.intercept(request, next: next) }
         }
     }
@@ -467,8 +468,8 @@ import Testing
 
 nonisolated final class MockURLProtocol: URLProtocol {
     typealias Handler = @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)
-    // Keyed by a per-test host so Swift Testing can run tests in parallel. (Headers from
-    // `httpAdditionalHeaders` may not be visible here, so do not key on those.)
+    // Keyed by a per-test host so Swift Testing can run tests in parallel. (A token header in
+    // the session's `httpAdditionalHeaders` works as a key too: it is visible here.)
     private static let handlers = Mutex<[String: Handler]>([:])
 
     static func register(host: String, handler: @escaping Handler) {

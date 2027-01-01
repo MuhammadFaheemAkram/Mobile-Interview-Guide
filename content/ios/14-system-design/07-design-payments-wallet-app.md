@@ -771,23 +771,23 @@ final class ApplePayTopUp: NSObject {
     }
 }
 
-// PassKit does not document which thread it calls these on, so hop to the main actor explicitly.
+// The SDK declares both callbacks on the main actor, so this class needs no hop.
 extension ApplePayTopUp: PKPaymentAuthorizationControllerDelegate {
-    nonisolated func paymentAuthorizationController(_ controller: PKPaymentAuthorizationController,
-                                                    didAuthorizePayment payment: PKPayment) async
+    func paymentAuthorizationController(_ controller: PKPaymentAuthorizationController,
+                                        didAuthorizePayment payment: PKPayment) async
         -> PKPaymentAuthorizationResult {
         let approved = await charge(token: payment.token.paymentData)
         return PKPaymentAuthorizationResult(status: approved ? .success : .failure, errors: nil)
     }
 
-    nonisolated func paymentAuthorizationControllerDidFinish(_ controller: PKPaymentAuthorizationController) {
+    func paymentAuthorizationControllerDidFinish(_ controller: PKPaymentAuthorizationController) {
         controller.dismiss()
-        Task { @MainActor in finish() }
+        finish()
     }
 }
 ```
 
-The sheet can show only success or failure, so for `.unknown` the app says "We are confirming your top-up" and checks by key before it offers another try. If the user authorises again on the same sheet, the server sees the same key with a new single-use token, so its payload hash must leave the token out. Do not use `MainActor.assumeIsolated` in the `async` method: a `nonisolated async` method may run off the main thread, and the call would trap.
+The sheet can show only success or failure, so for `.unknown` the app says "We are confirming your top-up" and checks by key before it offers another try. If the user authorises again on the same sheet, the server sees the same key with a new single-use token, so its payload hash must leave the token out. Do not mark the `async` method `nonisolated`: it may then run off the main thread, PassKit's objects are not `Sendable`, and `MainActor.assumeIsolated` inside it would trap.
 
 ### Hiding sensitive content in the app switcher
 

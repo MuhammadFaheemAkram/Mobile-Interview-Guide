@@ -98,7 +98,7 @@ A `DispatchWorkItem` wraps a block in an object with a lifecycle:
 - `perform()` runs it on the current thread; `queue.async(execute: item)` and `queue.asyncAfter(deadline:execute: item)` submit it.
 - `cancel()` sets a flag. If the item has **not started**, it will return immediately when its queue reaches it. If it is **already running**, nothing stops it; the block can check `item.isCancelled` cooperatively. There is no preemption in GCD.
 - `notify(queue:execute:)` submits another block when the item completes. A cancelled item counts as completed when its queue reaches it.
-- `wait()` blocks until it completes and, unlike a semaphore, boosts the item's QoS because the dependency is known.
+- `wait()` blocks until it completes and, unlike a semaphore, boosts the item's QoS if it is on a serial queue, because the dependency is known.
 - Flags: `.barrier` (exclusive on a concurrent queue), `.enforceQoS` (the item's higher QoS wins over the queue's), `.inheritQoS` (the queue's QoS wins, the async default), `.detached` (do not capture the submitting context), `.assignCurrentContext` (capture it explicitly), `.noQoS`.
 
 A work item is meant to execute once. Do not resubmit the same instance; create a new one. That is also what makes it ideal for debouncing: keep a reference to the pending item, cancel it when a new event arrives, schedule a fresh one.
@@ -200,8 +200,8 @@ func loadDashboard(api: DashboardAPI,
 The same in Swift Concurrency, for comparison:
 
 ```swift
-func loadDashboard(profile: () async throws -> Profile,
-                   orders: () async throws -> [Order]) async -> Dashboard {
+func loadDashboard(profile: @Sendable () async throws -> Profile,
+                   orders: @Sendable () async throws -> [Order]) async -> Dashboard {
     async let p = profile()
     async let o = orders()
     var dashboard = Dashboard()
@@ -618,7 +618,7 @@ The well-known crash is deallocating a semaphore whose current value is lower th
 
 ### Q10. What does `DispatchWorkItem.cancel()` actually do?
 
-It sets a cancelled flag on the item. If the item has not started yet, when its queue reaches it, it returns immediately without running your block, and its notify blocks still run because the item counts as completed. If the item is already running, cancellation has no effect on it: GCD does not preempt or interrupt blocks. To stop long work early, the block must check `isCancelled` on the item periodically, which means capturing a reference to the item (usually weakly, to avoid a cycle between the item and its own block). That cooperative model is the same one Swift Concurrency uses with `Task.isCancelled` and `Task.checkCancellation()`. Two related rules: a work item is meant to run once, so create a new one rather than resubmitting, and `wait()` on a work item boosts its QoS, unlike waiting on a semaphore.
+It sets a cancelled flag on the item. If the item has not started yet, when its queue reaches it, it returns immediately without running your block, and its notify blocks still run because the item counts as completed. If the item is already running, cancellation has no effect on it: GCD does not preempt or interrupt blocks. To stop long work early, the block must check `isCancelled` on the item periodically, which means capturing a reference to the item (usually weakly, to avoid a cycle between the item and its own block). That cooperative model is the same one Swift Concurrency uses with `Task.isCancelled` and `Task.checkCancellation()`. Two related rules: a work item is meant to run once, so create a new one rather than resubmitting, and `wait()` on a work item in a serial queue boosts its QoS, unlike waiting on a semaphore.
 
 ### Q11. How do you debounce and throttle with GCD?
 

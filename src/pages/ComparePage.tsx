@@ -41,7 +41,7 @@ export function ComparePage({ page }: { page: ComparisonMeta }) {
   return (
     <div className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-8 lg:pt-10">
       <nav className="mb-4 text-[0.9375rem] text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
-        <Link to="/compare" className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
+        <Link to="/compare" className="tap inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
           <ChevronLeft width={14} height={14} /> {pageText.compare.title}
         </Link>
       </nav>

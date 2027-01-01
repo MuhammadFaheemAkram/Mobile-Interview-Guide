@@ -590,7 +590,7 @@ One `PriceFeed` service owns the socket inside a single long-lived task. The soc
 
 The service reference-counts subscribers: the first subscription opens the socket, the last one leaving starts a grace timer and then closes it, which avoids reconnect churn during navigation. Reconnection uses exponential backoff with jitter and re-sends subscriptions for active symbols. Each subscriber stream yields the cached last price immediately, so a new screen does not show a blank state.
 
-For heavy UIs I would add `throttle(for: .milliseconds(250), latest: true)` per subscriber so a list of 50 tickers updates a few times per second, not hundreds. And I would keep decoding off the main actor (`@concurrent` or the service's own isolation) and deliver only the final values to `@MainActor` view models.
+For heavy UIs I would throttle each subscriber to one value per 250 ms, so a list of 50 tickers updates a few times per second, not hundreds. The throttle needs a trailing edge, so that the last price of a burst always arrives. `_throttle(for:latest:)` from swift-async-algorithms holds that one back until the next price comes. And I would keep decoding off the main actor (`@concurrent` or the service's own isolation) and deliver only the final values to `@MainActor` view models.
 
 ## Recap
 
@@ -602,4 +602,4 @@ For heavy UIs I would add `throttle(for: .milliseconds(250), latest: true)` per 
 - Continuations: resume exactly once on every path; checked by default; add `withTaskCancellationHandler` for cancellation.
 - `AsyncStream` is unicast; multicast needs one stream per subscriber via a broadcaster.
 - Built-ins: `notifications(named:)`, `URLSession.bytes` and `.lines`, `CLLocationUpdate.liveUpdates()`, `Observations` on iOS 26.
-- swift-async-algorithms supplies `debounce`, `throttle`, `merge`, `combineLatest`, `zip`, `AsyncChannel` (with back pressure).
+- swift-async-algorithms supplies `debounce`, `_throttle`, `merge`, `combineLatest`, `zip`, `AsyncChannel` (with back pressure).

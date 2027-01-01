@@ -74,7 +74,7 @@ var __DEV__ = true;
 // ...polyfills...
 
 // Each module is wrapped in a factory and registered with a numeric id.
-__d(function (global, _$$_REQUIRE, _$$_IMPORT_DEFAULT, _$$_IMPORT_ALL, module, exports, _dependencyMap) {
+__d(function (global, require, _$$_IMPORT_DEFAULT, _$$_IMPORT_ALL, module, exports, _dependencyMap) {
   // transformed contents of src/App.tsx
 }, 42, [7, 13, 108], "src/App.tsx");
 
@@ -101,7 +101,7 @@ When you save a file:
 Fast Refresh's rules:
 
 - If the edited module **exports only React components**, Refresh re-renders those components and **keeps their state** (hook state is preserved as long as the hooks' order and the arguments of `useState` and `useRef` did not change).
-- If the module exports anything else (a constant, a hook, a utility), Refresh re-executes it **and the modules that import it**, up to the nearest files that export only components. State survives this if those files only define components, but it is lost when a re-executed importer creates new component types at its top level (a navigator from `createNativeStackNavigator()`, a higher-order component).
+- If the module exports anything else (a constant, a hook, a utility), Refresh re-executes it **and the modules that import it**, up to the nearest files that export only components. State usually survives this, but it is lost when a re-executed importer creates component types that React Refresh cannot match with the old ones, such as a navigator from React Navigation's static API (`createNativeStackNavigator({ screens })`).
 - If some chain of importers reaches the entry file without meeting such a components-only file, there is nothing to refresh safely and Metro does a **full reload**.
 - A **syntax or runtime error** during refresh is shown in LogBox; fixing it resumes without a full reload.
 - Adding `// @refresh reset` to a file forces remounting its components on every edit, which is useful for code with side effects at mount.
@@ -122,10 +122,10 @@ flowchart LR
   H --> I["final map uploaded to crash reporting"]
 ```
 
-1. Metro builds the release bundle with `dev=false` and minification. `__DEV__` is `false`, so development-only branches are removed by the minifier.
+1. Metro builds the release bundle with `dev=false`. `__DEV__` is `false`, so Metro removes development-only branches. It does not minify the code, because Hermes bytecode does not need it.
 2. The **Hermes compiler** (`hermesc`, from the `hermes-compiler` package) compiles the JavaScript bundle to **bytecode** with optimisations (`-O`). The app ships bytecode, so at launch Hermes maps the file into memory and starts executing without parsing or compiling JavaScript. This is the main reason Hermes apps start fast (covered in the JSI and Hermes topic).
 3. Two source maps exist: Metro's map (bundle back to your source files) and Hermes's map (bytecode back to the bundle). They are **composed** into one map from bytecode to your original TypeScript. Since 0.89 composition is at least ten times faster for large bundles, and Android release builds use the faster path by default.
-4. The composed map is **not shipped** in the app. It is uploaded to your crash reporting service (Sentry, Crashlytics or similar) for each build, keyed by release and build number, so production stack traces can be symbolicated. Native crashes need native symbols too: dSYM files on iOS and mapping files (R8) and native debug symbols on Android.
+4. The composed map is **not shipped** in the app. It is uploaded to your crash reporting service (Sentry or similar; Crashlytics does not take a React Native app's JavaScript maps) for each build, keyed by release and build number, so production stack traces can be symbolicated. Native crashes need native symbols too: dSYM files on iOS and mapping files (R8) and native debug symbols on Android.
 
 ### The iOS native build
 
@@ -134,7 +134,7 @@ flowchart LR
 | Dependency integration | Since 0.89, new Community CLI apps use **Swift Package Manager**: `init` runs `react-native spm add --deintegrate`, and `run-ios` and `build-ios` sync Swift packages before building. Existing apps stay on **CocoaPods** (`bundle exec pod install`) until they opt in. React Native core comes as **prebuilt XCFrameworks** by default (since 0.84), which shortens clean builds. |
 | Codegen | Runs during dependency integration and the build, writing generated specs under `ios/build/generated/ios` |
 | Compile | Xcode compiles your Swift and Objective-C, the native code of libraries, and links React Native |
-| Bundle JavaScript | A build phase, "Bundle React Native code and images", runs Metro in release configurations, then `hermesc`, and copies the bytecode bundle and assets into the app. Debug builds skip it and load from the dev server. |
+| Bundle JavaScript | A build phase, "Bundle React Native code and images", runs Metro in release configurations, then `hermesc`, and copies the bytecode bundle and assets into the app. Debug builds load from the dev server; only those for a physical iPhone also bundle a development copy, as a fallback. |
 | Sign and package | Standard Xcode signing and archiving (covered in the Build Configuration and Signing topic) |
 
 With Swift Package Manager the toolchain no longer needs Ruby, Bundler or CocoaPods, native dependency changes are autolinked on build, and `pod install` errors on an app that uses SwiftPM. A library needs a `Package.swift` (or a scaffolded one) to be consumed that way; CocoaPods remains supported for the transition, and React Native plans to remove it later.
@@ -320,7 +320,7 @@ npx react-native spm deinit && bundle exec pod install
 > "Metro type-checks TypeScript." It does not. Babel strips types. A type error reaches the device unless `tsc --noEmit` runs in CI. Interviewers like this one because it explains why a team's "TypeScript app" crashes on a typed bug.
 
 > [!TRAP]
-> "Saving a file restarts the app." Fast Refresh re-executes only changed modules. Components keep state when the edited file exports only components. If state resets on every save, the file probably exports a non-component too (a constant, a hook), so its importers are re-run and either recreate a navigator or force a full reload; or the edit changed the hooks.
+> "Saving a file restarts the app." Fast Refresh re-executes only changed modules. Components keep state when the edited file exports only components. If state resets on every save, the file probably exports a non-component too (a constant, a hook), so its importers are re-run and either recreate a static navigator or force a full reload; or the edit changed the hooks.
 
 > [!WARNING]
 > After changing `babel.config.js`, adding a Babel plugin (Reanimated's or worklets', the React Compiler) or changing environment-dependent transforms, the transform cache can serve stale output. Restart Metro with `--reset-cache` (or `npx expo start --clear`) once.
@@ -346,23 +346,23 @@ npx react-native spm deinit && bundle exec pod install
 
 Metro builds a bundle in three phases. Resolution: starting from the entry file, it finds the file behind every import using Node's algorithm plus React Native rules: platform extensions such as `.ios.tsx`, package `exports` and main fields, and asset resolution. Transformation: it runs each file through Babel with the React Native preset to strip types, compile JSX and convert imports, in parallel workers with a content-based cache. Serialisation: it combines all modules into one bundle with a prelude of polyfills and a tiny module system, each module wrapped in a define call with an ID, plus a source map.
 
-In development it does this incrementally in a dev server that serves bundles over HTTP and pushes hot updates over a WebSocket. In release it runs once per platform, minified, and the native build then compiles the output to Hermes bytecode.
+In development it does this incrementally in a dev server that serves bundles over HTTP and pushes hot updates over a WebSocket. In release it runs once per platform, without development-only code, and the native build then compiles the output to Hermes bytecode.
 
 ### Q2. How does Metro pick `Button.ios.tsx` over `Button.tsx`?
 
-For each import, Metro tries platform-specific variants before the generic file: it goes through the source extensions in order and, for each one, tries the platform file, then `.native`, then the generic file: `Button.ios.tsx`, `Button.native.tsx`, `Button.tsx`. (So a generic `Button.js` wins over `Button.ios.tsx`, because `js` comes before `tsx`.) The platform comes from the bundle request (`platform=ios`). So you can have `Button.ios.tsx`, `Button.android.tsx` and a shared `Button.tsx` fallback, and importing code just writes `./Button`.
+For each import, Metro tries platform-specific variants before the generic file: it goes through the source extensions in order and, for each one, tries the platform file, then `.native`, then the generic file: `Button.ios.tsx`, `Button.native.tsx`, `Button.tsx`. (So with React Native's default config, a generic `Button.js` wins over `Button.ios.tsx`, because `js` comes before `tsx`. Expo's config puts `ts` and `tsx` first.) The platform comes from the bundle request (`platform=ios`). So you can have `Button.ios.tsx`, `Button.android.tsx` and a shared `Button.tsx` fallback, and importing code just writes `./Button`.
 
 The trade-off is that TypeScript does not know about Metro's rule; it resolves `./Button` to `Button.tsx` or an index file. Keep the platform files' exports identical, ideally typed against a shared interface, or type errors will only appear on one platform at runtime. For small differences, `Platform.select` in one file is clearer than separate files.
 
 ### Q3. How does Fast Refresh decide whether to keep component state?
 
-It depends on what the edited module exports. If it exports only React components, React Refresh re-renders those components with the new code and keeps their hook state, as long as the hooks' order did not change. If the module exports anything else, the module and its importers are re-executed up to the nearest components-only files. State can survive that, but it is lost if a re-executed file creates component types at its top level, such as a navigator, and if no components-only file is found on the way to the entry file, the app fully reloads.
+It depends on what the edited module exports. If it exports only React components, React Refresh re-renders those components with the new code and keeps their hook state, as long as the hooks' order did not change. If the module exports anything else, the module and its importers are re-executed up to the nearest components-only files. State can survive that, but it is lost if a re-executed file creates component types that React Refresh cannot match with the old ones, such as a static navigator (`createNativeStackNavigator({ screens })`), and if no components-only file is found on the way to the entry file, the app fully reloads.
 
 Errors during a refresh show in LogBox and do not lose the app; fixing them continues. `// @refresh reset` in a file forces remounting. Class components always remount. In practice, keeping hooks, constants and utilities in their own files makes component edits keep state much more often.
 
 ### Q4. What happens to your TypeScript between `git push` and a user's phone?
 
-CI checks it with `tsc --noEmit` and tests, because Metro will not. The native build then runs Metro in release mode: Babel strips the types and compiles JSX, Metro resolves the graph and serialises a minified bundle with `__DEV__` false, so development-only code is removed. The Hermes compiler turns that bundle into optimised bytecode, which goes into the app's resources. Metro's source map and Hermes's source map are composed into one map from bytecode to TypeScript and uploaded to crash reporting.
+CI checks it with `tsc --noEmit` and tests, because Metro will not. The native build then runs Metro in release mode: Babel strips the types and compiles JSX, Metro resolves the graph and serialises a bundle with `__DEV__` false, so development-only code is removed. The Hermes compiler turns that bundle into optimised bytecode, which goes into the app's resources. Metro's source map and Hermes's source map are composed into one map from bytecode to TypeScript and uploaded to crash reporting.
 
 On the device, Hermes memory-maps the bytecode and starts executing immediately, with no parse or compile step. When an error happens, the crash reporter receives a bytecode stack trace and uses the uploaded map to show the original TypeScript file and line.
 
@@ -462,7 +462,7 @@ If the project uses Continuous Native Generation, the `ios` and `android` folder
 
 ### Q19. A crash report shows `index.android.bundle:1:184392` and nothing else. What went wrong and how do you fix the process?
 
-The crash reporter received a minified, bytecode-level location and had no matching source map, so it could not map it to source. Causes: no map was uploaded for this build, Metro's map was uploaded without composing it with Hermes's map, the release name or build number in the app does not match the uploaded map (common with OTA updates, where the bundle changes without a new binary), or the map was generated from a different build than the one shipped.
+The crash reporter received a bytecode-level location and had no matching source map, so it could not map it to source. Causes: no map was uploaded for this build, Metro's map was uploaded without composing it with Hermes's map, the release name or build number in the app does not match the uploaded map (common with OTA updates, where the bundle changes without a new binary), or the map was generated from a different build than the one shipped.
 
 Process fix: generate and compose the map in the same CI job that builds the release, upload it with the release and distribution identifiers the SDK reports at runtime, do the same for every OTA update with that update's identifier, and fail the job if the upload fails. Then verify on a staging build by triggering a test error and checking that it symbolicates.
 
@@ -525,7 +525,7 @@ export default function ProfileScreen() {
 
 #### Solution
 
-The module exports a constant and a hook in addition to the component. Fast Refresh can only hot-swap a module in place when it exports only React components; otherwise it re-executes the module and its importers. Here the importer is the navigator file. Re-running it calls `createNativeStackNavigator()` again, which gives React a new navigator type, so the whole tree below it remounts and `ProfileScreen`'s state resets on every save. If a non-component file also imports `PROFILE_FIELDS`, the result is a full reload.
+The module exports a constant and a hook in addition to the component. Fast Refresh can only hot-swap a module in place when it exports only React components; otherwise it re-executes the module and its importers. Here the importer is the navigator file, written with React Navigation's static API. Re-running it calls `createNativeStackNavigator({ screens })` again, which gives React a new navigator component, so the whole tree below it remounts and `ProfileScreen`'s state resets on every save. (With the dynamic API, `<Stack.Navigator>` stays the same component, so the state survives.) If a file outside the React tree also imports `PROFILE_FIELDS`, the result is a full reload.
 
 Split the file:
 
@@ -571,7 +571,7 @@ Hosted options (EAS Build and EAS Update) can replace much of the native build a
 - Metro builds bundles in three phases: resolution (Node algorithm plus platform extensions, `exports`, assets), transformation (Babel per file, parallel, cached) and serialisation (module factories with IDs plus a prelude, one bundle and a source map).
 - Metro 0.88 (React Native 0.89) aligned `exports` resolution with Node, requires custom resolvers to delegate unhandled specifiers, and made dev startup, lazy bundles and source map composition much faster.
 - Babel strips TypeScript without checking it; run `tsc --noEmit` in CI.
-- Fast Refresh keeps state when an edited file exports only components; mixed exports re-run the importers, which often resets state or reloads the app. Errors recover without reloading.
+- Fast Refresh keeps state when an edited file exports only components; mixed exports re-run the importers, which can reset state or reload the app. Errors recover without reloading.
 - Release builds compile the Metro bundle to Hermes bytecode; compose Metro's and Hermes's source maps and upload them for every build and every OTA update.
 - Inline requires and lazy TurboModules keep startup work proportional to what the first screen uses; `import()` defers evaluation, not download, in native release builds.
 - iOS: Swift Package Manager is the default for new apps in 0.89 (CocoaPods still supported), prebuilt React Native core since 0.84, a build phase bundles JavaScript in release.

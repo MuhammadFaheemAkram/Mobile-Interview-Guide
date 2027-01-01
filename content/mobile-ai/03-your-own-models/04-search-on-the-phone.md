@@ -267,7 +267,7 @@ Save the vector with the version that you **read**, not the current one. If the 
 
 ### Getting a real vector
 
-The Swift and Kotlin parts follow the official documentation of December 2026 and were not compiled. Apple's sentence model gives an optional at two places, and both need an answer.
+The Swift and Kotlin parts follow the official documentation of December 2026. The Swift part was run on a Mac, the Kotlin part was only compiled. Apple's sentence model gives an optional at two places, and both need an answer.
 
 ```swift
 import NaturalLanguage
