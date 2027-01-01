@@ -107,7 +107,7 @@ There are three different ages, and people mix them up. The **store's rating** d
 
 ## In practice
 
-The Kotlin and Swift parts follow the official documentation of December 2026 and were not compiled. The Python parts were run.
+The Kotlin and Swift parts follow the official documentation of December 2026. The Kotlin part was run with version 1.13 of the JSON library, the Swift part was only compiled. The Python parts were run.
 
 ### From a flow to its duties
 
@@ -158,9 +158,11 @@ First at the source. The option exists in current versions of the library and is
 ```kotlin
 @OptIn(ExperimentalSerializationApi::class)
 val json = Json {
-    exceptionsWithDebugInfo = false   // no input text in error messages
+    exceptionsWithDebugInfo = false   // drops "JSON input: ..." from messages
 }
 ```
+
+It isn't watertight: in version 1.13, the message still quotes an unknown enum value, an unknown key, or a text in a `Double` or `Boolean` field. So log the kind of the error, never its message.
 
 Then at the exit, because the next library will do the same thing. Let through only what you know:
 

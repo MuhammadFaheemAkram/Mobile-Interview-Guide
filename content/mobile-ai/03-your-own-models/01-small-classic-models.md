@@ -144,7 +144,7 @@ Many frames also help. One frame may read `8` as `B`. The same mistake five time
 
 ## Code examples
 
-The Swift and Kotlin parts follow the official documentation of December 2026 and were not compiled. The Python parts run as shown.
+The Swift and Kotlin parts follow the official documentation of December 2026. The Swift part was run on a Mac with a tiny model, the Kotlin part was only compiled. The Python parts run as shown.
 
 ### The contract, and how a wrong one looks
 

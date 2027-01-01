@@ -117,7 +117,7 @@ When the answer ends, put it into the list and clear the live one **in the same 
 
 ## Code examples
 
-The Dart parts without Flutter ran on Dart 3.14. The Swift, Kotlin and widget parts follow the documentation of December 2026 and were not compiled.
+The Dart and widget parts ran on Flutter 3.50 with Dart 3.14. The Swift and Kotlin parts follow the documentation of December 2026. The Swift part ran in the Simulator behind the channel that Pigeon 32 made, the Kotlin part was only compiled.
 
 ### The contract, and one line to keep it
 

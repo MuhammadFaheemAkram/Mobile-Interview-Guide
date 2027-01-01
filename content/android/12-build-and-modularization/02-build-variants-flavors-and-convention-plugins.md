@@ -898,6 +898,7 @@ import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.*
+import java.io.File
 
 androidComponents {
     // variantFilter -> beforeVariants
@@ -940,7 +941,7 @@ abstract class CopyNamedApk : DefaultTask() {
         built.elements.forEach { element ->
             val split = element.filters.joinToString("") { "-${it.identifier}" }   // ABI split, if any
             val target = outputDir.get().file("${baseName.get()}-${element.versionName}$split.apk").asFile
-            java.io.File(element.outputFile).copyTo(target, overwrite = true)
+            File(element.outputFile).copyTo(target, overwrite = true)
         }
     }
 }

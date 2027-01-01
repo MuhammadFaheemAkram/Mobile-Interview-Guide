@@ -218,7 +218,7 @@ Cut pieces at a pause near the six minutes, not in the middle of a sentence. Giv
 | Words | Text, search in what was said | iOS 26, Android 12 |
 | Summary | Points with play buttons, a title | A phone with a system model |
 
-For words, Apple has two engines in the Speech framework. This part follows Apple's documentation of December 2026 and was not compiled:
+For words, Apple has two engines in the Speech framework. This part follows Apple's documentation of December 2026 and was run on a Mac:
 
 ```swift
 import Speech
