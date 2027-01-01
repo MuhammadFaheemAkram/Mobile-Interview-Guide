@@ -27,7 +27,7 @@ export function MyPathPanel({ quiet = false }: { /** When the page has its main 
     <section className="card mt-10 p-5 sm:mt-14 sm:p-8" aria-labelledby="my-path">
       <p className="label">Your career path</p>
       <h2 id="my-path" className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-        <Link to={to} className="hover:text-brand-700 dark:hover:text-brand-300">
+        <Link to={to} className="tap hover:text-brand-700 dark:hover:text-brand-300">
           {path.title}
         </Link>
       </h2>

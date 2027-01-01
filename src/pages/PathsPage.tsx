@@ -117,7 +117,7 @@ export function PathPage({ slug }: { slug: string }) {
   return (
     <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <nav className="mb-3 text-[0.9375rem] text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
-        <Link to="/paths" className="inline-flex min-h-8 items-center hover:underline">
+        <Link to="/paths" className="tap inline-flex min-h-8 items-center hover:underline">
           Career paths
         </Link>
       </nav>
@@ -390,10 +390,10 @@ function Stage({
               <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-semibold text-brand-700 dark:text-brand-300 [&::-webkit-details-marker]:hidden">
                 <ChevronDown width={16} height={16} className="-rotate-90 transition-transform group-open/more:rotate-0" /> {plural(more.length, 'topic')} to go deeper
               </summary>
-              <ul className="space-y-1 border-l-2 border-slate-200 pl-4 dark:border-slate-700">
+              <ul className="border-l-2 border-slate-200 pl-4 dark:border-slate-700">
                 {more.map(({ topic }) => (
                   <li key={topic.id}>
-                    <Link to={`/${topic.id}`} className="inline-flex min-h-9 items-center gap-2 font-semibold text-slate-700 hover:text-brand-700 hover:underline dark:text-slate-300 dark:hover:text-brand-300">
+                    <Link to={`/${topic.id}`} className="inline-flex min-h-11 items-center gap-2 font-semibold text-slate-700 hover:text-brand-700 hover:underline dark:text-slate-300 dark:hover:text-brand-300">
                       {topic.title}
                       {done[topic.id] && <CheckIcon width={16} height={16} className="shrink-0 text-emerald-500" aria-label="Done" />}
                     </Link>

@@ -144,7 +144,7 @@ function DrillStart({ platform }: { platform: Platform }) {
           id="drill-section"
           value={section}
           onChange={(event) => setSection(event.target.value)}
-          className="mt-3 min-h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-panel px-3 text-base font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          className="mt-3 h-12 w-full min-w-0 rounded-xl border border-slate-300 bg-panel px-3 text-base font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
         >
           {platform.sections
             .filter((item) => item.topics.some((topic) => topic.questions > 0))
@@ -283,7 +283,7 @@ function SharedSet({ platform, search }: { platform: Platform; search: string })
 function Breadcrumb({ platform }: { platform: Platform }) {
   return (
     <nav className="text-[0.9375rem] text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
-      <Link to={`/${platform.id}`} className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
+      <Link to={`/${platform.id}`} className="tap inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
         <ChevronLeft width={14} height={14} /> {platform.name}
       </Link>
     </nav>

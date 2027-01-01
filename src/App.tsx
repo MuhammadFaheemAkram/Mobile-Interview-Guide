@@ -82,7 +82,7 @@ export default function App() {
       </a>
       <Header platformId={platform?.id} onMenu={hasSidebar ? () => setDrawer(true) : undefined} onSearch={() => setSearch(true)} />
 
-      <div className="mx-auto flex max-w-[90rem]">
+      <div className="site-body mx-auto flex max-w-[90rem]">
         {hasSidebar && platform && (
           <aside className="no-print sticky top-[var(--header-h)] hidden h-[calc(100vh-var(--header-h))] w-72 shrink-0 border-r border-slate-200 dark:border-slate-800 lg:block">
             <Sidebar platform={platform} activeSection={sectionSlug} activeTopic={topic?.topic.id} />
@@ -97,9 +97,9 @@ export default function App() {
       </div>
 
       {hasSidebar && platform && drawer && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+        <div className="drawer fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
           <div className="absolute inset-0 bg-slate-950/50" onClick={() => setDrawer(false)} />
-          <div className="absolute inset-y-0 left-0 flex w-[86%] max-w-sm flex-col bg-paper shadow-2xl dark:bg-paper-dark">
+          <div className="absolute inset-y-0 left-0 flex w-[86%] max-w-sm flex-col bg-paper pl-[env(safe-area-inset-left)] shadow-2xl dark:bg-paper-dark">
             <button type="button" className="icon-button absolute right-2 top-3 z-10" aria-label="Close navigation" onClick={() => setDrawer(false)}>
               <CloseIcon />
             </button>

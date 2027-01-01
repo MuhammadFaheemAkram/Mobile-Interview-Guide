@@ -148,6 +148,14 @@ pre {
   .text-link:hover {
     text-decoration-color: currentColor;
   }
+  /* A small link or button that stands alone: 44 pixels high to the finger, and nothing moves. */
+  .tap {
+    @apply relative;
+  }
+  .tap::after {
+    @apply absolute inset-x-0 top-1/2 h-11 -translate-y-1/2;
+    content: '';
+  }
   .chip {
     @apply inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[0.8125rem] font-semibold;
   }
@@ -228,6 +236,12 @@ pre {
     border-color: var(--line);
     background: var(--paper);
   }
+  /* Held sideways, an iPhone's camera covers the edge of the page, so the content starts beside it. */
+  .site-header,
+  .site-body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
   /* The line under the open track sits on the header's own border. */
   .nav-link {
     @apply relative inline-flex h-full items-center gap-1 whitespace-nowrap px-2.5 text-[0.9375rem] font-semibold transition-colors 2xl:px-3;
@@ -279,6 +293,12 @@ pre {
     opacity: 0;
   }
 }
+/* Behind the open list of topics the page stays where it is. */
+@media (max-width: 1023px) {
+  body:has(.drawer) {
+    overflow: hidden;
+  }
+}
 
 /* ---------------------------------------------------------------------------------------------
  * Article: set like a book page. Text keeps to the measure; code, tables and diagrams may run wider.
@@ -294,6 +314,8 @@ pre {
   @apply max-w-none;
   color: var(--ink-body);
   text-wrap: pretty;
+  /* A long name such as `beginDelayedTransition` breaks instead of leaving a phone's screen. */
+  overflow-wrap: break-word;
 }
 .article.prose > :is(p, ul, ol, h2, h3, h4, blockquote, .callout, .qa, .reveal) {
   max-width: var(--measure);
@@ -448,6 +470,8 @@ pre {
 .code-block__copy {
   @apply min-h-9 rounded-lg px-3 font-semibold transition-colors hover:bg-slate-200 dark:hover:bg-slate-800;
   color: var(--ink-soft);
+  /* In front of the code, or the code would answer for a part of its 44 pixels. */
+  z-index: 1;
 }
 .code-block pre {
   @apply m-0 overflow-x-auto px-5 pb-5 pt-2 font-mono;
@@ -646,7 +670,7 @@ pre {
   color: var(--accent);
 }
 .qa__title {
-  @apply flex-1 leading-snug transition-colors;
+  @apply min-w-0 flex-1 leading-snug transition-colors;
   font-size: 1.1em;
 }
 .qa__mark {
@@ -715,7 +739,7 @@ pre {
   border-top: 1px solid var(--line);
 }
 .follow-up > summary {
-  @apply flex cursor-pointer list-none items-start gap-3 py-3.5 font-semibold leading-snug;
+  @apply flex cursor-pointer list-none items-start gap-3 break-words py-3.5 font-semibold leading-snug;
   color: var(--ink);
 }
 .follow-up > summary::-webkit-details-marker {
@@ -815,7 +839,7 @@ pre {
 
 /* Under a question in the middle of a page, which has wider margins than the quiz. */
 .step-bar {
-  @apply -mx-5 mt-6 sm:mx-0 sm:rounded-2xl sm:border sm:px-5 sm:py-3;
+  @apply -mx-5 mt-6 sm:mx-0 sm:rounded-2xl sm:border sm:px-5 sm:pb-[max(0.75rem,env(safe-area-inset-bottom))];
 }
 
 .round-mark {
@@ -854,7 +878,7 @@ pre {
   overflow-wrap: anywhere;
 }
 .code-line--pick {
-  @apply cursor-pointer py-1.5 hover:bg-slate-200/60 dark:hover:bg-slate-800/70;
+  @apply cursor-pointer py-3 hover:bg-slate-200/60 dark:hover:bg-slate-800/70 lg:py-1.5;
 }
 .code-line--pick:focus-visible {
   @apply ring-inset ring-offset-0;
@@ -1036,6 +1060,9 @@ pre {
   margin-block: 2em;
   border-color: var(--line);
   background: var(--panel);
+  /* Mermaid measures its labels outside the article. With the article's line breaks they get a line more than they have room for. */
+  text-wrap: wrap;
+  overflow-wrap: normal;
 }
 .mermaid-diagram__scroll {
   @apply overflow-x-auto rounded-2xl p-3 sm:p-6;
@@ -1847,7 +1874,7 @@ pre {
   color: var(--ink);
 }
 .story-choice {
-  @apply field min-h-11 max-w-full px-2.5 text-[0.9375rem] sm:max-w-[16rem];
+  @apply field h-11 max-w-full px-2.5 text-[0.9375rem] sm:max-w-[16rem];
 }
 .page-foot {
   @apply mx-auto flex max-w-6xl flex-wrap items-center gap-x-7;

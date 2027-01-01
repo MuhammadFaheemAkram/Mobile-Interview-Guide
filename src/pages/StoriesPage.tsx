@@ -135,7 +135,7 @@ function Questions({ stories }: { stories: Record<string, Story> }) {
       </p>
       <label className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.9375rem] font-medium text-slate-700 dark:text-slate-300">
         Questions from
-        <select className="field min-h-11 px-3 text-base" value={track} onChange={(event) => setPicked(event.target.value)}>
+        <select className="field h-11 px-3 text-base" value={track} onChange={(event) => setPicked(event.target.value)}>
           {tracks.map((platform) => (
             <option key={platform.id} value={platform.id}>
               {platform.name}
@@ -224,7 +224,7 @@ function WriteStory({ kind }: { kind: StoryKind }) {
   return (
     <div className={wrap}>
       <nav className="text-[0.9375rem] text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
-        <Link to="/stories" className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
+        <Link to="/stories" className="tap inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-slate-100">
           <ChevronLeft width={14} height={14} /> Your own stories
         </Link>
       </nav>

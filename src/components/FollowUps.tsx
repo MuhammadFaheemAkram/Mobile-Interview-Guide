@@ -56,7 +56,7 @@ function FollowUpCard({ item, place, onOpen }: { item: FollowUp; place?: string;
   return (
     <details className="follow-up" onToggle={(event) => event.currentTarget.open && open()}>
       <summary>
-        <span className="flex-1">
+        <span className="min-w-0 flex-1">
           {place && <span className="follow-up__place">{place}</span>}
           <InlineCode text={item.text} />
         </span>

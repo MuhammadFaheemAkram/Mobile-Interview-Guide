@@ -89,7 +89,7 @@ export function PlanForm({ initial = {}, fixedTrack = false, submitLabel, onSubm
                 const day = parseIsoDay(event.target.value);
                 if (day !== null && day > today()) setDays(Math.min(180, day - today()));
               }}
-              className="mt-1 min-h-11 rounded-xl border border-slate-300 bg-panel px-3 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+              className="mt-1 h-11 rounded-xl border border-slate-300 bg-panel px-3 text-base text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             />
           </div>
         )}
