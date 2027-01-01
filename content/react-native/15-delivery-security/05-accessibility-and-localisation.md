@@ -135,7 +135,7 @@ flowchart LR
 | Library | Model | Strengths | Watch out for |
 | --- | --- | --- | --- |
 | i18next with react-i18next | Runtime key lookup, JSON resources, `t('checkout.title')` | Huge ecosystem, namespaces, lazy loading backends, type-safe keys through TypeScript declaration merging | Keys drift from source text; plurals rely on `Intl.PluralRules` |
-| Lingui | Messages written in source through macros, extracted and compiled at build time, ICU MessageFormat | Source text in code, small compiled catalogues, good translator workflow | Needs a Babel or SWC macro plugin in the Metro pipeline |
+| Lingui | Messages written in source through macros, extracted and compiled at build time, ICU MessageFormat | Source text in code, small compiled catalogues, good translator workflow | Needs a Babel or SWC macro plugin in the Metro pipeline; `<Plural>` needs `Intl.PluralRules` too |
 | FormatJS (react-intl) | ICU MessageFormat with `FormattedMessage` and `useIntl` | Standards-based, rich formatting | Depends on many `Intl` APIs that need polyfills on Hermes |
 
 All three work in React Native. i18next is the most common choice; Lingui is attractive for teams that prefer writing English in the code and extracting it.
@@ -150,7 +150,7 @@ i18next uses suffixed keys (`items_one`, `items_other`, `items_few`, ...) and se
 
 Hermes implements part of `Intl`, backed by platform APIs: `Intl.Collator`, `Intl.NumberFormat`, `Intl.DateTimeFormat`, `Intl.getCanonicalLocales` and the `toLocaleString` family, with some option gaps (for example compact notation in `NumberFormat` is missing on iOS, and `formatToParts` on `NumberFormat` is Android-only). Hermes does not provide `Intl.PluralRules`, `Intl.RelativeTimeFormat`, `Intl.ListFormat`, `Intl.Locale` or `Intl.DisplayNames`. So:
 
-- i18next plurals need the `@formatjs/intl-pluralrules` polyfill (plus `@formatjs/intl-getcanonicallocales` and `@formatjs/intl-locale` it depends on) on Hermes.
+- i18next and Lingui plurals need the `@formatjs/intl-pluralrules` polyfill (plus `@formatjs/intl-getcanonicallocales` and `@formatjs/intl-locale` it depends on) on Hermes. Without it i18next picks wrong forms and Lingui's `<Plural>` throws.
 - FormatJS-based code needs the matching polyfills, loaded with only the locale data you ship.
 - Check each formatter you rely on in a release build on both platforms. A `NumberFormat` option that works in Node during tests may be ignored on iOS Hermes.
 
@@ -160,7 +160,7 @@ React Native supports right-to-left (RTL) layout through `I18nManager`. When RTL
 
 Important details:
 
-- RTL is decided at **startup**. `I18nManager.forceRTL(true)` and `I18nManager.allowRTL(true)` take effect after the app reloads. Switching between English and Arabic inside the app therefore needs a reload (for example `Updates.reloadAsync()` from `expo-updates` in production).
+- RTL is decided at **startup**. `I18nManager.forceRTL(true)` and `I18nManager.allowRTL(true)` take full effect only after the app reloads: before that, iOS changes nothing, and Android can already mirror new layouts while `I18nManager.isRTL` still says `false`. Switching between English and Arabic inside the app therefore needs a reload (for example `Updates.reloadAsync()` from `expo-updates` in production).
 - Expo's `expo-localization` config plugin has `supportsRTL` (default true) and `forcesRTL` options.
 - Use `start` and `end` styles instead of `left` and `right` in shared components.
 - Mirror directional icons (back arrows, chevrons), but not icons that represent real-world objects or time (a clock, a play button stays the same in most guidelines).
@@ -551,7 +551,7 @@ export async function changeLanguage(language: string): Promise<void> {
   if (I18nManager.isRTL !== shouldBeRTL) {
     I18nManager.allowRTL(shouldBeRTL);
     I18nManager.forceRTL(shouldBeRTL);
-    // Direction is fixed at startup, so reload the JS app to apply it.
+    // Only a reload applies the direction everywhere.
     await Updates.reloadAsync();
   }
 }
@@ -586,19 +586,19 @@ test('disabled state is exposed', async () => {
 > "The icon has a `testID`, so it is accessible." `testID` is for test automation and is not read by screen readers. An icon-only control needs `aria-label` or `accessibilityLabel`. Keep both: one for tests, one for people.
 
 > [!TRAP]
-> "`accessible={true}` on every view makes the app more accessible." It merges children, so interactive children inside become unreachable, and it adds focus stops for decorative views. Group deliberately, and hide decoration with `aria-hidden`.
+> "`accessible={true}` on every view makes the app more accessible." It merges children, so with VoiceOver interactive children inside become unreachable, and it adds focus stops for decorative views. Group deliberately, and hide decoration with `aria-hidden`.
 
 > [!TRAP]
 > "We set `allowFontScaling={false}` because large text broke the layout." That breaks the app for people who need large text and can fail accessibility audits. Fix the layout, adapt at large scales, and cap only specific elements with `maxFontSizeMultiplier`.
 
 > [!TRAP]
-> "Plurals are `count === 1 ? 'item' : 'items'`." That is wrong for most languages. Use CLDR plural rules through your i18n library, and remember Hermes needs an `Intl.PluralRules` polyfill for i18next.
+> "Plurals are `count === 1 ? 'item' : 'items'`." That is wrong for most languages. Use CLDR plural rules through your i18n library, and remember Hermes needs an `Intl.PluralRules` polyfill, for i18next and for Lingui.
 
 > [!TRAP]
 > "We translate by concatenating pieces: `t('hello') + ' ' + name + '!'`." Word order differs between languages, and translators cannot see the full sentence. Use interpolation in one message: `t('greeting', { name })`.
 
 > [!TRAP]
-> "`I18nManager.forceRTL(true)` flips the layout immediately." It applies on the next app start or reload. Plan a reload when the user switches between LTR and RTL languages.
+> "`I18nManager.forceRTL(true)` flips the layout immediately." It applies fully only on the next app start or reload; until then iOS shows no change and Android can show a mix. Plan a reload when the user switches between LTR and RTL languages.
 
 > [!WARNING]
 > Custom modals and bottom sheets built from absolutely positioned views do not trap screen reader focus. Users can swipe to controls behind the overlay. Use native modals, or set `aria-modal` on iOS and hide the background with `aria-hidden` on Android.
@@ -646,7 +646,7 @@ Moving focus is for when the user's next task is somewhere else: after a form su
 </View>
 ```
 
-Several things. The touchable has no label, so the screen reader says "button" or reads the image file name, and `testID` is not read by screen readers. The state is invisible: liked versus not liked is only a different image, so it needs exposed state: a `switch` role with `aria-checked`, or a label that changes with the state. The target is 16 by 16 points, far below 44 by 44, so it needs padding or `hitSlop`. The first `Image` is decorative; images are not accessibility elements by default, so leave it that way rather than adding a label. And `TouchableOpacity` works but `Pressable` is the current primitive.
+Several things. The touchable has no label and no role, so TalkBack says only "Unlabelled" and VoiceOver has no name or role to read, and `testID` is not read by screen readers. The state is invisible: liked versus not liked is only a different image, so it needs exposed state: a `switch` role with `aria-checked`, or a label that changes with the state. The target is 16 by 16 points, far below 44 by 44, so it needs padding or `hitSlop`. The first `Image` is decorative; images are not accessibility elements by default, so leave it that way rather than adding a label. And `TouchableOpacity` works but `Pressable` is the current primitive.
 
 ```tsx
 <Pressable
@@ -732,7 +732,7 @@ Without the polyfill on Hermes, current i18next versions silently fall back to a
 
 React Native mirrors layout through `I18nManager`. When RTL is on, Yoga lays out `row` from right to left, and `start` and `end` styles follow the direction. So I write shared components with `marginStart`, `paddingEnd` and `start` instead of `left` and `right`, mirror directional icons like back arrows and chevrons with a `scaleX` transform based on `I18nManager.isRTL`, and leave `textAlign` unset or `auto` so text follows its writing direction.
 
-Direction is fixed at startup: `I18nManager.allowRTL` and `forceRTL` take effect after a reload, so switching between English and Arabic in the app needs a reload, which I do with `Updates.reloadAsync()` in Expo apps. In Expo, the localisation config plugin has `supportsRTL` and `forcesRTL`. And I test with a real RTL language in QA builds, including gestures such as swipe-back and carousels, which often assume left to right.
+Direction is set up at startup: `I18nManager.allowRTL` and `forceRTL` take full effect only after a reload, so switching between English and Arabic in the app needs a reload, which I do with `Updates.reloadAsync()` in Expo apps. In Expo, the localisation config plugin has `supportsRTL` and `forcesRTL`. And I test with a real RTL language in QA builds, including gestures such as swipe-back and carousels, which often assume left to right.
 
 ### Q15. Why should you use `Intl` formatters instead of building strings for dates, numbers and money?
 
@@ -784,7 +784,7 @@ export function BookingCard({ booking, onCancel }: { booking: Booking; onCancel:
 
 #### Solution
 
-Issues: no grouped label, so the screen reader stops on every piece and reads "$" prices and a raw date; a nested, unlabelled 14-point cancel button that VoiceOver cannot reach, because the outer touchable groups its children; string concatenation that cannot be translated, with an English-only plural; a hard-coded dollar sign and `toDateString()` that ignore the locale; and a decorative image that adds a stop.
+Issues: no explicit label, so the outer touchable joins its texts into one stop with the raw price and date ("Sea View, 2 nights - $240, Tue Jan 05 2027"); a nested, unlabelled 14-point cancel button that VoiceOver cannot reach, because the outer touchable groups its children; string concatenation that cannot be translated, with an English-only plural; and a hard-coded dollar sign and `toDateString()` that ignore the locale.
 
 ```tsx
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -896,11 +896,11 @@ export const switchToArabic = () => {
 
 #### Solution
 
-1. **No fallback and exact tag matching.** `pt-BR` may not exist in `resources` while `pt` does, and there is no `fallbackLng`, so users see keys. Match the user's ordered locales against supported languages (`languageTag`, then `languageCode`) and set `fallbackLng: 'en'`.
+1. **No fallback, and only the first language counts.** i18next tries `pt` for `pt-BR` by itself, but there is no `fallbackLng` and the user's second choice is never tried, so a user whose first language is not in `resources` sees keys. Match the user's ordered locales against supported languages (`languageTag`, then `languageCode`) and set `fallbackLng: 'en'`.
 2. **No `Intl.PluralRules` polyfill.** On Hermes, i18next plural resolution needs it. Import the FormatJS polyfills and locale data before `init`.
 3. **Concatenation in `greet`.** Word order and punctuation vary by language. Use one message with interpolation: `"greeting": "Hello, {{name}}"` and `t('greeting', { name })`.
 4. **Hand-rolled plurals in `items`.** Wrong for most languages. Use `t('itemCount', { count: n })` with `_one`, `_few`, `_many`, `_other` keys per language.
-5. **RTL switch without reload.** `forceRTL` applies only after a restart, so the Arabic text appears in a left-to-right layout until the next launch. Call `allowRTL(true)`, `forceRTL(true)` and then reload (`Updates.reloadAsync()`), and do it only when the direction actually changes.
+5. **RTL switch without reload.** `forceRTL` applies fully only after a restart, so until the next launch the Arabic text appears in a left-to-right layout on iOS and can appear in a partly mirrored one on Android. Call `allowRTL(true)`, `forceRTL(true)` and then reload (`Updates.reloadAsync()`), and do it only when the direction actually changes.
 6. **Non-reactive helpers.** `greet` and `items` read `i18n.t` outside React, so components using their results will not re-render on language change. Use `useTranslation()` inside components, or re-render the tree on `languageChanged`.
 
 ## Recap

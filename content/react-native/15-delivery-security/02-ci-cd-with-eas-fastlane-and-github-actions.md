@@ -84,7 +84,7 @@ EAS Workflows is Expo's CI for mobile releases. Workflow files live in `.eas/wor
 
 | Job type | What it does |
 | --- | --- |
-| `fingerprint` | Computes Android and iOS fingerprints (outputs `android_fingerprint_hash`, `ios_fingerprint_hash`) |
+| `fingerprint` | Computes Android and iOS fingerprints (outputs `android_fingerprint_hash`, `ios_fingerprint_hash`); only for projects that do not commit `android` and `ios` |
 | `get-build` | Looks for an existing build matching filters such as `fingerprint_hash`, `profile` and `platform`; outputs its `build_id` if found |
 | `build` | Runs EAS Build for a platform and profile; outputs `build_id`, `fingerprint_hash` and more |
 | `repack` | Takes an existing build and replaces its JavaScript bundle, producing a new installable binary without a native compile |
@@ -421,9 +421,11 @@ jobs:
 
 ```javascript
 // scripts/fingerprint-hash.mjs: print the project fingerprint hash for the folder given.
+import path from 'node:path';
 import { createFingerprintAsync } from '@expo/fingerprint';
 
-const projectRoot = process.argv[2] ?? '.';
+// An absolute path: with "." the same project gets another hash than through "../base".
+const projectRoot = path.resolve(process.argv[2] ?? '.');
 // Same library EAS uses; options and presets come from fingerprint.config.js if present.
 const fingerprint = await createFingerprintAsync(projectRoot);
 console.log(fingerprint.hash);
@@ -582,7 +584,7 @@ EAS runs these scripts by name at the matching point of the build, with the buil
 > "The fingerprint matched, so the OTA update is safe." The fingerprint proves the **native interface** is unchanged. It does not prove the JavaScript works: an update can still crash on launch, break a flow or call a backend endpoint older builds never had. Updates need the same tests and a staged rollout as binaries.
 
 > [!WARNING]
-> Workflows triggered by `pull_request_target` in GitHub Actions run with the base repository's secrets while checking out code you may then build from a fork. Combining that trigger with a checkout of the PR head and a step that has `EXPO_TOKEN` or signing secrets lets anyone with a fork publish updates or exfiltrate keys. Use `pull_request` for untrusted code and keep secret-using jobs on protected branches.
+> Workflows triggered by `pull_request_target` in GitHub Actions run with the base repository's secrets while checking out code you may then build from a fork. Combining that trigger with a checkout of the PR head and a step that has `EXPO_TOKEN` or signing secrets lets anyone with a fork publish updates or exfiltrate keys. Since 2 December 2026 GitHub blocks the trigger by default in public repositories, so do not allow it again to get a preview job working. Use `pull_request` for untrusted code and keep secret-using jobs on protected branches.
 
 > [!TRAP]
 > "We use a developer's Expo account token in CI." When that person leaves, releases break, and the token has every permission they had. Use a robot account token with the narrowest role, stored as a CI secret, and rotate it.
@@ -651,7 +653,7 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 ```
 
-Three serious problems. First, `pull_request_target` runs with the repository's secrets, and the job checks out and runs code from the PR head, which may come from a fork: `npm ci` runs install scripts from that untrusted code with `EXPO_TOKEN` in the environment, so anyone can steal the token. Second, it publishes every pull request to the **production** channel, so unreviewed code reaches every user's next launch. Third, there is no fingerprint check, so a PR that changes native code would publish an update that crashes store builds if the runtime version is set manually. The fix is `pull_request` without secrets for untrusted code, preview updates to a per-branch EAS branch from a trusted workflow, and production publishing only from protected branches with a rollout.
+Three serious problems. First, `pull_request_target` runs with the repository's secrets, and the job checks out and runs code from the PR head, which may come from a fork: `npm ci` runs install scripts from that untrusted code, and the next step loads its app config and Metro config with `EXPO_TOKEN` in the environment, so anyone can steal the token. Second, it publishes every pull request to the **production** channel, so unreviewed code reaches every user's next launch. Third, there is no fingerprint check, so a PR that changes native code would publish an update that crashes store builds if the runtime version is set manually. The fix is `pull_request` without secrets for untrusted code, preview updates to a per-branch EAS branch from a trusted workflow, and production publishing only from protected branches with a rollout.
 
 ### Q9. How does signing work for React Native in CI?
 
@@ -691,7 +693,7 @@ First get data: minutes and cost per job, per platform, per trigger. The usual c
 
 ### Q18. A senior question: you are moving a bare app from Bitrise and fastlane to EAS. How do you de-risk it?
 
-Run both in parallel. First, make EAS build the app as it is (EAS builds bare projects), with the same signing identity: import the existing certificate, profiles and upload keystore into EAS credentials rather than creating new ones, so the binaries are interchangeable. Compare artefacts from both systems for size, entitlements, permissions, version numbers and startup time. Move distribution next: EAS Submit to TestFlight and the internal track for a few releases while the old pipeline remains the fallback. Only then move OTA (if any) and adopt Workflows for fingerprint gating. Keep fastlane for things EAS does not replace, such as screenshots and metadata. The team-level work is documentation and a clear switch-over date, plus deleting the old pipeline afterwards so nobody maintains two.
+Run both in parallel. First, make EAS build the app as it is (EAS builds bare projects), with the same signing identity: import the existing certificate, profiles and upload keystore into EAS credentials rather than creating new ones, so the binaries are interchangeable. Compare artefacts from both systems for size, entitlements, permissions, version numbers and startup time. Move distribution next: EAS Submit to TestFlight and the internal track for a few releases while the old pipeline remains the fallback. Only then move OTA (if any) and adopt Workflows. The ready-made `fingerprint` job does not support committed native folders, so a bare app computes the hash in a script with `@expo/fingerprint`. Keep fastlane for things EAS does not replace, such as screenshots and metadata. The team-level work is documentation and a clear switch-over date, plus deleting the old pipeline afterwards so nobody maintains two.
 
 ## Problem solving
 

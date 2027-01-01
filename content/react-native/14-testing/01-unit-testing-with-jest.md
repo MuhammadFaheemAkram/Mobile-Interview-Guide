@@ -60,7 +60,7 @@ The consequence: when your code imports `View`, it gets a JavaScript component t
 
 ### `transformIgnorePatterns`: the first thing that breaks
 
-Many React Native libraries publish untranspiled source (JSX, Flow, TypeScript or ES modules) because Metro transforms `node_modules` in the app. Jest does not, by default. The preset only lets through `react-native` and `@react-native/*`, so the first test that imports `@react-navigation/native` or `react-native-reanimated` fails with `SyntaxError: Cannot use import statement outside a module`. You fix it by allowing those packages to be transformed:
+Many React Native libraries publish untranspiled source (JSX, Flow, TypeScript or ES modules) because Metro transforms `node_modules` in the app. Jest does not, by default. The preset only lets through `react-native` and `@react-native/*`, so the first test that imports `@react-navigation/native` or `react-native-reanimated` fails with `SyntaxError: Unexpected token 'export'` or `Cannot use import statement outside a module`. You fix it by allowing those packages to be transformed:
 
 ```javascript
 // jest.config.js
@@ -79,7 +79,7 @@ Every package you add to the allowlist is transformed by Babel on the first run,
 
 `jest.mock('./api')` looks like a normal function call, but `babel-jest` includes a plugin (`babel-plugin-jest-hoist`) that **moves every `jest.mock` call to the top of the file**, above the imports. When the transformed `import { getUser } from './api'` runs, the registry already knows to return the mock. That is why:
 
-- A mock factory cannot reference variables declared in the test file (they do not exist yet when the hoisted call runs). Jest allows only variables whose names start with `mock`, and only if they are read lazily inside functions.
+- A mock factory cannot reference variables declared in the test file (they do not exist yet when the hoisted call runs). Jest allows only two kinds: plain constants such as `const PAGE_SIZE = 20`, which it hoists too, and variables whose names start with `mock`, which you must read lazily inside functions.
 - `jest.mock` in the middle of a test does not affect imports that already happened. To change a mock per test, keep the module mocked and change the behaviour of its functions (`mockResolvedValueOnce`), or use `jest.isolateModules` / `jest.resetModules` and `require` again.
 
 There are four mocking tools, each for a different job:
@@ -620,13 +620,13 @@ Store design for state libraries in general is covered in the Zustand and Redux 
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "My test imports `@react-navigation/native` and fails with `Cannot use import statement outside a module`." Jest does not transform `node_modules` unless the package is in the `transformIgnorePatterns` allowlist. Overriding the option **replaces** the preset's pattern, so you must repeat `react-native` and `@react-native` in it.
+> "My test imports `@react-navigation/native` and fails with `Unexpected token 'export'`." Jest does not transform `node_modules` unless the package is in the `transformIgnorePatterns` allowlist. Overriding the option **replaces** the preset's pattern, so you must repeat `react-native` and `@react-native` in it.
 
 > [!TRAP]
 > "The test passes, so my types are right." `babel-jest` strips TypeScript types without checking them. A test can pass while `tsc` would fail. Run `tsc --noEmit` as a separate CI step, or use `ts-jest` if you want type errors to fail tests (slower).
 
 > [!TRAP]
-> Referencing a test-file variable in a `jest.mock` factory throws `The module factory of jest.mock() is not allowed to reference any out-of-scope variables`. The call is hoisted above the declaration. Name the variable `mockSomething` and read it lazily inside a function, or configure the mock in the test with `jest.mocked(fn).mockReturnValue(...)`.
+> Referencing a test-file variable such as `const track = jest.fn()` in a `jest.mock` factory throws `The module factory of jest.mock() is not allowed to reference any out-of-scope variables`. The call is hoisted above the declaration. Name the variable `mockSomething` and read it lazily inside a function, or configure the mock in the test with `jest.mocked(fn).mockReturnValue(...)`.
 
 > [!TRAP]
 > `expect(promise).rejects.toThrow()` without `await` does not test anything reliably. The test returns before the assertion settles, so a failure can be missed (a green test) or blamed on another test. With `async` tests, every `resolves` and `rejects` needs `await` (or a `return`).
@@ -676,7 +676,7 @@ So Jest is for logic and component behaviour; device behaviour needs end-to-end 
 
 `jest.mock(path, factory)` registers a replacement for a module in the current file's module registry. Any later `require` or `import` of that path gets the factory's result instead of the real module.
 
-Imports run before the rest of the file, so a `jest.mock` call written after them would be too late. `babel-jest` solves that with `babel-plugin-jest-hoist`, which **moves `jest.mock` calls to the top** of the compiled file. The side effect is that the factory runs before any `const` in the test file is initialised, so referencing one would hit an uninitialised variable. Jest therefore rejects out-of-scope references in factories, except variables whose names start with `mock`, which it trusts you to read lazily inside functions.
+Imports run before the rest of the file, so a `jest.mock` call written after them would be too late. `babel-jest` solves that with `babel-plugin-jest-hoist`, which **moves `jest.mock` calls to the top** of the compiled file. The side effect is that the factory runs before any `const` in the test file is initialised, so referencing one would hit an uninitialised variable. Jest therefore rejects out-of-scope references in factories, except plain constants, which it hoists as well, and variables whose names start with `mock`, which it trusts you to read lazily inside functions.
 
 In practice I keep factories self-contained (`jest.fn()` placeholders) and configure behaviour inside each test with `jest.mocked(fn).mockResolvedValueOnce(...)`, which also keeps each test's setup visible in the test.
 
@@ -921,7 +921,7 @@ The design point to mention: the async timer API is what makes this testable wit
 
 ### Problem 2: Make a flaky test file deterministic
 
-Each test passes when run alone (`jest -t 'starts signed out'`), but the file fails when all of them run together, and sometimes the first test fails too. Find the problems and fix them.
+Each test passes when run alone (`jest -t 'starts signed out'`), but the file fails when all of them run together. Find the problems and fix them.
 
 ```typescript
 import { sessionStore } from '@/auth/sessionStore'; // created at import time
@@ -948,7 +948,7 @@ Three problems:
 
 1. **Shared module state.** `sessionStore` is a singleton created at import time. The first test sets a token and the third expects `null`, so the third depends on order. Fix: reset the store in `beforeEach` (store the initial state and restore it), or better, export a `createSessionStore()` factory and create one per test.
 2. **Leaking spy.** `jest.spyOn(Date, 'now')` is never restored, so every later test in the file sees `Date.now() === 1000`. Fix: `restoreMocks: true` in config, or `afterEach(() => jest.restoreAllMocks())`.
-3. **Real time.** `Date.now() - 1` is compared against `Date.now()` again inside `isTokenExpired`. If `isTokenExpired` uses `<=` versus `<`, or a clock skew margin, this depends on the millisecond. Fix: freeze time with fake timers and `jest.setSystemTime`.
+3. **Real time.** The first test reads the real clock twice, once for `Date.now() - 1` and once inside `isTokenExpired`. The `- 1` keeps it green, but without it the result would depend on `<` versus `<=` and on the millisecond. Fix: freeze time with fake timers and `jest.setSystemTime`.
 
 ```typescript
 import { createSessionStore } from '@/auth/sessionStore';
@@ -1038,7 +1038,7 @@ Reasoning to say out loud:
 - Since **0.85** the preset is `@react-native/jest-preset`; Expo uses `jest-expo`, which builds on it. Keep the preset version in step with React Native.
 - Each **test file** gets its own module registry and globals; tests in a file share module state and run serially.
 - `transformIgnorePatterns` must allowlist untranspiled libraries, and overriding it replaces the preset's pattern.
-- `jest.mock` is **hoisted**; factories cannot use test variables except `mock`-prefixed ones read lazily. Configure behaviour per test with `jest.mocked`.
+- `jest.mock` is **hoisted**; factories cannot use test variables except plain constants and `mock`-prefixed ones read lazily. Configure behaviour per test with `jest.mocked`.
 - Turn on `restoreMocks` and `clearMocks` to stop leaking spies and order-dependent tests.
 - Fake timers do not fake promises; use the **async** timer APIs when timers and `await` interleave, and `act` when timers update React state.
 - Always `await` `resolves`/`rejects`; use `expect.hasAssertions()` where assertions live in callbacks.

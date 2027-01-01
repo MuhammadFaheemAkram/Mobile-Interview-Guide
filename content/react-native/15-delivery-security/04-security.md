@@ -83,7 +83,7 @@ Common mistakes:
 The fix is architectural: put a **backend for frontend** or a thin proxy in front of third-party APIs that need secrets, authenticate the user to your backend, and let the backend call the third party. The client holds only a user-scoped, short-lived token.
 
 > [!TRAP]
-> "We use Hermes, so the bytecode hides our API key." Hermes bytecode keeps string literals in a readable table. `strings index.android.bundle | grep -i key` is often enough. Bytecode is a performance feature (faster startup, less parsing), not a security feature.
+> "We use Hermes, so the bytecode hides our API key." Hermes bytecode keeps string literals in a readable table. `strings index.android.bundle | grep -oiE '.{0,40}key.{0,40}'` is often enough (the literals sit in a few very long lines, so print only the surroundings). Bytecode is a performance feature (faster startup, less parsing), not a security feature.
 
 ### Storage: where sensitive data lives
 

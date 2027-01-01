@@ -236,7 +236,7 @@ export function installGlobalErrorHandler(report: (e: Error, fatal: boolean) => 
 }
 ```
 
-Errors in rendering are better caught with an error boundary per screen, which can show a fallback instead of crashing (covered in the Component Patterns & Error Boundaries topic).
+This handler does not see errors thrown while rendering or in effects: since React 19, React Native sends those straight to its native exceptions manager. Catch them with an error boundary per screen, which can show a fallback instead of crashing (covered in the Component Patterns & Error Boundaries topic).
 
 ### Profiling a release build
 
@@ -475,7 +475,7 @@ Standardise so everyone can debug the same way:
 
 ### Q18. How do you decide whether a crash is a JS error or a native crash, and what changes in how you handle it?
 
-The crash report tells you. A JS error has a JS stack (after symbolication, file and line in your TypeScript) and is caught by the global JS error handler; in release, an unhandled fatal JS error terminates the app, while non-fatal ones may only be logged. A native crash has a native stack: a signal like `SIGABRT` or `EXC_BAD_ACCESS` on iOS, or a Java exception or native tombstone on Android, symbolicated with dSYMs, R8 mappings and native symbols.
+The crash report tells you. A JS error has a JS stack (after symbolication, file and line in your TypeScript) and is reported through React Native's JS error handling; in release, an unhandled fatal JS error terminates the app, while non-fatal ones may only be logged. A native crash has a native stack: a signal like `SIGABRT` or `EXC_BAD_ACCESS` on iOS, or a Java exception or native tombstone on Android, symbolicated with dSYMs, R8 mappings and native symbols.
 
 Handling differs. JS errors are often fixable with an OTA update if the fix is JS-only, and error boundaries can contain render errors to one screen. Native crashes need a store release, and often come from native modules, threading (UI work off the main thread), or invalid values crossing from JS, which means adding validation on the JS side and defensive checks in the module. Some crashes span both: a JS exception thrown inside a native callback, or a TurboModule throwing back into JS, so I look at both halves of the stack.
 

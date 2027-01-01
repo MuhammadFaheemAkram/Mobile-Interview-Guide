@@ -134,7 +134,7 @@ flowchart LR
 | Dependency integration | Since 0.89, new Community CLI apps use **Swift Package Manager**: `init` runs `react-native spm add --deintegrate`, and `run-ios` and `build-ios` sync Swift packages before building. Existing apps stay on **CocoaPods** (`bundle exec pod install`) until they opt in. React Native core comes as **prebuilt XCFrameworks** by default (since 0.84), which shortens clean builds. |
 | Codegen | Runs during dependency integration and the build, writing generated specs under `ios/build/generated/ios` |
 | Compile | Xcode compiles your Swift and Objective-C, the native code of libraries, and links React Native |
-| Bundle JavaScript | A build phase, "Bundle React Native code and images", runs Metro in release configurations, then `hermesc`, and copies the bytecode bundle and assets into the app. Debug builds skip it and load from the dev server. |
+| Bundle JavaScript | A build phase, "Bundle React Native code and images", runs Metro in release configurations, then `hermesc`, and copies the bytecode bundle and assets into the app. Debug builds load from the dev server; only those for a physical iPhone also bundle a development copy, as a fallback. |
 | Sign and package | Standard Xcode signing and archiving (covered in the Build Configuration and Signing topic) |
 
 With Swift Package Manager the toolchain no longer needs Ruby, Bundler or CocoaPods, native dependency changes are autolinked on build, and `pod install` errors on an app that uses SwiftPM. A library needs a `Package.swift` (or a scaffolded one) to be consumed that way; CocoaPods remains supported for the transition, and React Native plans to remove it later.

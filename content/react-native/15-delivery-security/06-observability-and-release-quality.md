@@ -30,7 +30,7 @@ The tooling for local debugging (React Native DevTools, profilers, Perfetto) is 
 | Failure | Where it starts | What the user sees | How it is captured |
 | --- | --- | --- | --- |
 | Uncaught JS exception | Your JS or a library's JS | App closes in release builds (a red screen in development) | Global JS error handler, then reported as fatal |
-| Render error in a component | A component throws while rendering | Blank or broken screen, or an app close if no boundary catches it | Error boundary, otherwise the global handler |
+| Render error in a component | A component throws while rendering | Blank or broken screen, or an app close if no boundary catches it | Error boundary; without one, the native exceptions manager, past the `ErrorUtils` handler |
 | Unhandled promise rejection | An `async` function without `catch` | Usually nothing, the work silently fails | Rejection tracking in the SDK, reported as non-fatal |
 | Handled error | A `catch` block | An error message, if you show one | `captureException` or `recordError`, non-fatal |
 | Native crash | Swift, Objective-C, Kotlin, Java, C++ | App closes | Native signal and exception handlers in the SDK |
@@ -39,7 +39,7 @@ The tooling for local debugging (React Native DevTools, profilers, Perfetto) is 
 
 ### What happens when JavaScript throws in a release build
 
-React Native installs a global handler through `ErrorUtils`, a small global object with `setGlobalHandler` and `getGlobalHandler`. When an exception escapes all JS frames, the handler receives it with an `isFatal` flag.
+React Native installs a global handler through `ErrorUtils`, a small global object with `setGlobalHandler` and `getGlobalHandler`. When an exception escapes all JS frames, the handler receives it with an `isFatal` flag. One kind never arrives there: since React 19 (React Native 0.78), a render or effect error that no boundary catches goes straight to the native exceptions manager. Sentry reports these errors since SDK 8.37.0; older versions lost them.
 
 In development, the default handler shows LogBox or the red screen. In release builds, a fatal JS exception is passed to the native exceptions manager, which terminates the app: on iOS it becomes a native fatal error, on Android a `JavascriptException`. Crash SDKs wrap the global handler: they record the JS error with its stack, flush it to disk, then call the previous handler so the app still terminates as React Native expects. That chaining is why some setups report a JS crash twice (once as the JS error, once as the native crash it turns into), and why SDKs offer options to control it.
 
@@ -74,7 +74,7 @@ Matching the map to the bundle used to rely on release names and file names, whi
 
 Rules that save hours:
 
-- Upload maps from **the same build** that produced the shipped bundle. Rebuilding produces different offsets.
+- Upload maps from **the same build** that produced the shipped bundle. A rebuild can produce different offsets.
 - Upload maps for **every OTA update** too. An update ships a new bundle with new offsets. With Expo, Sentry's `@sentry/expo-upload-sourcemaps` command uploads the maps from the `eas update` output directory (`dist`).
 - Never ship source maps inside the app; upload them privately.
 - Check one real symbolicated event per release in your release checklist.
@@ -576,7 +576,7 @@ export async function evaluate(
 
 ### Q1. Walk through what happens between a JavaScript exception in production and a readable stack trace on your dashboard.
 
-The exception escapes our code and reaches React Native's global handler, set through `ErrorUtils`. The crash SDK has wrapped that handler, so it receives the error first, with the `isFatal` flag. It builds an event with the JS stack, breadcrumbs, tags and device context, writes it to disk, then calls the previous handler, which in a release build terminates the app through the native exceptions manager.
+The exception, for example from a press handler or a timer, escapes our code and reaches React Native's global handler, set through `ErrorUtils`. The crash SDK has wrapped that handler, so it receives the error first, with the `isFatal` flag. It builds an event with the JS stack, breadcrumbs, tags and device context, writes it to disk, then calls the previous handler, which in a release build terminates the app through the native exceptions manager.
 
 On the next launch the SDK sends the stored event. At that point the stack is a list of positions in the Hermes bytecode bundle. The server looks up the source map using the debug ID embedded in the bundle at build time; that map was composed from Metro's map and the Hermes map and uploaded by the build or the OTA publish step. With it, the frames become TypeScript file names, lines and function names, and the issue is grouped with similar events.
 
@@ -668,7 +668,7 @@ For privacy, the SDK runs with default PII off, `beforeSend` and `beforeBreadcru
 
 Detection: Sentry's ANR detection on Android and app hang tracking on iOS, plus the store dashboards, Android vitals for ANR rate per device and Xcode Organizer for hangs. These all report the main thread's stack at the time of the hang.
 
-In React Native the main thread blocks for familiar reasons: synchronous native module calls doing heavy work on the main thread, large synchronous storage reads at startup, huge layout passes, heavy native view creation in long lists, or a synchronous JSI call waiting on something slow. A busy JS thread usually causes jank and unresponsive touches rather than an ANR, because the main thread itself stays free, so a JS-heavy problem shows up as frozen frames and slow TTID instead.
+In React Native the main thread blocks for familiar reasons: synchronous native module calls doing heavy work on the main thread, large synchronous storage reads at startup, huge layout passes, heavy native view creation in long lists, or a synchronous JSI call waiting on something slow. A busy JS thread usually causes jank and unresponsive touches rather than an ANR, because the main thread itself stays free, so a JS-heavy problem shows up as JavaScript stalls (Sentry's stall tracking) and slow TTID instead.
 
 Investigation: group by main-thread stack, look for our native modules or library frames, reproduce with the profilers from the Debugging and Profiling Tools topic, and move the work off the main thread (a background queue in the native module, async APIs, lazy initialisation).
 
@@ -729,7 +729,7 @@ flowchart LR
 ## Recap
 
 - Failures come in several kinds: uncaught JS exceptions, render errors, unhandled rejections, native crashes, ANRs and hangs, and memory kills. Each is captured differently.
-- In release builds, a fatal JS exception goes through the global `ErrorUtils` handler, which crash SDKs wrap, then terminates the app natively.
+- In release builds, a fatal JS exception goes through the global `ErrorUtils` handler, which crash SDKs wrap, then terminates the app natively. An uncaught render error skips that handler, so use boundaries and a current crash SDK.
 - Error boundaries catch render errors only; place them per screen and report async errors explicitly.
 - Readable JS stacks need composed Hermes source maps matched by debug ID, uploaded for every build and every OTA update. Native crashes need dSYMs, R8 mappings and NDK symbols.
 - Sentry symbolicates JS and adds tracing, TTID and TTFD, frames, replay and logs; Crashlytics is free and good for native crashes but has no JS source map upload.
