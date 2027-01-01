@@ -104,7 +104,7 @@ Leaves that Yoga cannot size itself, such as text and native components, have a 
 ### Sizing
 
 - `width` and `height` accept numbers or percentages. `minWidth`, `maxWidth`, `minHeight` and `maxHeight` clamp the result.
-- `aspectRatio` sets the missing dimension from the known one: an image with `width: '100%', aspectRatio: 16 / 9` gets its height from its width. Since 0.71 it also accepts strings like `'16/9'`.
+- `aspectRatio` sets the missing dimension from the known one: an image with `width: '100%', aspectRatio: 16 / 9` gets its height from its width (a bundled image already has a height, so add `height: undefined`). Since 0.71 it also accepts strings like `'16/9'`.
 - `flexBasis` is the starting size on the main axis before grow and shrink.
 - A view with no size, no flex and no content is zero by zero. In a column, a child gets the parent's width (stretch) but a height of zero unless it has content or a height.
 
@@ -120,7 +120,7 @@ Leaves that Yoga cannot size itself, such as text and native components, have a 
 
 **Transforms.** `transform` takes an array (`[{ translateX: 10 }, { rotate: '45deg' }, { scale: 1.1 }]`) or a CSS-like string (`'rotate(45deg) scale(1.1)'`), applied in order. `transformOrigin` changes the pivot. Transforms do not affect layout: siblings still see the untransformed frame.
 
-**Colours.** Named colours, hex (`#rgb`, `#rrggbb`, `#rrggbbaa`), `rgb()`, `rgba()`, `hsl()`, `hsla()`, `hwb()`, plus two native escape hatches: `PlatformColor('systemBackground')` on iOS or `PlatformColor('?attr/colorSurface')` on Android reads a system colour that adapts automatically, and `DynamicColorIOS({ light, dark })` picks per appearance natively.
+**Colours.** Named colours, hex (`#rgb`, `#rrggbb`, `#rrggbbaa`), `rgb()`, `rgba()`, `hsl()`, `hsla()`, `hwb()`, plus two native escape hatches: `PlatformColor('systemBackground')` on iOS or `PlatformColor('?android:attr/colorBackground')` on Android reads a system colour that adapts automatically (on Android, a name that your app's theme doesn't define throws), and `DynamicColorIOS({ light, dark })` picks per appearance natively.
 
 ### Shadows: three systems
 
@@ -138,7 +138,7 @@ Shadows are where the platforms differ the most, and the answer changed with the
 
 Recent releases added a set of web-aligned visual props, all New Architecture only:
 
-- **`filter`** (0.76): `brightness` and `opacity` work on both platforms. `blur`, `contrast`, `dropShadow`, `grayscale`, `hueRotate`, `invert`, `sepia` and `saturate` are Android-only, and `blur` and `dropShadow` need Android 12+. A filter implies `overflow: 'hidden'`. For a cross-platform blur, use a native blur view (for example `expo-blur`) or Skia.
+- **`filter`** (0.76): `brightness` and `opacity` work on both platforms. `blur`, `contrast`, `dropShadow`, `grayscale`, `hueRotate`, `invert`, `sepia` and `saturate` are Android-only, and `blur` and `dropShadow` need Android 12+. On Android, a filter also clips children, like `overflow: 'hidden'`. For a cross-platform blur, use a native blur view (for example `expo-blur`) or Skia.
 - **`backgroundImage`**: CSS `linear-gradient()` (since 0.76) and `radial-gradient()` (since 0.80). It was called `experimental_backgroundImage` until it lost the prefix in 0.87; `backgroundSize`, `backgroundPosition` and `backgroundRepeat` followed in 0.88. Before that, gradients needed `expo-linear-gradient` or `react-native-linear-gradient`, which you will still see in most codebases.
 - **`mixBlendMode`** (0.77, Android 10+) blends a view with what is behind it inside its stacking context; `isolation: 'isolate'` limits it.
 - **Outline props** (0.77): `outlineWidth`, `outlineColor`, `outlineStyle`, `outlineOffset`. Drawn outside the border without affecting layout, useful for focus rings on keyboards and TV.
@@ -225,7 +225,7 @@ export function Card({ style, ...rest }: ViewProps) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: 'white',        // required for cheap shadows on iOS
+    backgroundColor: 'white',
     borderRadius: 16,
     padding: 16,
     // New Architecture (0.76+): one shadow definition for both platforms.
@@ -569,7 +569,7 @@ On the New Architecture, which is mandatory since 0.82, use `boxShadow`: a CSS-s
 
 Before that there were two systems: iOS layer shadows (`shadowColor`, `shadowOffset`, `shadowOpacity`, `shadowRadius`) and Android `elevation`, which follows Material's light model and cannot be tuned for offset or blur. Codebases still have `Platform.select` blocks with both, and the senior move during an upgrade is to replace them with a single `elevation` token in the design system that maps to `boxShadow`.
 
-Performance still matters: give the shadowed view an opaque background, avoid animating shadow values on large lists, and be careful with many large blurred shadows in scrolling content, which cost GPU time on low-end Android devices.
+Performance still matters: give a view with the older iOS `shadow*` props an opaque background (`boxShadow` doesn't need one, because React Native passes the shadow's outline to Core Animation), avoid animating shadow values on large lists, and be careful with many large blurred shadows in scrolling content, which cost GPU time on low-end Android devices.
 
 ### Q10. What new styling features came with the New Architecture, and what are their platform limits?
 
@@ -814,7 +814,7 @@ const styles = useMemo(
 );
 ```
 
-Design decisions to explain: a small set of levels that designers name, not arbitrary values; `boxShadow` as one cross-platform implementation (New Architecture only, which every supported React Native version now is); dark mode handled centrally; and an opaque surface colour always paired with the shadow for performance. A codemod can replace the old `Platform.select` blocks by mapping their values to the nearest level, and a lint rule can ban raw `shadow*` and `elevation` props outside this file.
+Design decisions to explain: a small set of levels that designers name, not arbitrary values; `boxShadow` as one cross-platform implementation (New Architecture only, which every supported React Native version now is); dark mode handled centrally; and an opaque surface colour always paired with the shadow, so the card looks solid (for performance only the older iOS `shadow*` props need it). A codemod can replace the old `Platform.select` blocks by mapping their values to the nearest level, and a lint rule can ban raw `shadow*` and `elevation` props outside this file.
 
 ## Recap
 
@@ -823,7 +823,7 @@ Design decisions to explain: a small set of levels that designers name, not arbi
 - Yoga defaults: column direction, `flexShrink: 0`, `alignItems: 'stretch'`, `alignContent: 'flex-start'`, `position: 'relative'`, `boxSizing: 'border-box'`, no margin collapsing, no automatic min size.
 - `flex: n` means grow n, shrink 1, basis 0; `flexGrow` keeps content size as the basis. Text in a row needs `flex: 1` or `flexShrink: 1` to wrap beside its siblings.
 - Use `gap` for spacing between children, `aspectRatio` for media, `StyleSheet.hairlineWidth` and `PixelRatio.roundToNearestPixel` for crisp lines.
-- Shadows: `boxShadow` on both platforms since 0.76 (New Architecture); legacy iOS `shadow*` and Android `elevation` still in old code; give shadowed views an opaque background.
+- Shadows: `boxShadow` on both platforms since 0.76 (New Architecture); legacy iOS `shadow*` and Android `elevation` still in old code; give views with the iOS `shadow*` props an opaque background.
 - `filter` is mostly Android-only (iOS: brightness and opacity); `backgroundImage` gradients lost the `experimental_` prefix in 0.87; `display: 'contents'`, `boxSizing`, `mixBlendMode` and outlines arrived in 0.77.
 - Dark mode: tokens and themes, `useColorScheme`, `Appearance.setColorScheme('auto' | 'light' | 'dark')`, plus Expo `userInterfaceStyle: 'automatic'` and Android `uiMode`.
 - Libraries: NativeWind (v4 stable, v5 on Tailwind 4 still an RC in December 2026), Unistyles 3 (C++ updates without re-renders, New Architecture only), Tamagui (compiler and web), Restyle. Hide the choice behind design-system tokens.

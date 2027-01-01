@@ -1122,7 +1122,7 @@
     - "Variables that it uses from outside are copied, shared values are passed by reference"
     - "A normal function can only be called back on the React Native runtime"
     - "Inline callbacks of Reanimated hooks and gestures become worklets by themselves"
-    - "A function defined elsewhere needs the `'worklet'` directive"
+    - "A helper that it calls, or a callback from another file, needs the `'worklet'` directive"
   ask: "Inside a gesture's `onUpdate` you call your helper `rubberBand(y)` from another file, and need its result in the same frame. The app fails with an error about a non-worklet function. What do you do?"
   right:
     text: "Put the `'worklet'` directive at the top of `rubberBand`"
@@ -1781,7 +1781,7 @@
     why: "The field updates at once. The list renders with the old query first and catches up in the background."
   wrong:
     - text: "Wrap `setQuery` in `startTransition`, so that the update can be interrupted"
-      why: "Then the field's own text waits too: characters lag and the cursor can jump. A controlled input must update urgently."
+      why: "Then the field's own text waits too: characters lag and, on Android, can end up in the wrong order. A controlled input must update urgently."
     - text: "Pass `useDeferredValue(query)` to the field and `query` to the list"
       why: "The right hook in the wrong place: the slow list stays urgent, and the field shows old text."
     - text: "Put the list in `Suspense`, so that it can't hold up the field"

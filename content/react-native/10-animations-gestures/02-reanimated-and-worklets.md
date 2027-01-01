@@ -142,10 +142,10 @@ Static feature flags live in your app's `package.json` and need a native rebuild
 
 `withTiming`, `withSpring`, `withDecay`, `withRepeat`, `withSequence`, `withDelay` and `withClamp` return **animation objects**. Assigning one to a shared value hands it to the UI runtime, which advances it each frame from the current value. Key behaviours:
 
-- **Interruption is free.** Assigning a new animation replaces the running one and starts from the current value; `withSpring` also inherits the current **velocity**, so a card dragged and released mid-animation never jumps.
+- **Interruption is free.** Assigning a new animation replaces the running one and starts from the current value, so a card dragged and released mid-animation never jumps. `withSpring` also keeps the **velocity** of the spring it replaces, but only if it already points towards the new target.
 - **Callbacks run on the UI runtime**: `withTiming(1, config, (finished) => { ... })`. To call React state setters or navigation from there, use `scheduleOnRN`.
 - **Defaults**: `withTiming` runs for 300 ms with an `inOut(quad)` curve. In Reanimated 4 the default spring is the "gentle" preset, rest detection uses a single `energyThreshold`, and a spring's `duration` became **perceptual**: the spring actually settles in about 1.5 times that value. Presets such as `SnappySpringConfig`, `WigglySpringConfig` and `Reanimated3DefaultSpringConfig` (to keep the old feel) are exported.
-- **Reduce motion**: every animation accepts `reduceMotion` (`ReduceMotion.System` by default, `Always`, `Never`). `ReducedMotionConfig` sets it for a subtree and `useReducedMotion()` reads the setting.
+- **Reduce motion**: every animation accepts `reduceMotion` (`ReduceMotion.System` by default, `Always`, `Never`). `ReducedMotionConfig` sets it for the whole app, wherever you render it, and `useReducedMotion()` reads the setting.
 - `cancelAnimation(sv)` stops an animation and leaves the value where it is.
 
 ### Threading APIs in Reanimated 4
@@ -338,7 +338,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 const THRESHOLD = 120;
 
 export function useThresholdHaptic(offset: SharedValue<number>) {
-  // prepare runs every time inputs change; react runs when the prepared result changes.
+  // Both functions run every time offset changes, so compare with the previous result.
   useAnimatedReaction(
     () => offset.value > THRESHOLD,
     (crossed, previous) => {
@@ -594,7 +594,7 @@ Reanimated runs arbitrary JavaScript on the UI thread as worklets. So per-frame 
 
 A worklet is a JavaScript function that the `react-native-worklets` Babel plugin has prepared to run on another runtime. The plugin keeps the function's code in a form the other runtime can evaluate and records the variables it captures from the outer scope. At runtime, when the worklet is scheduled on the UI runtime, those captured variables are serialised: primitives and plain objects are copied, shared values are passed by reference to their C++ storage, nested worklets are converted the same way, and regular functions become remote functions that can only be invoked back on the RN runtime.
 
-You mark a worklet with the `'worklet'` directive at the top of the function body, but callbacks passed directly to Reanimated hooks and to Gesture Handler gesture configs are workletized automatically. A function defined elsewhere and passed by reference, or wrapped in `useCallback`, needs the directive explicitly.
+You mark a worklet with the `'worklet'` directive at the top of the function body, but callbacks passed directly to Reanimated hooks and to Gesture Handler gesture configs are workletized automatically. So are functions defined in the same file and passed by name. A function imported from another file, or wrapped in `useCallback`, needs the directive explicitly.
 
 ### Q3. Describe the runtimes involved and what can run where.
 
@@ -635,7 +635,7 @@ function Slider({ onChange }: { onChange: (v: number) => void }) {
 
 `onChange` is a regular function from the RN runtime, called directly inside a worklet on the UI runtime, so it crashes. Even if it were allowed, an animated style updater must be pure: it runs every frame the value changes and is not the place for side effects.
 
-The fix is to move the side effect into `useAnimatedReaction` and hop to the RN runtime: `useAnimatedReaction(() => x.value, (v) => scheduleOnRN(onChange, v))`. If `onChange` updates React state, also throttle it (for example only report on gesture end, or round the value and react only when the rounded value changes), because scheduling a React update 120 times a second defeats the purpose of running the animation off the JS thread.
+The fix is to move the side effect into `useAnimatedReaction` and hop to the RN runtime: `useAnimatedReaction(() => x.value, (v) => scheduleOnRN(onChange, v))`. If `onChange` updates React state, also throttle it (for example only report on gesture end, or round the value in the first function and hop only when it differs from `previous`, the second function's second argument), because scheduling a React update 120 times a second defeats the purpose of running the animation off the JS thread.
 
 ### Q8. What does this render, and how do you fix it?
 
@@ -693,7 +693,7 @@ Because they are per component, unrelated updates do not animate, unlike core `L
 
 ### Q14. How do shared element transitions work in Reanimated 4.8, and what do you need for them?
 
-You put the same `sharedTransitionTag` on an animated component on two screens and wrap each screen in `SharedTransitionBoundary` with `isActive` set for the focused screen. When navigation goes from one screen to the other, Reanimated pairs the tagged views in active boundaries and animates every differing property (position, size, colours, borders, transforms, shadows) from the source to the target; by default with a 500 ms timing. The real target view is what moves, not a snapshot, so media keeps playing. `sharedTransitionStyle` customises it with a `SharedTransition` builder, and `fadeContent()` cross-fades children that differ.
+You put the same `sharedTransitionTag` on an animated component on two screens and wrap each screen in `SharedTransitionBoundary` with `isActive` set for the focused screen. When navigation goes from one screen to the other, Reanimated pairs the tagged views in active boundaries and animates every differing property (position, size, colours, borders, transforms, shadows) from the source to the target; by default with a 500 ms timing. What moves is the real view from the screen you leave, not a snapshot, so media keeps playing; the view on the new screen stays hidden until the animation ends. `sharedTransitionStyle` customises it with a `SharedTransition` builder, and `fadeContent()` cross-fades children that differ.
 
 Requirements: Reanimated 4.8 or newer, where it is enabled by default (4.2 to 4.7 had it behind the `ENABLE_SHARED_ELEMENT_TRANSITIONS` flag), the matching `react-native-worklets`, and on Android `react-native-screens` 4.28 or newer. It works through native stacks, modals, sheets, back gestures and tabs. I would still check it on the oldest devices we support and have a plain cross-fade fallback behind a flag for the first release.
 
@@ -723,7 +723,7 @@ Fixes in order: animate transforms and opacity instead of layout; merge mappers 
 
 ### Q19. How do you test components that use Reanimated?
 
-Reanimated ships Jest support. Animations do not run on a real UI thread in Jest, so you mock time: wrap tests with `withReanimatedTimer` and advance with `advanceAnimationByTime` or `advanceAnimationByFrame`, then read the resulting style with `getAnimatedStyle`. Since 4.8, the Jest mocks of `useSharedValue`, `useDerivedValue` and the scroll offset hooks behave like the real hooks, which makes component tests more trustworthy.
+Reanimated ships Jest support. Animations do not run on a real UI thread in Jest, so you mock time with Jest's fake timers: call `jest.useFakeTimers()`, advance with `jest.advanceTimersByTime(250)`, then check the style with `toHaveAnimatedStyle` (added by `setUpTests()`) or read it with `getAnimatedStyle`. The older helpers `withReanimatedTimer` and `advanceAnimationByTime` only wrap those timers and are deprecated. Since 4.8, the Jest mocks of `useSharedValue`, `useDerivedValue` and the scroll offset hooks behave like the real hooks, which makes component tests more trustworthy.
 
 What I test in unit and component tests is logic: that the right animation starts, that the end callback triggers the state change, that reduce motion skips decorative animations. Visual smoothness is verified on devices with end-to-end tests and manual checks, because no Jest test can tell you whether a frame was dropped. Testing strategy in general is covered in the Testing section.
 
@@ -798,7 +798,7 @@ export function LikeButton({ onToggle }: { onToggle: (liked: boolean) => void })
 }
 ```
 
-Discussion points: the haptic only fires on a completed like (`finished` is false if the user taps again mid-animation, which is arguably correct: no haptic for a like that was immediately undone); `get`/`set` keep it compiler friendly; React state, not the shared value, is the source of truth for `liked`. A variant fires the haptic at the start of the sequence for instant feedback; discuss which the designers want.
+Discussion points: the haptic only fires on a completed like (`finished` is false if the user taps again mid-animation, which is arguably correct: no haptic for a like that was immediately undone); `get`/`set` keep it compiler friendly; React state, not the shared value, is the source of truth for `liked`. The callback runs only when both springs have settled, about 1.8 seconds after the tap with the default spring, so a variant fires the haptic at the start of the sequence for instant feedback; discuss which the designers want.
 
 ### Problem 2: A snapping carousel indicator
 
@@ -923,6 +923,6 @@ const styles = StyleSheet.create({ drawer: { width: 300, backgroundColor: 'white
 - Shared value writes never re-render React; never read `.value` in render; use `get`/`set` with the React Compiler.
 - Mappers run on the UI thread only when inputs change; Reanimated applies props through shadow tree commits by default, with a commit hook protecting them from React commits, and optional synchronous paths for non-layout props.
 - The core Shared Animation Backend is opt-in for Reanimated, still so in 4.9 (`USE_ANIMATION_BACKEND`, experimental).
-- Animations interrupt from the current value and velocity; v4 springs use perceptual `duration` and new defaults.
+- Animations interrupt from the current value, and a spring keeps its velocity if it points towards the new target; v4 springs use perceptual `duration` and new defaults.
 - CSS animations and transitions handle state-driven motion natively, triggered by re-renders, not shared values.
 - Layout animations are per component (`entering`, `exiting`, `layout`); shared element transitions are on by default since 4.8 with `sharedTransitionTag` and `SharedTransitionBoundary`.

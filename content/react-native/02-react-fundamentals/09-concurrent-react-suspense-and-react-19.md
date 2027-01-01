@@ -436,7 +436,7 @@ In real apps a navigation library usually manages tab screens. React Navigation 
 > "Concurrent React runs rendering on multiple threads." No. Everything still runs on the single JS thread. Concurrency means React can pause a render between components, handle urgent work, and resume or discard the paused work. To use more threads you need worklets, native modules or other runtimes, covered in the concurrency section.
 
 > [!TRAP]
-> Wrapping a controlled `TextInput`'s own state update in `startTransition`. The input value must update urgently, or characters lag and the cursor jumps. Keep the input state urgent and transition (or defer) the expensive work that depends on it.
+> Wrapping a controlled `TextInput`'s own state update in `startTransition`. The input value must update urgently, or characters lag and, on Android, can end up in the wrong order. Keep the input state urgent and transition (or defer) the expensive work that depends on it.
 
 > [!TRAP]
 > "`startTransition` delays the function." It runs the function **synchronously**. Only the state updates scheduled inside it are marked as low priority. A `setTimeout` or debounce delays; a transition prioritises.

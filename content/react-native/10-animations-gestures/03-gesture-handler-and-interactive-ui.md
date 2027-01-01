@@ -76,7 +76,7 @@ The v3 callbacks map onto these transitions:
 ### Where callbacks run
 
 - Callbacks written **inline in the gesture config** are workletized automatically by the worklets Babel plugin and run on the **UI runtime**.
-- A function defined elsewhere and passed by reference, or wrapped in `useCallback` or `useMemo`, is **not** workletized automatically: add a `'worklet'` directive inside it.
+- A function defined in the same file and passed by name is workletized too. One that is imported from another file, or wrapped in `useCallback` or `useMemo`, is **not**: add a `'worklet'` directive inside it.
 - `runOnJS: true` in the config runs the callbacks on the **JS thread** instead. It can be a shared value, so you can switch at runtime.
 - `disableReanimated: true` removes the Reanimated integration for that gesture entirely (useful when you only need JS callbacks and want to avoid the overhead). It cannot change during the gesture's lifetime.
 - `useAnimated: true` lets you pass an `Animated.event` to `onUpdate` and drive core Animated values natively; Reanimated and Animated cannot be mixed in one detector.
@@ -151,7 +151,7 @@ export default function App() {
 ```
 
 > [!WARNING]
-> Modals rendered by React Native's `Modal` are separate native roots. Gestures inside them need their own `GestureHandlerRootView` inside the modal content.
+> Modals rendered by React Native's `Modal` are separate native roots. On Android, gestures inside them need their own `GestureHandlerRootView` inside the modal content.
 
 ### A draggable card that snaps back or flies away
 
@@ -186,7 +186,7 @@ export function SwipeCard({ onSwipe, children }: Props) {
           if (finished) scheduleOnRN(onSwipe, direction); // React callback lives on the JS thread
         });
       } else {
-        // Spring back, inheriting the release velocity so it feels physical.
+        // Spring back. The release velocity only counts if it already points back to 0.
         x.value = withSpring(0, { velocity: e.velocityX });
         y.value = withSpring(0, { velocity: e.velocityY });
       }
@@ -250,7 +250,7 @@ import {
   usePinchGesture,
   useSimultaneousGestures,
   useTapGesture,
-  useExclusiveGestures,
+  useCompetingGestures,
 } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
@@ -289,6 +289,7 @@ export function ZoomableImage({ uri, size }: { uri: string; size: number }) {
   const pan = usePanGesture({
     minPointers: 1,
     maxPointers: 2,
+    averageTouches: true, // Android: follow the middle of both fingers, as iOS does
     onUpdate: (e) => {
       if (scale.value <= 1) return; // only pan when zoomed in
       tx.value += e.changeX;
@@ -298,8 +299,7 @@ export function ZoomableImage({ uri, size }: { uri: string; size: number }) {
 
   const doubleTap = useTapGesture({
     numberOfTaps: 2,
-    // Taps have no movement limit by default. Without this, pan and pinch would wait
-    // until the tap times out (maxDuration, 500 ms) before they could start.
+    // Taps have no movement limit by default: the second tap must land near the first.
     maxDistance: 10,
     onActivate: () => {
       const zoomedIn = scale.value > 1;
@@ -309,10 +309,10 @@ export function ZoomableImage({ uri, size }: { uri: string; size: number }) {
     },
   });
 
-  // Pinch and pan run together; the double tap is tried first and, if it fails,
-  // the touch goes to the pinch and pan pair.
+  // Pinch and pan run together and race the double tap: whichever activates first wins.
+  // With useExclusiveGestures, a pinch would wait until the double tap has failed.
   const pinchAndPan = useSimultaneousGestures(pinch, pan);
-  const gesture = useExclusiveGestures(doubleTap, pinchAndPan);
+  const gesture = useCompetingGestures(doubleTap, pinchAndPan);
 
   const style = useAnimatedStyle(() => ({
     transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: scale.value }],
@@ -365,7 +365,10 @@ export function Sheet({ children }: { children: ReactNode }) {
   const scrollRef = useAnimatedRef<RNScrollView>();
 
   const onScroll = useAnimatedScrollHandler((e) => {
-    scrollY.value = e.contentOffset.y;
+    // Until the sheet is fully open, pin the content at the top, also while it still
+    // has momentum after the finger has lifted.
+    if (top.value > SNAPS[0]) scrollTo(scrollRef, 0, 0, false);
+    else scrollY.value = e.contentOffset.y;
   });
 
   const pan = usePanGesture({
@@ -380,8 +383,6 @@ export function Sheet({ children }: { children: ReactNode }) {
       // picks up from here instead of jumping by the whole distance dragged so far.
       const next = top.value + e.changeY;
       top.value = Math.max(SNAPS[0], Math.min(SNAPS[2], next));
-      // While the sheet moves, pin the content at the top so both do not move at once.
-      scrollTo(scrollRef, 0, 0, false);
     },
     onDeactivate: (e) => {
       // The drag was scrolling content inside the open sheet: a fling must not close it.
@@ -547,7 +548,7 @@ export function PriceChart({ values, width, height }: Props) {
 }
 ```
 
-To show the price as text, mirror a rounded value into React state with `useAnimatedReaction` and `scheduleOnRN`, or render it inside the canvas with Skia's `Text` and a loaded font.
+To show the price as text, mirror a rounded value into React state with `useAnimatedReaction` and `scheduleOnRN` (only when it differs from the previous one), or render it inside the canvas with Skia's `Text` and a loaded font.
 
 ### A gesture that runs on the JS thread on purpose
 
@@ -572,7 +573,7 @@ export function LongPressMenu({ onOpenMenu, children }: { onOpenMenu: () => void
 > **Calling React code directly from a gesture callback.** With Reanimated installed, inline callbacks run on the UI runtime. `setState(...)` or `navigation.navigate(...)` inside `onDeactivate` crashes. Use `scheduleOnRN(fn, ...args)`, or set `runOnJS: true` if the gesture has no per-frame animation.
 
 > [!TRAP]
-> **Passing a callback by reference.** `usePanGesture({ onUpdate: handleUpdate })` where `handleUpdate` is defined above without `'worklet'` is not workletized automatically, unlike an inline arrow function. Add the directive or inline it.
+> **Passing an imported or memoized callback.** `usePanGesture({ onUpdate: handleUpdate })` where `handleUpdate` comes from another file or from `useCallback`, without `'worklet'`, throws "Passed handlers that are not worklets". Only inline functions and ones defined in the same file are workletized automatically. Add the directive or inline it.
 
 > [!TRAP]
 > **Mixing `onBegin`/`onFinalize` with `onActivate`/`onDeactivate`.** Setting a pressed state in `onBegin` and clearing it in `onDeactivate` leaves it stuck when the gesture fails without activating (a tap that turns into a scroll). Pair `onBegin` with `onFinalize`.
@@ -587,7 +588,7 @@ export function LongPressMenu({ onOpenMenu, children }: { onOpenMenu: () => void
 > **Relating v3 hooks with v2 gestures.** During a gradual migration, a hook gesture cannot be `simultaneousWith` a `Gesture.Pan()` from the v2 API. Migrate both sides of a relation together.
 
 > [!TRAP]
-> **Forgetting `GestureHandlerRootView`.** With none above the detector, development builds throw and release builds silently ignore the gestures. Inside React Native's `Modal`, a second root view is needed in the modal's content, and there nothing throws: gestures just do nothing.
+> **Forgetting `GestureHandlerRootView`.** With none above the detector, development builds throw and release builds silently ignore the gestures. On Android, a second root view is needed in the content of React Native's `Modal`, and there nothing throws: gestures just do nothing.
 
 > [!WARNING]
 > Upgrading to Gesture Handler 3 involves renames beyond the API: v2 components are exported as `LegacyScrollView`, `LegacyFlatList` and so on, `createNativeWrapper` becomes `legacy_createNativeWrapper`, `onStart`, `onEnd` and `onChange` are gone from hook gestures, `state` and `oldState` were removed from events, and `ReanimatedSwipeable` was rewritten (`dragOffsetFromLeftEdge` and `dragOffsetFromRightEdge` became `dragOffsetFromLeft` and `dragOffsetFromRight`, and the right one now takes negative values). Libraries that wrap Gesture Handler (sheets, drawers, carousels) must support v3 before you can upgrade.
@@ -614,7 +615,7 @@ The practical rule: pair `onBegin` with `onFinalize` for anything that must be u
 
 ### Q4. Where do gesture callbacks run, and how do you control it?
 
-With Reanimated installed, callbacks written inline in the gesture config are workletized automatically and run on the UI runtime. A callback defined elsewhere and passed by reference, or memoized with `useCallback`, needs an explicit `'worklet'` directive. `runOnJS: true` moves the callbacks to the JS thread, and because it can be a shared value you can switch at runtime. `disableReanimated: true` removes the Reanimated integration for that gesture, which reduces overhead when you only need JS callbacks; it cannot change dynamically. Finally, `useAnimated: true` lets you drive core Animated values with `Animated.event` on `onUpdate`.
+With Reanimated installed, callbacks written inline in the gesture config, or defined in the same file and passed by name, are workletized automatically and run on the UI runtime. A callback imported from another file, or memoized with `useCallback`, needs an explicit `'worklet'` directive. `runOnJS: true` moves the callbacks to the JS thread, and because it can be a shared value you can switch at runtime. `disableReanimated: true` removes the Reanimated integration for that gesture, which reduces overhead when you only need JS callbacks; it cannot change dynamically. Finally, `useAnimated: true` lets you drive core Animated values with `Animated.event` on `onUpdate`.
 
 In UI runtime callbacks, anything that needs React state, navigation or a native module call goes through `scheduleOnRN`.
 
@@ -909,7 +910,7 @@ The senior part of the answer is naming the trade-off: perfect native-feeling ha
 - `PanResponder` handles touches on the JS thread; Gesture Handler recognises gestures natively and delivers events to UI-thread worklets.
 - Gesture Handler 3 (May 2026, 3.5.x now) uses hooks (`usePanGesture`, `useTapGesture`, ...), requires the New Architecture and React Native 0.82+, and keeps the v2 builder API as legacy; v3 and v2 gestures cannot be related.
 - Callbacks: `onBegin`/`onFinalize` always pair; `onActivate`/`onDeactivate` only for activated gestures; `onUpdate` carries `change*` deltas.
-- Inline callbacks are worklets; referenced functions need `'worklet'`; use `scheduleOnRN` for React work; `runOnJS: true` and `disableReanimated` for JS-only gestures; `useAnimated` for core Animated.
+- Inline callbacks are worklets; imported and memoized functions need `'worklet'`; use `scheduleOnRN` for React work; `runOnJS: true` and `disableReanimated` for JS-only gestures; `useAnimated` for core Animated.
 - Activation criteria (`activeOffsetX`, `failOffsetY`, `minDistance`) and relations (`simultaneousWith`, `requireToFail`, `block`, plus simultaneous, exclusive and competing hooks) resolve conflicts.
 - Snap with velocity projection and springs that inherit release velocity.
 - Prefer native sheets for standard flows; JS sheets mean owning nested scroll, keyboard and accessibility.

@@ -156,7 +156,7 @@ Hermes implements part of `Intl`, backed by platform APIs: `Intl.Collator`, `Int
 
 ### Right-to-left layout
 
-React Native supports right-to-left (RTL) layout through `I18nManager`. When RTL is active, Yoga mirrors the layout: `flexDirection: 'row'` flows right to left, `start` and `end` based styles (`marginStart`, `paddingEnd`, `start`) follow the direction, and `left` and `right` stay physical.
+React Native supports right-to-left (RTL) layout through `I18nManager`. When RTL is active, Yoga mirrors the layout: `flexDirection: 'row'` flows right to left, `start` and `end` based styles (`marginStart`, `paddingEnd`, `start`) follow the direction. By default `left` and `right` are swapped too; `I18nManager.swapLeftAndRightInRTL(false)` keeps them physical.
 
 Important details:
 

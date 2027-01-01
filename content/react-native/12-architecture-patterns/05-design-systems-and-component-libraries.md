@@ -465,7 +465,7 @@ What the API guarantees:
 
 - An icon-only button without `accessibilityLabel` is a **compile error**, thanks to the discriminated union.
 - Role, disabled and busy states are always announced correctly, because callers cannot set them.
-- The hit area reaches 44 points on iOS and 48 dp on Android, whatever the visual size, as long as the layout leaves that space around it: `hitSlop` does not extend past the parent's bounds.
+- The hit area reaches 44 points on iOS and 48 dp on Android, whatever the visual size, as long as the layout leaves that space around it: where it overlaps a later sibling, that sibling gets the touch, and an ancestor with `overflow: 'hidden'` cuts it off.
 - Loading disables presses once it has rendered. A handler that pays or books still needs its own synchronous guard against a fast second tap.
 - Colours come only from semantic tokens, so dark mode and brand themes work without changes.
 

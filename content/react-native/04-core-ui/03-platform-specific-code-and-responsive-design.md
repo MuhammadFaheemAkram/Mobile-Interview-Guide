@@ -36,7 +36,7 @@ Out-of-tree platforms (React Native Windows and macOS, react-native-web) report 
 
 Comparing `Platform.Version` needs care because the type differs per platform: `Platform.Version >= 33` is meaningful on Android only, and on iOS you parse the string (`parseInt(Platform.Version, 10) >= 17`).
 
-When Metro builds a release bundle for one platform, it **inlines** `Platform.OS` (and simple `Platform.select` calls) as constants. A branch like `if (Platform.OS === 'ios') { ... }` becomes `if (false) { ... }` in the Android bundle and Metro removes it. So simple platform checks cost nothing at runtime in production and do not ship the other platform's branch. Indirect checks (storing `Platform.OS` in a variable and comparing later, or computed keys) are not inlined.
+When Metro builds a release bundle for one platform, it **inlines** `Platform.OS` (and simple `Platform.select` calls) as constants. A branch like `if (Platform.OS === 'ios') { ... }` becomes `if (false) { ... }` in the Android bundle and Metro removes it. So simple platform checks cost nothing at runtime in production and do not ship the other platform's branch. A constant in the same file (`const isIOS = Platform.OS === 'ios'`) is folded too. Indirect checks (a flag imported from another file, a property of an object, a computed key) are not.
 
 ### Platform-specific files
 
@@ -162,7 +162,7 @@ React Native mirrors layout automatically when the app runs in an RTL locale (Ar
 - Text alignment follows the layout direction when `textAlign` is unset (`'auto'`). Explicit `'left'` and `'right'` are a common source of platform differences in RTL, so prefer leaving it unset or test both platforms.
 - Directional icons (back arrows, chevrons, progress) must be mirrored, typically with `transform: [{ scaleX: I18nManager.isRTL ? -1 : 1 }]`. Non-directional ones (a clock, a checkmark, media play buttons by convention) must not.
 
-`I18nManager.isRTL` tells you the current direction. The direction is decided by the native side at startup. `I18nManager.allowRTL(true)` lets the app follow RTL locales, and `I18nManager.forceRTL(true)` forces it, but **both take effect only after the app restarts** (a JavaScript reload in development, or a native restart such as `expo-updates`' reload in production). For the native side to enable RTL, Android's manifest needs `android:supportsRtl="true"` (the template has it), and iOS needs the app to declare a localisation for an RTL language.
+`I18nManager.isRTL` tells you the current direction. The direction is decided by the native side at startup. `I18nManager.allowRTL(true)` lets the app follow RTL locales, and `I18nManager.forceRTL(true)` forces it, but **you can only rely on them after the app restarts** (a JavaScript reload in development, or a native restart such as `expo-updates`' reload in production). For the native side to enable RTL, Android's manifest needs `android:supportsRtl="true"` (the template has it), and iOS needs the app to declare a localisation for an RTL language.
 
 The broader localisation story (translations, plurals, number and date formats) is in the Accessibility and Localisation topic.
 
@@ -240,7 +240,7 @@ export function DatePickerField({ label, value, onChange, minimumDate }: DatePic
         mode="date"
         display="compact"
         minimumDate={minimumDate}
-        onChange={(_, date) => date && onChange(date)}
+        onValueChange={(_, date) => onChange(date)}
       />
     </View>
   );
@@ -264,9 +264,7 @@ export function DatePickerField({ label, value, onChange, minimumDate }: DatePic
       value,
       mode: 'date',
       minimumDate,
-      onChange: (event, date) => {
-        if (event.type === 'set' && date) onChange(date);
-      },
+      onValueChange: (_, date) => onChange(date), // not called when the user cancels
     });
 
   return (
@@ -447,10 +445,10 @@ const styles = StyleSheet.create({
 > **Platform files without a fallback.** With only `Foo.ios.tsx` and `Foo.android.tsx`, Metro is happy but TypeScript reports "cannot find module './Foo'", and the two implementations can drift apart. Add a shared types file and a fallback `Foo.tsx`, or configure `moduleSuffixes`.
 
 > [!TRAP]
-> **Custom font weights on Android.** `fontFamily: 'Inter', fontWeight: '700'` renders bold Inter on iOS but often a faux-bold or regular weight on Android when the font ships as separate files. Use per-weight family names or an Android XML font family, and test both platforms.
+> **Custom font weights on Android.** `fontFamily: 'Inter', fontWeight: '700'` renders bold Inter on iOS. On Android, with one file per weight in `assets/fonts`, React Native looks for `Inter_bold.ttf`, does not find it and shows the **system font** in bold; a single font file loaded at runtime with `expo-font` gets a faux bold instead. Use per-weight family names or an Android XML font family, and test both platforms.
 
 > [!TRAP]
-> **Expecting `I18nManager.forceRTL(true)` to flip the UI immediately.** The direction is fixed when the native root initialises. Nothing changes until the app reloads, so an in-app language switch must persist the choice and restart.
+> **Expecting `I18nManager.forceRTL(true)` to flip the UI immediately.** On iOS nothing changes until the app reloads. On Android the next layout can already be mirrored while `I18nManager.isRTL` still says `false`, so the layout and your icons disagree. Either way, an in-app language switch must persist the choice and restart.
 
 > [!WARNING]
 > **Disabling font scaling globally** (`Text.defaultProps.allowFontScaling = false`, which also no longer works for function components). It breaks accessibility for users who need large text, fails accessibility audits, and hides layout bugs instead of fixing them. Cap scaling per style with `maxFontSizeMultiplier` and design layouts that grow.
@@ -473,7 +471,7 @@ For a given import, Metro tries the platform extension first (`.ios.tsx` when bu
 
 Not in production builds. Metro inlines `Platform.OS`, and simple `Platform.select` calls, as constants when it builds a release bundle for one platform. The condition becomes `if (false)` and Metro removes the dead branch, so neither the check nor the other platform's code ships. In development builds the check is evaluated at runtime, which is negligible.
 
-The caveat is that inlining only works for direct, static usage. `const os = Platform.OS; if (os === 'ios')` or a computed `Platform.select` with a dynamic key may not be inlined, and a large iOS-only dependency imported at the top of a shared file is still bundled for Android even if the code path is dead, because the import itself is not conditional. Put platform-heavy imports in platform files.
+The caveat is that inlining only works for direct, static usage. An `isIOS` flag imported from another file, or a computed key such as `Platform[key]`, is not inlined, so both branches ship. And a large iOS-only dependency imported at the top of a shared file can still be bundled for Android even if the code path is dead, because the import itself is not conditional. That is how Expo's default setup behaves; the Community CLI turns on inline requires, which drop the import when only the dead branch uses it. Put platform-heavy imports in platform files.
 
 ### Q4. What is the difference between `useWindowDimensions` and `Dimensions.get`?
 
@@ -501,7 +499,7 @@ Then design for it: no fixed heights on text containers; rows that wrap; `number
 
 ### Q8. Why do custom fonts work on iOS but render the wrong weight on Android?
 
-Because the platforms look fonts up differently. iOS looks `fontFamily` up as a family name inside the installed fonts (or as one face's PostScript name) and then picks the weight and style from the family's faces, so `fontFamily: 'Inter', fontWeight: '700'` finds Inter Bold if it is registered. Android has historically matched `fontFamily` against the asset's file name, and with one file per weight it does not know that `Inter-Bold.ttf` is the bold face of `Inter`, so it uses the regular file or synthesises a faux bold.
+Because the platforms look fonts up differently. iOS looks `fontFamily` up as a family name inside the installed fonts (or as one face's PostScript name) and then picks the weight and style from the family's faces, so `fontFamily: 'Inter', fontWeight: '700'` finds Inter Bold if it is registered. Android has historically matched `fontFamily` against the asset's file name, and with one file per weight it does not know that `Inter-Bold.ttf` is the bold face of `Inter`. Below weight 700 it uses the regular file. From 700 it looks for `Inter_bold.ttf` and, when that is missing, shows the system font in bold. A single file loaded at runtime with `expo-font` gets a synthesised faux bold instead.
 
 Fixes: use per-weight family names everywhere (`Inter-Regular`, `Inter-Bold`) through typography tokens, so components never set `fontWeight` and `fontFamily` independently; or define an Android XML font family in `res/font` that maps weights to files; or use a variable font with `fontVariationSettings` (React Native 0.88+). Expo's font tooling helps with registration, but the weight mapping is still a design-system decision.
 
@@ -533,13 +531,13 @@ So use all four insets: the library `SafeAreaView` with appropriate `edges`, or 
 
 React Native mirrors layout when running in RTL: `flexDirection: 'row'` flows right to left, and logical properties (`start`, `end`, `marginStart`, `paddingEnd`, `borderStartWidth`, `borderTopStartRadius`) map to the correct physical side. By default, physical `left` and `right` style props are swapped too (`swapLeftAndRightInRTL`), which can be turned off. Text aligns by direction when `textAlign` is left unset.
 
-What you still own: mirroring directional icons with `scaleX: -1`, not mirroring things that should not flip (media controls, clocks, numbers, phone numbers and code snippets that stay left to right), animations and gestures that assume a direction (swipe-to-delete, carousels), and charts. Direction is fixed at native startup: `I18nManager.allowRTL` and `forceRTL` only take effect after a restart. The native side also has to allow RTL: `android:supportsRtl="true"` in the manifest and an RTL localisation declared in the iOS app.
+What you still own: mirroring directional icons with `scaleX: -1`, not mirroring things that should not flip (media controls, clocks, numbers, phone numbers and code snippets that stay left to right), animations and gestures that assume a direction (swipe-to-delete, carousels), and charts. `I18nManager.allowRTL` and `forceRTL` need a restart: before it, iOS changes nothing and Android only part of the layout. The native side also has to allow RTL: `android:supportsRtl="true"` in the manifest and an RTL localisation declared in the iOS app.
 
 ### Q13. A user switches the app language from English to Arabic. How do you apply RTL?
 
 Save the language choice to persistent storage, call `I18nManager.allowRTL(true)` and `I18nManager.forceRTL(true)`, then restart the React Native root: `Updates.reloadAsync()` with expo-updates, or a restart library in bare apps (in development, `DevSettings.reload()`). On the next start, read the stored language before rendering, initialise the i18n library with it, and the layout comes up mirrored.
 
-There is no supported way to flip layout direction live without a reload, because the direction is read when the native root is created and Yoga's root direction comes from it. A senior answer mentions the user experience around that: confirm the switch ("the app will restart"), restore navigation state after restart if possible, and make sure the reload works in release builds, where `DevSettings` is not available.
+Without the reload the switch stays incomplete: iOS keeps the old direction, and on Android a new layout can be mirrored while `I18nManager.isRTL`, which is read at startup, still says `false`. (The style `direction: 'rtl'` does flip a subtree live, but `isRTL` does not follow it either.) A senior answer mentions the user experience around that: confirm the switch ("the app will restart"), restore navigation state after restart if possible, and make sure the reload works in release builds, where `DevSettings` is not available.
 
 ### Q14. What renders in RTL?
 
@@ -790,7 +788,7 @@ Bugs:
 2. Fixed `width` and `height` on the root instead of `flex: 1`; on Android edge-to-edge and iPad windows the numbers do not match the real root size.
 3. `paddingTop: 44` hard-codes an iPhone notch height: wrong on Dynamic Island devices, Android status bars and iPad.
 4. Fixed `height: 34` on a 28-point title clips it at large font sizes.
-5. `fontFamily: 'Inter', fontWeight: 'bold'` renders the wrong weight on Android with per-weight font files.
+5. `fontFamily: 'Inter', fontWeight: 'bold'` falls back to the bold system font on Android with per-weight font files.
 6. `bottom: 20` places the button under the home indicator or Android navigation bar.
 7. The right-pointing arrow does not mirror in RTL. `left: 20` is swapped to the right by default (`swapLeftAndRightInRTL`), but `start` or `end` says so explicitly and does not depend on that setting.
 8. The "Next" control is not pressable and has no role or label.
@@ -822,7 +820,8 @@ export function OnboardingScreen({ onNext }: { onNext: () => void }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: 'white' },
-  hero: { width: '100%', aspectRatio: 4 / 3, maxHeight: 420 }, // scales with the window
+  // A bundled image brings its own width and height: clear the height, or aspectRatio has no effect on it.
+  hero: { width: '100%', height: undefined, aspectRatio: 4 / 3, maxHeight: 420 }, // scales with the window
   title: { fontFamily: 'Inter-Bold', fontSize: 28, marginTop: 24, marginHorizontal: 20 },
   footer: { flex: 1, justifyContent: 'flex-end', alignItems: 'flex-end', padding: 20 },
   next: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 },

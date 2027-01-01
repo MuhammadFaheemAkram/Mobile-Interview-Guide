@@ -420,7 +420,7 @@ export async function pickAndPrepareAvatar(): Promise<{ uri: string; width: numb
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
     allowsEditing: true,
-    aspect: [1, 1],
+    aspect: [1, 1], // Android only: on iOS a photo that isn't zoomed in keeps its shape
     quality: 1, // keep full quality here; we re-encode once below
     exif: false,
   });
@@ -772,7 +772,7 @@ export const Avatar = memo(function Avatar({ id, name, photoUrl, size = 40 }: Av
     <View
       style={[styles.base, { width: size, height: size, borderRadius: radius, backgroundColor: colourFor(id) }]}
       accessible
-      role="image"
+      role="img"
       aria-label={name}
     >
       <Text style={[styles.initials, { fontSize: size * 0.4 }]} maxFontSizeMultiplier={1}>

@@ -484,7 +484,7 @@ A single hidden input with six drawn boxes is more robust than six separate inpu
 > "`KeyboardAvoidingView` with `behavior="padding"` fixes the keyboard everywhere." It reacts once per keyboard event, needs a `keyboardVerticalOffset` equal to any header above it, behaves differently on iOS and Android, and was broken with Android edge-to-edge until React Native 0.86. In 2026 the answer is `react-native-keyboard-controller`, and React Native 0.88 deprecated `InputAccessoryView` in its favour.
 
 > [!TRAP]
-> Masking or transforming text in a controlled `onChangeText` and seeing flicker or the cursor jump to the end. The native field already shows the raw character; React's formatted value replaces it a moment later. Format on blur, use a masking library that sets selection correctly, or keep the field uncontrolled and validate on submit.
+> Masking or transforming text in a controlled `onChangeText` and seeing flicker or the cursor land in the wrong place. The native field already shows the raw character; React's formatted value replaces it a moment later. Format on blur, use a masking library that sets selection correctly, or keep the field uncontrolled and validate on submit.
 
 > [!WARNING]
 > Tapping the submit button closes the keyboard but does not press the button. A `ScrollView` with the default `keyboardShouldPersistTaps="never"` consumes the first tap to dismiss the keyboard. Set `keyboardShouldPersistTaps="handled"` on scroll containers that hold forms.
@@ -567,7 +567,7 @@ Set `keyboardShouldPersistTaps="handled"` on the scroll container: taps that a c
 
 ### Q9. How would you implement live input masking, for example a card number formatted as `4242 4242 4242 4242`?
 
-The naive controlled approach (`onChangeText={(t) => setValue(format(t))}`) shows the raw character first and then the formatted value, and inserting spaces moves the cursor to the end, which breaks editing in the middle. Robust masking has to compute the new selection as well as the new text and set both.
+The naive controlled approach (`onChangeText={(t) => setValue(format(t))}`) shows the raw character first and then the formatted value, and inserting spaces can leave the cursor one character off, which breaks editing in the middle. Robust masking has to compute the new selection as well as the new text and set both.
 
 Options: use a well-maintained mask library that handles selection; format on blur and keep raw digits while typing; or for card numbers, show grouped digits with letter spacing in a custom-drawn field over a hidden numeric input. Whatever the choice, store the unformatted value in form state and format for display, so validation and submission never parse formatted strings. And for real card entry, prefer the payment provider's native card field, which keeps card data out of your JavaScript and your compliance scope.
 
