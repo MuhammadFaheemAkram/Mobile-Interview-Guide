@@ -20,7 +20,7 @@ export function CodeBlock({ code, language }: { code: string; language: string }
     <div className="code-block not-prose group">
       <div className="code-block__bar">
         <span>{languageName(lang)}</span>
-        <button type="button" onClick={copy} className="code-block__copy" aria-label="Copy code">
+        <button type="button" onClick={copy} className="code-block__copy tap" aria-label={copied ? 'Copied' : 'Copy code'}>
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>

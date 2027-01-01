@@ -132,9 +132,11 @@ function OneStep({ topicId, step, body, answered, first, last, onNext, onBack }:
           </>
         )}
         {!first && (
-          <button type="button" className={`${quietButton} -ml-4 mt-4`} onClick={onBack}>
-            <ChevronLeft width={16} height={16} className="mr-1" /> Previous step
-          </button>
+          <div className="mt-4">
+            <button type="button" className={`${quietButton} -ml-4`} onClick={onBack}>
+              <ChevronLeft width={16} height={16} className="mr-1" /> Previous step
+            </button>
+          </div>
         )}
       </section>
     </>

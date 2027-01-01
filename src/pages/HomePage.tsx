@@ -116,7 +116,7 @@ export function HomePage() {
           ))}
         </dl>
         <p className="mt-8">
-          <Link to="/progress" className="text-link">
+          <Link to="/progress" className="text-link tap">
             See, save or restore your progress
           </Link>
         </p>
@@ -155,7 +155,7 @@ function PathsTeaser() {
         ))}
         {paths.length > 6 && (
           <li className="border-t border-slate-200 py-3.5 dark:border-slate-800">
-            <Link to="/paths" className="text-link">
+            <Link to="/paths" className="text-link tap">
               See all {paths.length} career paths
             </Link>
           </li>
@@ -253,7 +253,7 @@ function TodayPanel({ plan }: { plan: Plan }) {
         </div>
         {due > 0 && daysLeft >= 0 && (
           <p className="mt-5">
-            <Link to={`/${plan.track}/drill?set=due`} className="text-link">
+            <Link to={`/${plan.track}/drill?set=due`} className="text-link tap">
               {plural(due, 'question you missed is', 'questions you missed are')} back today
             </Link>
           </p>
@@ -266,7 +266,7 @@ function TodayPanel({ plan }: { plan: Plan }) {
             <PlanItemList plan={plan} items={shown} />
             {open.length > shown.length && (
               <p className="mt-4">
-                <Link to="/plan" className="text-link">
+                <Link to="/plan" className="text-link tap">
                   And {open.length - shown.length} more
                 </Link>
               </p>
@@ -297,7 +297,7 @@ function TrackRow({ platform, done }: { platform: Platform; done: Record<string,
       <TrackBadge platform={platform} />
       <div className="min-w-0">
         <h4 className="text-lg font-semibold leading-snug text-slate-900 dark:text-slate-100">
-          <Link to={`/${platform.id}`} className="hover:text-brand-700 dark:hover:text-brand-300">
+          <Link to={`/${platform.id}`} className="tap hover:text-brand-700 dark:hover:text-brand-300">
             {platform.name}
           </Link>
           {!ready && <span className="chip ml-3 bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">Coming next</span>}

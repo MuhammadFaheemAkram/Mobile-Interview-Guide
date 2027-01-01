@@ -15,7 +15,7 @@ interface SidebarProps {
 }
 
 const shortcut =
-  'flex min-h-10 items-center rounded-lg px-2.5 text-[0.9375rem] font-medium text-slate-700 transition-colors hover:bg-slate-100 aria-[current=page]:bg-slate-100 aria-[current=page]:font-semibold aria-[current=page]:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:aria-[current=page]:bg-slate-800 dark:aria-[current=page]:text-slate-100';
+  'flex min-h-11 items-center rounded-lg px-2.5 text-[0.9375rem] font-medium text-slate-700 transition-colors hover:bg-slate-100 lg:min-h-10 aria-[current=page]:bg-slate-100 aria-[current=page]:font-semibold aria-[current=page]:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:aria-[current=page]:bg-slate-800 dark:aria-[current=page]:text-slate-100';
 
 export function Sidebar({ platform, activeSection, activeTopic, onNavigate }: SidebarProps) {
   const done = useDone();
@@ -110,7 +110,7 @@ export function Sidebar({ platform, activeSection, activeTopic, onNavigate }: Si
                 type="button"
                 onClick={() => setOpen((previous) => ({ ...previous, [section.slug]: !isOpen }))}
                 aria-expanded={isOpen}
-                className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2.5 text-left text-[0.9375rem] font-semibold transition-colors ${
+                className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-3 text-left text-[0.9375rem] font-semibold transition-colors lg:py-2.5 ${
                   activeSection === section.slug
                     ? 'text-slate-900 dark:text-slate-100'
                     : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60'
@@ -142,7 +142,7 @@ export function Sidebar({ platform, activeSection, activeTopic, onNavigate }: Si
                           onClick={onNavigate}
                           ref={active ? activeRef : undefined}
                           aria-current={active ? 'page' : undefined}
-                          className={`-ml-px flex items-start gap-2 border-l-2 py-2 pl-4 pr-2 text-[0.9375rem] leading-snug transition-colors ${
+                          className={`-ml-px flex items-start gap-2 border-l-2 py-3 pl-4 pr-2 text-[0.9375rem] leading-snug transition-colors lg:py-2 ${
                             active
                               ? 'border-brand-700 font-semibold text-slate-900 dark:border-brand-300 dark:text-slate-100'
                               : 'border-transparent text-slate-600 hover:border-slate-400 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'

@@ -43,7 +43,7 @@ export function ReadinessPanel({ platform, className = '' }: { platform: Platfor
   const { score, quick, spoken, stars, starsOf } = result;
   return (
     <section className={`card p-5 sm:p-6 ${className}`} aria-labelledby="readiness">
-      <div className="flex items-center gap-5">
+      <div className="flex items-center gap-5 max-[300px]:flex-wrap">
         <ReadinessRing score={score} />
         <div className="min-w-0">
           <h2 id="readiness" className="text-xl font-semibold leading-tight tracking-tight text-slate-900 dark:text-slate-100">

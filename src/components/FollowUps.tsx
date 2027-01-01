@@ -56,14 +56,14 @@ function FollowUpCard({ item, place, onOpen }: { item: FollowUp; place?: string;
   return (
     <details className="follow-up" onToggle={(event) => event.currentTarget.open && open()}>
       <summary>
-        <span className="flex-1">
+        <span className="min-w-0 flex-1">
           {place && <span className="follow-up__place">{place}</span>}
           <InlineCode text={item.text} />
         </span>
         <span className="follow-up__toggle" aria-hidden="true" />
       </summary>
       <div className="follow-up__body">
-        {failed && <p>This answer could not load. Close it and open it again when you are connected.</p>}
+        {failed && <p>This answer could not load. Reload the page when you are connected.</p>}
         {!failed && answer === null && <p role="status">Loading the answer…</p>}
         {answer !== null && (
           <Suspense fallback={null}>

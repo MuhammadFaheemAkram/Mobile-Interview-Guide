@@ -106,7 +106,7 @@ function Toc({ items, active }: { items: TocItem[]; active: string }) {
         <li key={item.id}>
           <a
             href={`#${item.id}`}
-            className={`-ml-px block border-l-2 py-2 pl-4 leading-snug transition-colors ${
+            className={`-ml-px block border-l-2 py-3 pl-4 leading-snug transition-colors xl:py-2 ${
               active === item.id
                 ? 'border-brand-700 font-semibold text-slate-900 dark:border-brand-300 dark:text-slate-100'
                 : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
@@ -343,11 +343,11 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
         <article className="min-w-0 max-w-reading flex-1">
           <div className="max-w-[var(--measure)]">
             <nav className="mb-5 flex flex-wrap items-center gap-1.5 text-[0.9375rem] text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
-              <Link to={`/${platform.id}`} className="hover:text-slate-900 dark:hover:text-slate-100">
+              <Link to={`/${platform.id}`} className="tap hover:text-slate-900 dark:hover:text-slate-100">
                 {platform.name}
               </Link>
               <ChevronRight width={14} height={14} />
-              <Link to={`/${section.id}`} className="hover:text-slate-900 dark:hover:text-slate-100">
+              <Link to={`/${section.id}`} className="tap hover:text-slate-900 dark:hover:text-slate-100">
                 {section.title}
               </Link>
             </nav>

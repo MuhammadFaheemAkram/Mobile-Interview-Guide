@@ -150,7 +150,7 @@ function Frame({ base, sidebar, children }: { base: string; sidebar?: boolean; c
           </a>
         </div>
       </header>
-      <div className="mx-auto flex max-w-[90rem]">
+      <div className="site-body mx-auto flex max-w-[90rem]">
         {sidebar && <div className="hidden w-72 shrink-0 border-r border-slate-200 dark:border-slate-800 lg:block" />}
         <main className="min-w-0 flex-1">{children}</main>
       </div>

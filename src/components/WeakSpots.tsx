@@ -40,7 +40,7 @@ function WeakRow({ item: { section, missed, almost, got } }: { item: WeakSection
   return (
     <li>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
-        <Link to={`/${section.id}`} className="font-semibold text-slate-900 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300">
+        <Link to={`/${section.id}`} className="tap font-semibold text-slate-900 hover:text-brand-700 dark:text-slate-100 dark:hover:text-brand-300">
           {section.title}
         </Link>
         <span className="text-sm text-slate-600 dark:text-slate-400">

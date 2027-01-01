@@ -25,7 +25,7 @@ export function SectionPage({ platform, section }: { platform: Platform; section
   return (
     <div className="mx-auto max-w-3xl px-5 pb-24 pt-8 sm:px-10 sm:pt-14">
       <nav className="mb-3 flex items-center gap-1 text-[0.9375rem] text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
-        <Link to={`/${platform.id}`} className="hover:text-slate-900 dark:hover:text-slate-100">
+        <Link to={`/${platform.id}`} className="tap hover:text-slate-900 dark:hover:text-slate-100">
           {platform.name}
         </Link>
         <ChevronRight width={14} height={14} />
@@ -87,7 +87,7 @@ export function SectionPage({ platform, section }: { platform: Platform; section
       </ol>
 
       {next && (
-        <Link to={`/${next.id}`} className="mt-10 flex items-center justify-end gap-1 font-semibold text-brand-700 hover:underline dark:text-brand-300">
+        <Link to={`/${next.id}`} className="tap mt-10 flex items-center justify-end gap-1 font-semibold text-brand-700 hover:underline dark:text-brand-300">
           Next section: {next.title} <ChevronRight width={18} height={18} />
         </Link>
       )}
