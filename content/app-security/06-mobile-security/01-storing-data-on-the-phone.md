@@ -18,7 +18,7 @@ $ sqlite3 clinic.db "SELECT count(*) FROM message"
 0
 ```
 
-The table is empty, and the blood result is still there, twice. SQLite writes changes to a second file first, the write-ahead log (`-wal`). The delete added a new page to that file. The page with the text stayed behind it. SQLite removes the log when the last connection closes, but a phone app is usually killed, not closed.
+The table is empty, and the blood result is still there, twice. SQLite writes changes to a second file first, the write-ahead log (`-wal`). The delete added a new page to that file. The page with the text stayed behind it. SQLite clears the log when the last connection closes, but a phone app is usually killed, not closed.
 
 Nobody broke any encryption. The app had more copies of the data than the team knew about, and that's how most storage findings look: a cache, a log, a backup, a second file.
 

@@ -187,7 +187,7 @@ Presenting full screen has the same shape: both "will" callbacks before the anim
 
 ### The containment API
 
-Containment exists so UIKit can route lifecycle callbacks, trait changes, rotation, safe area, status bar and accessibility through the controller tree. Adding a child's view without adding the child controller ("view controller view stealing") leaves the child with no parent, so appearance callbacks are unreliable, and navigation, safe area and status bar support break.
+Containment exists so UIKit can route lifecycle callbacks, rotation, safe area, status bar and accessibility through the controller tree. Adding a child's view without adding the child controller ("view controller view stealing") leaves the child with no parent, so appearance callbacks are unreliable, and navigation, safe area and status bar support break.
 
 The add and remove sequences are not symmetric, because `addChild` calls `willMove(toParent:)` for you and `removeFromParent` calls `didMove(toParent: nil)` for you:
 
@@ -510,7 +510,7 @@ Common causes: a closure stored on `self` or on a long-lived object that capture
 
 ### Q14. Design a custom container, for example a bottom drawer that hosts any child screen. What must it handle to behave like a system container?
 
-It must use containment (`addChild`, `didMove`) so children get lifecycle and trait callbacks. It should set `additionalSafeAreaInsets` on the content child so content is not hidden behind the drawer, and give the drawer child its own safe area. It forwards appearance correctly when the drawer opens or closes (manual `beginAppearanceTransition` if children are partially visible), overrides `childForStatusBarStyle` and `childForHomeIndicatorAutoHidden`, and passes traits down, possibly with `traitOverrides` (for example a compact width trait inside the drawer). It supports state restoration of the drawer position, accessibility (`accessibilityViewIsModal` when expanded, escape gesture to close) and keyboard avoidance via `keyboardLayoutGuide`. And it exposes a typed API (`setContent(_:)`, `setDrawer(_:)`, `setPosition(_:animated:)`) so feature teams do not reach into the view hierarchy.
+It must use containment (`addChild`, `didMove`) so children get lifecycle and rotation callbacks. It should set `additionalSafeAreaInsets` on the content child so content is not hidden behind the drawer, and give the drawer child its own safe area. It forwards appearance correctly when the drawer opens or closes (manual `beginAppearanceTransition` if children are partially visible), overrides `childForStatusBarStyle` and `childForHomeIndicatorAutoHidden`, and passes traits down, possibly with `traitOverrides` (for example a compact width trait inside the drawer). It supports state restoration of the drawer position, accessibility (`accessibilityViewIsModal` when expanded, escape gesture to close) and keyboard avoidance via `keyboardLayoutGuide`. And it exposes a typed API (`setContent(_:)`, `setDrawer(_:)`, `setPosition(_:animated:)`) so feature teams do not reach into the view hierarchy.
 
 > [!SENIOR]
 > In interviews it helps to say why you would build a container rather than reach for a sheet: a sheet can leave the content behind it interactive (`largestUndimmedDetentIdentifier`), but it is still a modal presentation: it occupies the presenter's one presentation slot, covers the tab bar, and owns its gesture and detent logic. A container gives you control of all that, at the cost of reimplementing accessibility and safe area behaviour that sheets give you for free.

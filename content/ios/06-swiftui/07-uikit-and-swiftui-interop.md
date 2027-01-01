@@ -36,7 +36,7 @@ flowchart LR
 
 `UIHostingController<Content: View>` is a `UIViewController` whose view renders a SwiftUI hierarchy. You can push it, present it, or embed it as a child view controller. Things to know:
 
-- **Child containment.** When embedding, use the full containment dance: `addChild(hosting)`, add `hosting.view` with constraints, `hosting.didMove(toParent: self)`. Skipping it breaks appearance callbacks, trait propagation and safe area.
+- **Child containment.** When embedding, use the full containment dance: `addChild(hosting)`, add `hosting.view` with constraints, `hosting.didMove(toParent: self)`. Skipping it breaks appearance callbacks, SwiftUI's `dismiss` and safe area.
 - **Updating content.** Assigning `hosting.rootView = NewView(...)` replaces the root value, which SwiftUI diffs like a parent re-render. Better: give the root view an `@Observable` model and mutate the model, so only dependent views update.
 - **Sizing.** By default the hosting view fills whatever frame UIKit gives it, and UIKit is not told when the SwiftUI content's size changes. `sizingOptions` (iOS 16) controls how SwiftUI's ideal size flows back to UIKit:
   - `.intrinsicContentSize`: the hosting view's `intrinsicContentSize` tracks the SwiftUI content's ideal size and invalidates automatically when it changes, so Auto Layout can size it.
@@ -337,7 +337,7 @@ The diffable data source holds only IDs, so it handles inserts, deletes and move
 > "Assign `hosting.rootView` whenever data changes." It works, but it re-runs the root body every time and makes UIKit responsible for pushing state. Share an `@Observable` model and let SwiftUI track it.
 
 > [!WARNING]
-> Embedding `hosting.view` without `addChild` and `didMove(toParent:)` breaks appearance callbacks, trait propagation, safe area and `preferredContentSize` updates. Always use view controller containment.
+> Embedding `hosting.view` without `addChild` and `didMove(toParent:)` breaks appearance callbacks, SwiftUI's `dismiss`, safe area and `preferredContentSize` updates. Always use view controller containment.
 
 > [!TRAP]
 > "`makeUIView` runs whenever the view updates." It runs once per identity. Updates go to `updateUIView`. Code that reconfigures everything in `makeUIView` silently ignores later changes.

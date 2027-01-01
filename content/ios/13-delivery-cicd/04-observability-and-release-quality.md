@@ -48,7 +48,7 @@ Some terminations produce no report a third-party SDK can catch: watchdog kills 
 | --- | --- | --- |
 | Exception Type | `EXC_BAD_ACCESS (SIGSEGV)` | Category of failure |
 | Exception Codes | `KERN_INVALID_ADDRESS at 0x0000000000000010` | For bad access: the faulting address; near zero means a nil-ish pointer plus offset |
-| Termination Reason | `FRONTBOARD 0x8badf00d` | Who killed the process and why |
+| Termination Reason | `FRONTBOARD 2343432205` (`0x8badf00d`) | Who killed the process and why |
 | Triggered by Thread | `0` | Thread 0 is the main thread |
 | Last Exception Backtrace | Frames inside `-[NSArray objectAtIndex:]` | For uncaught Objective-C exceptions: where it was thrown |
 | Binary Images | `0x104b28000 - ... Rides arm64 <uuid>` | Which dSYM is needed to symbolicate |

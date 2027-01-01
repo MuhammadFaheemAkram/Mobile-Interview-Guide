@@ -95,7 +95,7 @@ sequenceDiagram
   DB-->>UI: "main context sees saved changes, @Query refreshes"
 ```
 
-A widely reported gotcha: a `ModelActor` created while on the main thread can end up executing its context work on the main thread, because the default executor is set up from the context it creates at initialisation. Create the actor from a background context, for example inside a `Task.detached` or a nonisolated `@concurrent` function, and verify in Instruments that imports do not appear on the main thread.
+A gotcha: a `ModelActor` can execute its context work on the main thread. On iOS 26 and 27 its default executor usually works on the thread that calls it, so a call from the main actor blocks the main thread, wherever the actor was created. On older systems, according to reports, the thread that created it decides. Create and call the actor in a background context, for example inside a `Task.detached` or a nonisolated `@concurrent` function, and verify in Instruments that imports do not appear on the main thread.
 
 ### Migrations
 
@@ -277,7 +277,7 @@ actor TripImporter {
     }
 }
 
-// Create the actor off the main actor so its context work runs in the background.
+// Create and call the actor off the main actor so its context work runs in the background.
 @concurrent
 func runImport(_ dtos: [TripDTO], container: ModelContainer) async throws -> Int {
     let importer = TripImporter(modelContainer: container)
@@ -483,7 +483,7 @@ When you insert a model whose unique key matches an existing row, SwiftData perf
 
 Use a `@ModelActor` actor. The macro gives it a `modelContainer`, a `modelExecutor` and a `modelContext` isolated to the actor, plus `init(modelContainer:)`. Because `ModelContainer` is `Sendable`, you can create the actor anywhere; because models and contexts are not, nothing else may cross.
 
-So every method takes `Sendable` inputs (DTOs, `PersistentIdentifier`s, primitive values) and returns `Sendable` outputs. Inside, you fetch with `FetchDescriptor` or `modelContext.model(for:)`, mutate, and call `save()` explicitly. The main context then sees the saved changes, and `@Query` views refresh. Two production details: create the actor from a non-main context (a widely reported behaviour is that one initialised on the main thread runs its context work there), and batch large imports into chunks with a save per chunk so memory and main-context merge work stay bounded.
+So every method takes `Sendable` inputs (DTOs, `PersistentIdentifier`s, primitive values) and returns `Sendable` outputs. Inside, you fetch with `FetchDescriptor` or `modelContext.model(for:)`, mutate, and call `save()` explicitly. The main context then sees the saved changes, and `@Query` views refresh. Two production details: create and call the actor in a non-main context (on iOS 26 and 27, a call from the main actor runs its context work on the main thread), and batch large imports into chunks with a save per chunk so memory and main-context merge work stay bounded.
 
 ### Q9. How do migrations work in SwiftData?
 
@@ -685,7 +685,7 @@ The deduplication must run in `willMigrate`, against the old schema, because onc
 - `@Query` is SwiftUI-only (`ResultsObserver` covers other code from iOS 27); build dynamic queries in `init` and capture values outside predicates.
 - `#Predicate` is a translatable expression tree: no custom functions or computed properties; test predicates against a real store.
 - iOS 18 added `#Unique`, `#Index`, history and custom data stores; iOS 26 added model inheritance; iOS 27 added sectioned queries and observers.
-- Background work goes through `@ModelActor`, passing `PersistentIdentifier`s and DTOs; save explicitly and create the actor off the main thread.
+- Background work goes through `@ModelActor`, passing `PersistentIdentifier`s and DTOs; save explicitly, and create and call the actor off the main thread.
 - Version schemas with `VersionedSchema` and `SchemaMigrationPlan`; dedupe in `willMigrate`, backfill in `didMigrate`.
 - CloudKit sync forbids unique constraints and requires optional or defaulted properties and optional relationships with inverses.
 - Choose SwiftData, Core Data or GRDB on OS support, query needs, bulk work and team experience, behind a repository boundary.

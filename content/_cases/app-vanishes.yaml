@@ -112,9 +112,9 @@ scenes:
           longest stop of the main thread, photo screen   38 ms
 
           a watchdog report would say:
-          Termination Reason: FRONTBOARD 0x8badf00d
+          Termination Reason: FRONTBOARD 2343432205
           ```
-        why: "The watchdog ends apps that don't answer in time, mostly at launch or on the way to the background. It leaves a report with the code `0x8badf00d`. You have no such report, and the count for the watchdog didn't move: 0.2 before and after. The number that moved was memory."
+        why: "The watchdog ends apps that don't answer in time, mostly at launch or on the way to the background. It leaves a report with the code 2343432205, which is `0x8badf00d`. You have no such report, and the count for the watchdog didn't move: 0.2 before and after. The number that moved was memory."
   grow:
     say: "At the end, the app holds 2.2 GB. A limit isn't published for each phone, but an iPhone 12 ends apps near there. After a fresh start, the feed needs 190 MB."
     ask: "What do you do now?"
