@@ -25,7 +25,7 @@ Interviewers like this topic because it produces concrete puzzles: "the button d
 flowchart LR
   A["Touch controller and IOKit: IOHIDEvent"] --> B["backboardd: system event routing"]
   B --> C["Target app via Mach port"]
-  C --> D["UIKit event-fetch thread signals the main run loop"]
+  C --> D["UIKit receives it off the main thread and signals the main run loop"]
   D --> E["UIKit builds UIEvent and UITouch objects"]
   E --> F["UIApplication.sendEvent"]
   F --> G["UIWindow.sendEvent"]
@@ -34,7 +34,7 @@ flowchart LR
 
 1. The touch hardware produces an `IOHIDEvent` through IOKit.
 2. A system process (`backboardd`) receives HID events and decides which app and window context should get them.
-3. The event reaches the app's process over a Mach port. A private UIKit event-fetch thread receives it and signals a source on the **main run loop**, which wakes the main thread.
+3. The event reaches the app's process over a Mach port. A private UIKit event-fetch thread (in iOS 27 a private dispatch queue) receives it and signals a source on the **main run loop**, which wakes the main thread.
 4. UIKit wraps the data in `UITouch` objects grouped in a `UIEvent`, then calls `UIApplication.shared.sendEvent(_:)`, which passes it to the right `UIWindow`'s `sendEvent(_:)`.
 5. The window delivers each touch to the gesture recognizers attached to the touched view and its ancestors, and to the touched view's `touchesBegan`/`Moved`/`Ended`/`Cancelled`.
 

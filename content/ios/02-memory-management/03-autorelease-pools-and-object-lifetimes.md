@@ -41,22 +41,23 @@ The runtime keeps a stack of autorelease pages per thread, stored in thread-loca
 
 | Context | When the pool drains |
 | --- | --- |
-| Main thread | Once per run loop iteration: a run loop observer pushes a pool on entry, pops and pushes again before the loop sleeps, and pops on exit |
+| Main thread | At the latest when the run loop iteration ends: the loop puts a pool around each callout (a touch, a timer, the blocks waiting on the main queue) |
 | Custom `DispatchQueue` | Depends on `autoreleaseFrequency`: `.inherit` (default), `.workItem` (pool around every block), `.never` |
 | Global queues and the Swift concurrency thread pool | Pools exist and are drained, but not necessarily after each block or job; do not rely on the timing |
 | A thread you create with `Thread` or pthreads | You should create a pool; the runtime will create one lazily and drain it at thread exit, which may be far too late |
 
 ```mermaid
 flowchart TD
-  A["Run loop entry: push pool"] --> B["Handle one event: touch, timer, source"]
+  A["Run loop wakes up"] --> B["Push a pool for one callout: touch, timer, source"]
   B --> C["Your code runs; framework calls autorelease temporaries"]
-  C --> D["Before waiting: pop pool, temporaries released"]
-  D --> E["Push a new pool"]
-  E --> F["Sleep until next event"]
-  F --> B
+  C --> D["Callout returns: pop the pool, temporaries released"]
+  D --> E{"More work in this turn?"}
+  E -- "Yes" --> B
+  E -- "No" --> F["Sleep until next event"]
+  F --> A
 ```
 
-So on the main thread, everything autoreleased while handling one tap is released at the end of that run loop turn. A single event handler that loops many times accumulates everything until the turn ends.
+So on the main thread, everything autoreleased while handling one tap is released when its handler has returned, at the latest at the end of that run loop turn. A single event handler that loops many times accumulates everything until it returns. (Older articles describe run loop observers that push and pop one pool per turn. iOS 26 and 27 have no such observers.)
 
 ### The return value handshake, and why Swift still sees autorelease
 
@@ -338,7 +339,7 @@ final class ConnectivityHub {
 > "Swift does not use autorelease, so `autoreleasepool` is obsolete." Swift's own objects are not autoreleased, but UIKit, Foundation and many system frameworks autorelease temporaries internally. A loop that calls them heavily still grows until the pool drains.
 
 > [!TRAP]
-> "ARC releases autoreleased objects at the end of the scope." They are released when the **pool** pops, which on the main thread is the end of the run loop turn. An `autoreleasepool` block is how you make that the end of an iteration.
+> "ARC releases autoreleased objects at the end of the scope." They are released when the **pool** pops, which on the main thread is at the latest at the end of the run loop turn. An `autoreleasepool` block is how you make that the end of an iteration.
 
 > [!WARNING]
 > You cannot `await` inside `autoreleasepool { }`: the closure is synchronous. Keep the suspension outside, and wrap only the synchronous work of each iteration.
@@ -365,7 +366,7 @@ Under ARC you never write `autorelease`, but the compiler still emits it in the 
 
 ### Q2. When are autorelease pools drained on the main thread, and on background threads?
 
-On the main thread, the run loop installs observers that push a pool when the loop is entered, pop and push a new one before the loop goes to sleep waiting for events, and pop when the loop exits. In practice, everything autoreleased while handling one event (a touch, a timer fire, a dispatched block) is released at the end of that run loop turn.
+On the main thread, the run loop puts a pool around each callout: a touch, a timer fire, the blocks waiting on the main queue. In practice, everything autoreleased while handling one event is released when its handler has returned, at the latest at the end of that run loop turn. You may still hear that run loop observers pop one pool per turn; iOS 26 and 27 have no such observers.
 
 GCD queues manage pools according to `autoreleaseFrequency`: `.workItem` wraps each block, `.inherit` takes the target queue's behaviour, `.never` does nothing per block. Global queues and the Swift concurrency pool drain pools, but not at a point you should rely on. Threads you create yourself must set up a pool; otherwise the runtime creates one lazily and drains it only at thread exit. The rule of thumb: if a block of code autoreleases a lot, give it its own pool rather than reasoning about who drains when.
 
@@ -573,7 +574,7 @@ The C library never owns the object, so there is no retain to balance and no lea
 ## Recap
 
 - Autorelease means "release when the pool drains"; Objective-C uses it for +0 return values.
-- Pools are a per-thread stack; the main run loop drains once per turn; GCD follows `autoreleaseFrequency`; your own threads need a pool.
+- Pools are a per-thread stack; the main run loop drains at least once per turn; GCD follows `autoreleaseFrequency`; your own threads need a pool.
 - Swift still meets autorelease through framework internals; use `autoreleasepool { }` around heavy Cocoa loops, never across an `await`.
 - Create and Copy return +1, Get returns +0; Swift handles annotated CF APIs and gives you `Unmanaged` for the rest.
 - `__bridge` changes type only, `__bridge_retained` gives CF a +1, `__bridge_transfer` hands a +1 to ARC.

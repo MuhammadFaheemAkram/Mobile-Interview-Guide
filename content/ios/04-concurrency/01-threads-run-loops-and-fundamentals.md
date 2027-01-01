@@ -53,7 +53,7 @@ UIKit, AppKit and SwiftUI views must be created, read and changed on the main th
 2. **Events arrive on the main run loop.** Touches, keyboard input, accessibility and app lifecycle callbacks are delivered on the main thread by the main run loop. Handling them anywhere else would require cross-thread synchronisation for every event.
 3. **Core Animation commits once per run loop turn.** Every layer change is recorded in an implicit `CATransaction` that belongs to the current thread. On the main thread, Core Animation commits that transaction at the end of the run loop iteration. A background thread usually has no running run loop, so its implicit transaction may be committed late or never. That is why "I set `label.text` on a background thread and it showed up five seconds later" is a classic symptom, and why the console sometimes prints a warning about a thread that exited with an uncommitted `CATransaction`.
 
-Since Swift 5.5, UIKit types such as `UIView` and `UIViewController` are annotated `@MainActor`, and since the iOS 18 SDK SwiftUI's `View` protocol is `@MainActor` too. With strict concurrency checking (and in the Swift 6 language mode) the compiler turns many main thread violations into compile-time errors instead of runtime surprises.
+Since Swift 5.5, UIKit types such as `UIView` and `UIViewController` are annotated `@MainActor`, and since the iOS 18 SDK SwiftUI's `View` protocol is `@MainActor` too. With strict concurrency checking (and in the Swift 6 language mode) the compiler finds many main thread violations before they become runtime surprises. In Swift 6 mode they are errors for your own `@MainActor` types, but for the API of UIKit and SwiftUI still only warnings, so read them.
 
 A few UIKit-adjacent APIs are safe to use off the main thread, for example `UIImage`, `UIColor`, `UIFont`, `UIBezierPath` and `UIGraphicsImageRenderer`. Decoding and drawing images in the background and handing the result to the main thread is a standard optimisation.
 
@@ -78,7 +78,7 @@ flowchart TD
 
 - A **mode** is a named set of sources, timers and observers. The run loop always runs in exactly one mode, and only items registered in that mode are serviced.
 - **Source0** sources are not port based. Someone marks them as signalled and wakes the run loop. `performSelector(onMainThread:)` and UIKit's internal event dispatch use them.
-- **Source1** sources wrap a Mach port. A message on the port wakes the thread directly. Touches reach the app this way: a private UIKit event-fetch thread receives them on a port, then signals a source0 on the main run loop for processing.
+- **Source1** sources wrap a Mach port. A message on the port wakes the thread directly. Touches reach the app this way up to iOS 26: a private UIKit event-fetch thread receives them on a port, then signals a source0 on the main run loop for processing. In iOS 27 a private dispatch queue receives them instead.
 - **Timers** (`Timer`, delayed `perform` calls) fire at or after their fire date. A `CADisplayLink` is also registered per mode, but it is driven by the display through a port, not by a run loop timer.
 - **Observers** are callbacks for run loop activities. UIKit and Core Animation are big users of them.
 
@@ -118,7 +118,7 @@ Two details worth saying out loud in an interview:
 
 ### How the main run loop drives events, layout and drawing
 
-A touch on the screen travels through several processes before your code sees it. The digitiser reports to the system's HID event handling, the system decides which app is frontmost, and sends the event to that app over a Mach port. In the app, a private UIKit thread receives the message (source1) and wakes the main run loop by signalling a source0. UIKit then converts the raw event into a `UIEvent`, hit-tests the window, and calls your gesture recognisers or `touchesBegan`.
+A touch on the screen travels through several processes before your code sees it. The digitiser reports to the system's HID event handling, the system decides which app is frontmost, and sends the event to that app over a Mach port. In the app, UIKit receives the message on a background thread and wakes the main run loop by signalling a source0. UIKit then converts the raw event into a `UIEvent`, hit-tests the window, and calls your gesture recognisers or `touchesBegan`.
 
 Your handler then changes state: `view.frame = ...`, `label.text = ...`, `setNeedsLayout()`, `setNeedsDisplay()`. None of that renders immediately. It marks layers dirty inside the thread's implicit `CATransaction`.
 
@@ -129,7 +129,7 @@ Core Animation registers a run loop observer for `beforeWaiting` and `exit`. Whe
 3. **Prepare**: images are decoded if needed.
 4. **Commit**: the layer tree is encoded and sent to the **render server**, a separate system process that composites the frame with the GPU and presents it on the next vsync.
 
-UIKit also registers observers that push an autorelease pool at loop entry and pop and push it before sleeping, which is why autoreleased objects on the main thread are released once per iteration.
+The run loop also puts an autorelease pool around each piece of your code that it calls, which is why autoreleased objects on the main thread are released at the latest when the iteration ends. (Older articles describe UIKit observers that push and pop one pool per iteration. iOS 26 and 27 have no such observers.)
 
 ```mermaid
 sequenceDiagram
@@ -138,7 +138,7 @@ sequenceDiagram
   participant App as "UIKit and your code"
   participant CA as "Core Animation observer"
   participant RS as "Render server"
-  Sys->>RL: "Mach message: touch, via UIKit event-fetch thread"
+  Sys->>RL: "Mach message: touch, received by UIKit off the main thread"
   RL->>App: "source0: sendEvent"
   App->>App: "Change state, setNeedsLayout, setNeedsDisplay"
   RL->>CA: "beforeWaiting"
@@ -243,7 +243,7 @@ final class StatusViewController: UIViewController {
             // URLSession calls this on its own delegate queue, not the main thread.
             let text = data.flatMap { String(data: $0, encoding: .utf8) } ?? "offline"
             // ❌ Main Thread Checker: UILabel.text must be used from main thread only.
-            // In Swift 6 mode this line does not compile at all.
+            // In Swift 6 mode the compiler warns about this line, but it is not an error.
             // self.statusLabel.text = text
 
             // ✅ hop to the main queue
@@ -395,7 +395,7 @@ A mode is a named collection of sources, timers and observers; running the loop 
 
 ### Q7. Walk me through what happens between a tap and the pixels changing.
 
-The system's event server receives the touch from the hardware, determines the frontmost app and sends the event to it over a Mach port. A private UIKit thread receives the message (a source1) and wakes the main run loop by signalling a source0. UIKit turns the event into a `UIEvent`, hit-tests the window, runs gesture recognisers and calls your action. Your code changes state, which only marks layers as needing layout or display inside the thread's implicit `CATransaction`. When the run loop has no more work and is about to sleep, Core Animation's `beforeWaiting` observer commits the transaction: it runs `layoutSubviews` top down (Auto Layout solves here), then `draw(_:)` for dirty layers, decodes images if needed, and sends the encoded layer tree to the render server process. The render server composites the frame on the GPU and presents it at the next vsync. If your action handler takes too long, the commit is late and frames are dropped.
+The system's event server receives the touch from the hardware, determines the frontmost app and sends the event to it over a Mach port. UIKit receives the message on a background thread and wakes the main run loop by signalling a source0. UIKit turns the event into a `UIEvent`, hit-tests the window, runs gesture recognisers and calls your action. Your code changes state, which only marks layers as needing layout or display inside the thread's implicit `CATransaction`. When the run loop has no more work and is about to sleep, Core Animation's `beforeWaiting` observer commits the transaction: it runs `layoutSubviews` top down (Auto Layout solves here), then `draw(_:)` for dirty layers, decodes images if needed, and sends the encoded layer tree to the render server process. The render server composites the frame on the GPU and presents it at the next vsync. If your action handler takes too long, the commit is late and frames are dropped.
 
 ### Q8. What does `setNeedsLayout` do versus `layoutIfNeeded`?
 
@@ -423,7 +423,7 @@ My default for new code is Swift Concurrency: async functions for I/O, task grou
 
 ### Q14. Why do autoreleased objects matter on background threads?
 
-In Objective-C based APIs, many methods return autoreleased objects that are released when the enclosing autorelease pool drains. On the main thread, UIKit's run loop observers push and pop a pool every iteration, so memory is reclaimed regularly. On a background thread you control, nothing drains the pool until the thread exits, and on a GCD global queue it drains at some unspecified later point. A loop that processes 10,000 images through `UIImage` or Core Image APIs can grow memory into hundreds of megabytes and get the app killed for memory. The fix is `autoreleasepool { }` around each iteration, or a dispatch queue created with `autoreleaseFrequency: .workItem` so each block runs inside its own pool. Pure Swift objects use ARC without autorelease, but bridged Foundation and UIKit calls still produce autoreleased objects, so the issue is real in Swift too.
+In Objective-C based APIs, many methods return autoreleased objects that are released when the enclosing autorelease pool drains. On the main thread, the run loop puts a pool around each piece of code that it calls, so memory is reclaimed regularly. On a background thread you control, nothing drains the pool until the thread exits, and on a GCD global queue it drains at some unspecified later point. A loop that processes 10,000 images through `UIImage` or Core Image APIs can grow memory into hundreds of megabytes and get the app killed for memory. The fix is `autoreleasepool { }` around each iteration, or a dispatch queue created with `autoreleaseFrequency: .workItem` so each block runs inside its own pool. Pure Swift objects use ARC without autorelease, but bridged Foundation and UIKit calls still produce autoreleased objects, so the issue is real in Swift too.
 
 ### Q15. How would you detect and diagnose main thread hangs in production?
 
@@ -504,6 +504,8 @@ final class MainThreadHangDetector: @unchecked Sendable {
         observer = nil
         watchdog?.cancel()
         watchdog = nil
+        // Else the next start() would report the time in between as a hang.
+        state.withLock { $0 = State() }
     }
 
     private func check() {

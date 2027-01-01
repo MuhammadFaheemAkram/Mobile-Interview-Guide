@@ -591,7 +591,7 @@ final class FeedViewModel: ObservableObject {
 
 #### Solution
 
-Problems: `Task.detached` drops the main actor, so `self.process` (main-actor isolated) cannot be called synchronously and the code does not compile in Swift 6; `DispatchQueue.main.async` is thread thinking inside an actor-isolated type; the endless `for await` loop captures `self` strongly and nobody cancels it, so the view model leaks; and heavy processing would run on the main actor if naively "fixed" by switching to `Task {}`.
+Problems: `Task.detached` drops the main actor, so `self.process` (main-actor isolated) cannot be called synchronously and the code does not compile; `DispatchQueue.main.async` is thread thinking inside an actor-isolated type; the endless `for await` loop captures `self` strongly and nobody cancels it, so the view model leaks; and heavy processing would run on the main actor if naively "fixed" by switching to `Task {}`.
 
 ```swift
 @MainActor

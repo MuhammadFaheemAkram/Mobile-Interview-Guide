@@ -146,7 +146,7 @@ All three give mutual exclusion. They differ in cost, blocking behaviour and how
 | --- | --- | --- | --- |
 | Caller waits by | Blocking the thread (the waiter parks in the kernel) | `sync`: blocking; `async`: not waiting at all | Suspending the task, the thread is freed |
 | API shape | Synchronous | Sync or fire-and-forget | `async` from outside |
-| Cost uncontended | Lowest (tens of nanoseconds) | Higher (block capture, queue machinery) | Higher still per hop, but no thread is blocked |
+| Cost uncontended | Lowest (a few nanoseconds) | Higher (block capture, queue machinery) | Higher still per hop, but no thread is blocked |
 | Reentrancy | Deadlock or trap if re-locked (unless recursive) | `sync` on the current queue deadlocks | Reentrant at every `await` |
 | Can hold across `await` | No (must unlock on the same thread) | No | Yes, but state may change at each `await` |
 | Compiler checking | None | None | Full isolation checking |
@@ -562,17 +562,17 @@ Then fix by giving the state one owner. Short term, wrap it in a `Mutex` or an u
 
 ### Q16. Roughly how do the synchronisation options compare in performance?
 
-Approximate uncontended costs on a modern Apple Silicon device, as orders of magnitude only:
+Approximate uncontended costs, measured on an M3 Pro, as orders of magnitude only:
 
 | Mechanism | Uncontended cost | Under contention |
 | --- | --- | --- |
 | `Atomic` relaxed add | A few ns | Cache-line ping-pong, still no blocking |
-| `os_unfair_lock`, `Mutex`, `OSAllocatedUnfairLock` | Around 10 to 20 ns | The waiter parks in the kernel (no user-space spinning) |
-| `NSLock`, `pthread_mutex` | Around 20 to 40 ns | Same, plus Objective-C dispatch for `NSLock` |
-| `@synchronized` | Around 50 to 100 ns | Hash lookup plus recursive mutex |
+| `os_unfair_lock`, `Mutex`, `OSAllocatedUnfairLock` | A few ns | The waiter parks in the kernel (no user-space spinning) |
+| `NSLock`, `pthread_mutex` | Around 5 to 10 ns | Same, plus Objective-C dispatch for `NSLock` |
+| `@synchronized` | Around 15 to 20 ns | Hash lookup plus recursive mutex |
 | Serial queue `sync` | Around 50 to 200 ns | Caller blocks, QoS override applies |
 | Queue `async` | Hundreds of ns plus a block allocation | Never blocks the caller |
-| Actor hop from another executor | Hundreds of ns to a few microseconds | Never blocks a thread; may cause a thread switch |
+| Actor call from another executor | Around 50 ns without a thread switch, 5 to 10 microseconds from the main actor and back | Never blocks a thread; may cause a thread switch |
 
 The numbers matter less than the shape: locks are cheapest when uncontended and the critical section is tiny; actors cost more per call but scale without blocking threads; contention and context switches dominate all of them. Profile with Instruments (Time Profiler, System Trace, Swift Concurrency template) before optimising, and remember that most performance bugs come from doing work inside the critical section, not from the lock itself.
 

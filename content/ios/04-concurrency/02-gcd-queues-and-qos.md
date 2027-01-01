@@ -120,7 +120,7 @@ QoS tells the system how important work is to the user. It drives CPU scheduling
 | `default` | 0x15 | Fallback between the two groups | | Work with no explicit QoS |
 | `utility` | 0x11 | Long-running, the user may see progress but is not blocked | Seconds to minutes | Downloads with a progress bar, imports |
 | `background` | 0x09 | Not visible to the user | Minutes to hours | Prefetching, indexing, backups, cleanup |
-| `unspecified` | 0x00 | No QoS information | | Threads created outside GCD; the system infers from context |
+| `unspecified` | 0x00 | No QoS information | | Threads that set their own priority with an older API such as `pthread_setschedparam`. A plain `Thread` runs at `default` |
 
 Background QoS work gets the strongest I/O throttling and may be deferred aggressively, for example in Low Power Mode. Putting user-visible work there is a common cause of "it is slow only sometimes".
 
@@ -129,8 +129,8 @@ Background QoS work gets the strongest I/O throttling and may be deferred aggres
 QoS is attached in three places: the **thread** that submits work, the **queue**, and the **work item**. The rules libdispatch applies:
 
 - **Capture at submission.** When you call `async`, libdispatch captures the QoS of the submitting thread together with the block. User-interactive is lowered to user-initiated when captured, so work started from the main thread does not run at UI priority by accident.
-- **Asynchronous submission prefers the queue's QoS.** If the target queue has an assigned QoS, the block runs at the queue's QoS. The captured QoS is used only when the queue has none (custom queues created without a `qos:` argument). This is the `.inheritQoS` behaviour and it is the default for `async`.
-- **Synchronous submission prefers the block's QoS.** A `sync` block runs at the higher of the caller's QoS and the queue's QoS. The waiting thread's priority is effectively lent to the work it waits for.
+- **Asynchronous submission prefers the queue's QoS.** If the target queue has an assigned QoS, the block runs at the queue's QoS. The captured QoS is used only when the queue has none (custom queues created without a `qos:` argument, and `DispatchQueue.global()`). This is the `.inheritQoS` behaviour and it is the default for `async`.
+- **Synchronous submission keeps the caller's QoS.** A `sync` block normally runs on the caller's thread and at the caller's QoS, even if the queue's QoS is higher. On a serial queue, the waiting thread's priority is effectively lent to the work it waits for.
 - **Overrides.** `DispatchWorkItem(qos:flags: .enforceQoS)` makes the item's own QoS win over the queue's when it is higher. `.detached` drops the captured context, `.noQoS` runs without one.
 
 The practical advice: give every queue you create an explicit QoS that matches its purpose, and use per-item QoS only for exceptions.
@@ -144,8 +144,8 @@ GCD fixes the cases where it knows **who** is being waited on, by temporarily ra
 | Situation | Resolved automatically? | How |
 | --- | --- | --- |
 | A high-QoS block is `async`ed to a serial queue with low-QoS blocks ahead of it | Yes | The queue's QoS is raised until the high-QoS block has run |
-| A high-QoS thread calls `queue.sync` on a queue running low-QoS work | Yes | The queue and the thread draining it are boosted to the waiter's QoS |
-| `workItem.wait()` on a specific `DispatchWorkItem` | Yes | The item is known, so it is boosted |
+| A high-QoS thread calls `queue.sync` on a serial queue running low-QoS work | Yes | The queue and the thread draining it are boosted to the waiter's QoS |
+| `workItem.wait()` on an item in a serial queue | Yes | The item is known, so it and the blocks ahead of it are boosted. On a concurrent queue they are not |
 | `os_unfair_lock`, `Mutex`, `OSAllocatedUnfairLock` | Yes | The lock records its owner thread, so the kernel boosts the owner |
 | `DispatchSemaphore.wait()` | No | A semaphore has no owner; any thread may signal it |
 | `DispatchGroup.wait()` | No | The group does not know which threads will call `leave()` |
@@ -169,10 +169,10 @@ Why you build hierarchies:
 
 - **Bound concurrency for a subsystem.** Ten fine-grained serial queues that each get work at the same time can occupy ten threads, because custom serial queues target **overcommit** root queues that may get a new thread even when all cores are busy. With one root, the subsystem uses one thread and the kernel does far fewer context switches.
 - **Mutual exclusion across components.** Database and file blocks never run in parallel, without a lock.
-- **Ordering and priority in one place.** QoS set on the root applies to the whole tree.
+- **Ordering and priority in one place.** The root's QoS is the minimum for the whole tree. A block can still run higher: sent from the main thread to a child without its own QoS, it runs at `userInitiated`.
 - **Labels for debugging.** Each child keeps its own label, so crash logs and Instruments still show which component ran.
 
-Set the target at creation with `DispatchQueue(label:qos:attributes:autoreleaseFrequency:target:)`, or create the queue `.initiallyInactive`, call `setTarget(queue:)`, then `activate()`. Changing the target of a queue that is already active is a source of subtle bugs and should be avoided.
+Set the target at creation with `DispatchQueue(label:qos:attributes:autoreleaseFrequency:target:)`, or create the queue `.initiallyInactive`, call `setTarget(queue:)`, then `activate()`. Changing the target of a queue that is already active crashes with "Cannot change the target of this object after it has been activated".
 
 ### The thread pool and its limits
 
@@ -218,7 +218,7 @@ Both always schedule asynchronously, even if you are already on the main thread,
 import Foundation
 
 enum Queues {
-    /// One root per subsystem. Children share its single thread and QoS.
+    /// One root per subsystem. Children share its single thread; its QoS is their minimum.
     static let sync = DispatchQueue(label: "com.example.sync", qos: .utility)
 
     static let syncDatabase = DispatchQueue(label: "com.example.sync.database", target: sync)
@@ -321,7 +321,9 @@ utilityQueue.async { logQoS("queue with QoS") }  // utility: the queue's QoS win
 plainQueue.async { logQoS("queue without QoS") } // userInitiated: captured from main, lowered
 utilityQueue.sync { logQoS("sync") }              // userInteractive: sync keeps the caller's QoS
 
-let urgent = DispatchWorkItem(qos: .userInitiated, flags: .enforceQoS) {
+// Without @Sendable this block belongs to the main actor, and in Swift 6 mode
+// the app stops when another queue runs it.
+let urgent = DispatchWorkItem(qos: .userInitiated, flags: .enforceQoS) { @Sendable in
     logQoS("enforced")                            // userInitiated: item wins because it is higher
 }
 utilityQueue.async(execute: urgent)
@@ -450,18 +452,18 @@ There are five meaningful classes plus `unspecified`: `userInteractive` for work
 
 ### Q10. How does QoS propagate when you dispatch work?
 
-When you call `async`, libdispatch captures the submitting thread's QoS with the block; user-interactive is lowered to user-initiated on capture. If the destination queue has an assigned QoS, asynchronous blocks run at the queue's QoS (the default `.inheritQoS` behaviour); the captured value is used only when the queue has no QoS. `sync` works the other way: the block runs at the higher of the caller's and the queue's QoS, because the caller is waiting. You can override per item: `DispatchWorkItem(qos:flags: .enforceQoS)` makes the item's QoS win when it is higher than the queue's, `.detached` drops the captured context, `.noQoS` runs without one. Swift Concurrency has the same idea: a child task inherits its parent's priority, and an unstructured `Task { }` inherits the priority of the context that created it. The practical rule is to assign an explicit QoS to every queue you own and treat per-item overrides as exceptions.
+When you call `async`, libdispatch captures the submitting thread's QoS with the block; user-interactive is lowered to user-initiated on capture. If the destination queue has an assigned QoS, asynchronous blocks run at the queue's QoS (the default `.inheritQoS` behaviour); the captured value is used only when the queue has no QoS. `sync` works the other way: the block normally runs on the caller's thread and at the caller's QoS, and the queue's own QoS does not count. You can override per item: `DispatchWorkItem(qos:flags: .enforceQoS)` makes the item's QoS win when it is higher than the queue's, `.detached` drops the captured context, `.noQoS` runs without one. Swift Concurrency has the same idea: a child task inherits its parent's priority, and an unstructured `Task { }` inherits the priority of the context that created it. The practical rule is to assign an explicit QoS to every queue you own and treat per-item overrides as exceptions.
 
 ### Q11. What is priority inversion, and how does GCD handle it?
 
-Priority inversion is when high-priority work is stuck behind low-priority work that holds something it needs, while medium-priority work starves the low-priority holder. On iOS the typical case is the main thread waiting on a background-QoS queue. GCD resolves it when it knows the dependency: if you `sync` onto a queue, it boosts that queue and the thread draining it to your QoS; if you `async` a high-QoS block onto a serial queue with low-QoS blocks ahead, it raises the queue's QoS until your block has run; `workItem.wait()` boosts that item. Kernel-level locks that record an owner (`os_unfair_lock`, `Mutex`, `OSAllocatedUnfairLock`) let the kernel boost the owner. Semaphores and `group.wait()` cannot be resolved because they have no owner, so any thread could signal them. That is why "wait on a semaphore for an async result" is called out by Xcode's Thread Performance Checker as a priority inversion risk.
+Priority inversion is when high-priority work is stuck behind low-priority work that holds something it needs, while medium-priority work starves the low-priority holder. On iOS the typical case is the main thread waiting on a background-QoS queue. GCD resolves it when it knows the dependency: if you `sync` onto a serial queue, it boosts that queue and the thread draining it to your QoS; if you `async` a high-QoS block onto a serial queue with low-QoS blocks ahead, it raises the queue's QoS until your block has run; `workItem.wait()` boosts that item if it is on a serial queue. Kernel-level locks that record an owner (`os_unfair_lock`, `Mutex`, `OSAllocatedUnfairLock`) let the kernel boost the owner. Semaphores and `group.wait()` cannot be resolved because they have no owner, so any thread could signal them. That is why "wait on a semaphore for an async result" is called out by Xcode's Thread Performance Checker as a priority inversion risk.
 
 > [!SENIOR]
 > Give a production example: a main-thread `sync` read into a cache queue that was created with `.background` QoS, because "the cache is not important". Every scroll triggered reads, and under load the main thread waited behind background disk writes. The fix was not raising everything to `userInitiated`, but separating reads (in-memory, lock-protected, no queue hop) from writes (asynchronous, utility QoS), and adding an Instruments check to the performance test plan.
 
 ### Q12. What are target queues and why would you build a queue hierarchy?
 
-Every queue has a target, the queue into which its blocks are drained; custom queues default to the global root queue for their QoS. If you point several serial queues at one serial root, the root serialises everything below it: at most one block from the whole tree runs at a time on one thread, while each child keeps its own label, order and suspend state. You build hierarchies to bound a subsystem's concurrency (custom serial queues target overcommit roots and can each get their own thread, so ten independent queues can mean ten threads), to get mutual exclusion across components without locks, and to set QoS in one place. Apple's guidance since around 2017 is to use a small, fixed number of queue hierarchies, typically one per subsystem, rather than many independent queues. Set targets at creation or on an `.initiallyInactive` queue before `activate()`, never on a queue that is already running work.
+Every queue has a target, the queue into which its blocks are drained; custom queues default to the global root queue for their QoS. If you point several serial queues at one serial root, the root serialises everything below it: at most one block from the whole tree runs at a time on one thread, while each child keeps its own label, order and suspend state. You build hierarchies to bound a subsystem's concurrency (custom serial queues target overcommit roots and can each get their own thread, so ten independent queues can mean ten threads), to get mutual exclusion across components without locks, and to set a minimum QoS in one place. Apple's guidance since around 2017 is to use a small, fixed number of queue hierarchies, typically one per subsystem, rather than many independent queues. Set targets at creation or on an `.initiallyInactive` queue before `activate()`, never on an active queue: that crashes.
 
 ### Q13. How many threads does GCD use? What happens when you block them?
 
@@ -586,6 +588,7 @@ final class ThumbnailScheduler: @unchecked Sendable {
         if let existing = albumQueues[albumID] { return existing }
         let index = Int(UInt(bitPattern: albumID.hashValue) % UInt(roots.count))
         let queue = DispatchQueue(label: "com.example.thumbnails.album.\(albumID)",
+                                  qos: .utility, // the root's QoS is only a minimum
                                   target: roots[index])
         albumQueues[albumID] = queue
         return queue
@@ -597,7 +600,7 @@ final class ThumbnailScheduler: @unchecked Sendable {
 }
 ```
 
-Each album queue keeps FIFO order for its own work and a useful label, but all of them drain into a handful of serial roots, so the feature uses at most `width` threads regardless of album count. The roots carry the QoS and the `.workItem` autorelease frequency, so image work does not build up memory. A senior follow-up: in Swift Concurrency the same goal is reached with a task group that keeps at most N child tasks in flight, and the cooperative pool already caps threads at the core count.
+Each album queue keeps FIFO order for its own work and a useful label, but all of them drain into a handful of serial roots, so the feature uses at most `width` threads regardless of album count. The roots carry the `.workItem` autorelease frequency, so image work does not build up memory. The album queues name their QoS themselves, because work sent from the main thread would otherwise run at `userInitiated`. A senior follow-up: in Swift Concurrency the same goal is reached with a task group that keeps at most N child tasks in flight, and the cooperative pool already caps threads at the core count.
 
 ### Problem 3: Predict and explain
 
@@ -643,8 +646,8 @@ The point being tested: `sync` waits only for what is ahead of it in the queue, 
 - Deadlock is a cycle of waits: `sync` onto your own serial queue or `main.sync` from main (detected, crashes), cross-queue lock ordering (hangs), main thread waiting for work that needs main.
 - Do not compare "current queue"; use `dispatchPrecondition`, or `setSpecific`/`getSpecific`, which walks the target chain. Better: design non-reentrant APIs.
 - QoS from high to low: userInteractive, userInitiated, default, utility, background. It drives CPU, core type, I/O priority and throttling.
-- Async blocks run at the queue's QoS if it has one, else at the captured QoS (userInteractive lowered to userInitiated); sync runs at the higher of the two; `.enforceQoS` lets an item's higher QoS win.
-- GCD resolves priority inversion for `sync`, serial queue backlogs, `workItem.wait()` and owner-aware locks; semaphores and `group.wait()` are not resolved.
+- Async blocks run at the queue's QoS if it has one, else at the captured QoS (userInteractive lowered to userInitiated); sync runs at the caller's QoS; `.enforceQoS` lets an item's higher QoS win.
+- GCD resolves priority inversion for `sync` and `workItem.wait()` on serial queues, serial queue backlogs and owner-aware locks; semaphores and `group.wait()` are not resolved.
 - Use a few target-queue hierarchies per subsystem; custom serial queues can overcommit and many of them cause thread explosion.
 - `autoreleaseFrequency: .workItem` keeps memory flat for Objective-C heavy loops on a queue.
 - `DispatchQueue.main` delivers during scrolling; `RunLoop.main` defers to the default mode.

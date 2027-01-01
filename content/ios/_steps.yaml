@@ -330,7 +330,7 @@
       right: { text: "`background`, because with `async` the queue's own QoS wins", why: "So the wait can be long. Create the queue with the QoS that its work deserves." }
       wrong:
         - { text: "`userInitiated`, because the main thread's QoS travels with the block", why: "It's captured, but used only if the queue has no QoS of its own." }
-        - { text: "`userInitiated`, because GCD takes the higher of the two", why: "That's the rule for `sync`, where the caller waits and lends its priority." }
+        - { text: "`userInitiated`, because GCD takes the higher of the two", why: "It does that only for a work item with `.enforceQoS`. This is a plain block." }
         - { text: "`userInteractive`, because the block comes from the main thread", why: "GCD lowers this to `userInitiated` when it captures it. Here the queue's own QoS counts anyway." }
     - name: "When important work waits"
       read: ["Priority inversion and how GCD resolves it"]
@@ -880,7 +880,7 @@
         why: "You get the same data-race diagnostics as warnings, and no new checks at run time."
       wrong:
         - text: "Swift 6 mode, because it only adds checks at compile time"
-          why: "It also adds checks at run time, and they stop the app. And each data-race problem is an error in the build."
+          why: "It also adds checks at run time, and they stop the app. And most data-race problems are errors in the build."
         - text: "Swift 6 mode in debug builds, and Swift 5 mode in release builds"
           why: "The debug build would fail at the first error, and you'd test another behaviour than the one you ship."
         - text: "Swift 5 mode with its default checking"
