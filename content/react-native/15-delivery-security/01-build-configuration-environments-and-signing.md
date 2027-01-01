@@ -35,18 +35,18 @@ A **staging release build distributed internally** is a perfectly normal combina
 
 A **debug build** does not contain your JavaScript. On launch it connects to the Metro dev server, downloads the bundle over HTTP, and runs it with `__DEV__ === true`: React's development warnings, LogBox, Fast Refresh and the dev menu are active, and React Native DevTools can attach. A debug build is slow by design and must never be used to judge performance.
 
-A **release build** embeds the bundle. During the native build, a build step runs Metro in production mode, minifies the output, compiles it to **Hermes bytecode** (`.hbc`), and copies the bytecode and the assets into the app:
+A **release build** embeds the bundle. During the native build, a build step runs Metro in production mode, compiles the output to **Hermes bytecode** (`.hbc`), and copies the bytecode and the assets into the app:
 
 - On iOS, the "Bundle React Native code and images" build phase in Xcode runs the React Native bundling script for configurations that are not Debug.
 - On Android, the React Native Gradle plugin adds a bundle task (for example `createBundleReleaseJsAndAssets`) to release variants, configured from the `react { }` block in `android/app/build.gradle`.
 
-`__DEV__` is `false`, development-only code is removed by minification, and the app starts without any server. Since React Native 0.84 Hermes V1 is the default engine and iOS uses precompiled core binaries by default, which makes clean iOS builds much faster. In Expo SDK 58, R8 minification is enabled by default for Android release builds, so libraries that use reflection may need keep rules: test release builds of every variant, not only debug.
+`__DEV__` is `false`, development-only code is removed, and the app starts without any server. Since React Native 0.84 Hermes V1 is the default engine and iOS uses precompiled core binaries by default, which makes clean iOS builds much faster. In Expo SDK 58, R8 minification is enabled by default for Android release builds, so libraries that use reflection may need keep rules: test release builds of every variant, not only debug.
 
 ```mermaid
 flowchart LR
   A["Source files"] --> B["Metro bundles in production mode"]
   B --> C["Env values inlined"]
-  C --> D["Minified JS bundle"]
+  C --> D["JS bundle"]
   D --> E["Hermes compiler"]
   E --> F["Bytecode file and assets"]
   F --> G["Copied into .app or .aab"]
@@ -453,7 +453,7 @@ export function BuildInfo() {
 
 A debug build does not contain my JavaScript. It starts, connects to the Metro dev server, downloads the bundle and runs it with `__DEV__` set to true, so React's development checks, LogBox, Fast Refresh, the dev menu and DevTools all work. It is deliberately slow, so I never judge performance on it.
 
-A release build embeds the bundle. A build phase on iOS and a Gradle task on Android run Metro in production mode, minify the code, compile it to Hermes bytecode and copy the bytecode and assets into the binary. `__DEV__` is false, development-only branches are stripped, and on Android R8 shrinks the native side too (on by default in Expo SDK 58). The practical consequences: release builds start faster, behave differently when code relies on development-only behaviour, and can fail in ways debug builds never show, such as missing keep rules for reflection. So CI should build and smoke-test a release variant, not just run debug.
+A release build embeds the bundle. A build phase on iOS and a Gradle task on Android run Metro in production mode, compile the code to Hermes bytecode and copy the bytecode and assets into the binary. `__DEV__` is false, development-only branches are stripped, and on Android R8 shrinks the native side too (on by default in Expo SDK 58). The practical consequences: release builds start faster, behave differently when code relies on development-only behaviour, and can fail in ways debug builds never show, such as missing keep rules for reflection. So CI should build and smoke-test a release variant, not just run debug.
 
 ### Q2. How do environment variables work in a React Native app?
 
@@ -497,7 +497,7 @@ Almost certainly the variant changed the bundle identifier but not everything bo
 
 ### Q11. How does `__DEV__` differ from your own environment variable?
 
-`__DEV__` describes the build type: it is true when the JavaScript runs in development mode, which is a debug build talking to Metro, and false in release bundles. It gates development tooling and is used by minification to drop development-only code. My `APP_ENV` describes which backend and services the build uses. A staging release build has `__DEV__` false and `APP_ENV` staging. Using `__DEV__` to choose the backend is a common mistake: it makes it impossible to test a release build against staging, and it means the first time release-only behaviour meets the production backend is in the store.
+`__DEV__` describes the build type: it is true when the JavaScript runs in development mode, which is a debug build talking to Metro, and false in release bundles. It gates development tooling and lets Metro drop development-only code. My `APP_ENV` describes which backend and services the build uses. A staging release build has `__DEV__` false and `APP_ENV` staging. Using `__DEV__` to choose the backend is a common mistake: it makes it impossible to test a release build against staging, and it means the first time release-only behaviour meets the production backend is in the store.
 
 ### Q12. Why does a release build sometimes crash when the debug build works?
 
@@ -631,7 +631,7 @@ The lasting fix is a preflight step that validates every signing input with clea
 ## Recap
 
 - Keep three axes separate: build type (debug or release), environment (development, staging, production) and distribution (dev client, internal, store). A staging release build must be possible.
-- Debug builds load JavaScript from Metro with `__DEV__` true; release builds embed a minified bundle compiled to Hermes bytecode by a build phase on iOS and a Gradle task on Android.
+- Debug builds load JavaScript from Metro with `__DEV__` true; release builds embed a bundle compiled to Hermes bytecode by a build phase on iOS and a Gradle task on Android.
 - `process.env` values are inlined at bundle time: only static `EXPO_PUBLIC_*` reads reach app code in Expo, and every inlined value is public. Secrets stay on the server.
 - Since Expo SDK 58, Expo CLI sets `NODE_ENV` itself; model staging with your own variable and EAS environments, whose visibility (plain text, sensitive, secret) protects values on EAS, not in the app.
 - Variants need a distinct identifier plus per-variant push, links, Firebase and sign-in configuration. Expo does it in `app.config.ts` from `APP_VARIANT`; bare projects use flavors, configurations, xcconfig and schemes.

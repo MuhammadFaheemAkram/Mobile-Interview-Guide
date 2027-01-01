@@ -13,7 +13,7 @@ Observability is your ability to answer "what is happening to real users right n
 React Native makes this harder in three specific ways:
 
 1. **Two worlds can fail.** A JavaScript exception, a native crash in Swift or Kotlin, a C++ crash in a library and an out-of-memory kill all look like "the app closed" to the user, but they are captured and symbolicated differently.
-2. **The code users run is minified Hermes bytecode.** Without the right source maps, a JS stack trace is a list of meaningless offsets.
+2. **The code users run is Hermes bytecode.** Without the right source maps, a JS stack trace is a list of meaningless offsets.
 3. **The JavaScript can change without a store release.** With OTA updates, one binary version runs several bundles, so "version 4.2.0 is crashing" is not precise enough.
 
 Interviewers ask about this to see whether you have run an app at scale: whether you know why a stack trace was unreadable, what a crash-free rate target looks like, how you would halt a bad release, and why analytics and telemetry should be kept apart.
@@ -66,7 +66,7 @@ For observability, the useful pattern is **boundaries at screen or feature level
 
 ### Source maps: from bytecode offsets to your TypeScript
 
-In a release build, Metro bundles and minifies your code, then Hermes compiles it to bytecode. An error thrown there has a stack like `index.android.bundle:1:428391`. To turn that into `CheckoutScreen.tsx:84`, the crash service needs a **source map** that matches that exact bundle.
+In a release build, Metro bundles your code, then Hermes compiles it to bytecode. An error thrown there has a stack like `index.android.bundle:1:428391`. To turn that into `CheckoutScreen.tsx:84`, the crash service needs a **source map** that matches that exact bundle.
 
 With Hermes there are two maps: Metro's map (bundle to source) and Hermes's map (bytecode to bundle). They must be **composed** into one. React Native ships `compose-source-maps.js` for this, and the React Native and Expo build steps do it when configured.
 
@@ -90,7 +90,7 @@ Native crashes need native symbols:
 
 | | Sentry (`@sentry/react-native`) | Firebase Crashlytics (`@react-native-firebase/crashlytics`) |
 | --- | --- | --- |
-| JS errors | Full JS stack traces, symbolicated with uploaded source maps and debug IDs | JS stack traces recorded, but no JavaScript source map upload, so release stacks stay minified |
+| JS errors | Full JS stack traces, symbolicated with uploaded source maps and debug IDs | JS stack traces recorded, but no JavaScript source map upload, so release stacks stay unsymbolicated |
 | Native crashes | Yes, iOS and Android including NDK | Yes, iOS and Android, NDK with extra setup |
 | Unhandled promise rejections | Captured | Recorded as non-fatal in release builds |
 | Performance | Tracing, app start, slow and frozen frames, TTID and TTFD, network spans, profiling | Separate product (Firebase Performance Monitoring) |
@@ -549,7 +549,7 @@ export async function evaluate(
 > "Our JS stack traces are unreadable, so the crash tool is broken." Almost always the source map is missing, from a different build, or not composed with the Hermes map. Use debug IDs, upload maps from the build that shipped, and upload maps for every OTA update.
 
 > [!TRAP]
-> "Crashlytics covers JavaScript crashes." It records them with JS stacks, but it has no JavaScript source map upload, so release stacks remain minified. Teams that rely on JS errors often use Sentry for that reason.
+> "Crashlytics covers JavaScript crashes." It records them with JS stacks, but it has no JavaScript source map upload, so release stacks remain unsymbolicated. Teams that rely on JS errors often use Sentry for that reason.
 
 > [!TRAP]
 > "One error boundary at the root is enough." It catches render errors, but it turns every widget bug into a full-screen failure, and it does not catch event handler or async errors at all. Place boundaries per screen or feature, and report async errors explicitly.
@@ -580,7 +580,7 @@ The exception escapes our code and reaches React Native's global handler, set th
 
 On the next launch the SDK sends the stored event. At that point the stack is a list of positions in the Hermes bytecode bundle. The server looks up the source map using the debug ID embedded in the bundle at build time; that map was composed from Metro's map and the Hermes map and uploaded by the build or the OTA publish step. With it, the frames become TypeScript file names, lines and function names, and the issue is grouped with similar events.
 
-If any link is missing (map not uploaded, uploaded from another build, not composed for Hermes) the stack stays minified, which is the most common observability failure in React Native.
+If any link is missing (map not uploaded, uploaded from another build, not composed for Hermes) the stack stays unreadable, which is the most common observability failure in React Native.
 
 ### Q2. How do JavaScript errors and native crashes differ in capture and symbolication?
 
@@ -592,7 +592,7 @@ The practical difference: JS maps change with every bundle, including every OTA 
 
 ### Q3. Sentry or Firebase Crashlytics for a React Native app?
 
-It depends on what we need from JavaScript. Crashlytics is free, solid for native crashes, records JS errors with stacks and non-fatal promise rejections, and fits if we already use Firebase. But it has no JavaScript source map upload, so release JS stacks stay minified, and performance monitoring is a separate product.
+It depends on what we need from JavaScript. Crashlytics is free, solid for native crashes, records JS errors with stacks and non-fatal promise rejections, and fits if we already use Firebase. But it has no JavaScript source map upload, so release JS stacks stay unsymbolicated, and performance monitoring is a separate product.
 
 Sentry symbolicates JS through source maps and debug IDs, handles native crashes too, and adds tracing with app start, TTID and TTFD, slow and frozen frames, profiling, session replay and logs, with release health per version. It costs money at volume, so sampling matters.
 

@@ -90,7 +90,7 @@ With the legacy bridge, React Native had no true microtask checkpoint. JavaScrip
 
 **Bridgeless mode**, on by default with the New Architecture since 0.76 and the only mode since 0.82, brought an event loop aligned with the web's. It lives in C++, in React Native's **RuntimeScheduler**, and runs on the JavaScript thread:
 
-1. **Select a task** from a priority queue. Priorities follow React's scheduler: immediate, user-blocking, normal, low and idle, each with a timeout after which a waiting task is treated as expired so it cannot starve. Work from native, such as touch events, timer callbacks and native module responses, normally enters this queue as immediate-priority tasks. React's scheduled renders are usually normal priority, and idle callbacks are idle priority.
+1. **Select a task** from a priority queue. Priorities follow React's scheduler: immediate, user-blocking, normal, low and idle, each with a timeout after which a waiting task is treated as expired so it cannot starve. Work from native, such as touch events, timer callbacks and native module responses, normally enters this queue as immediate-priority tasks. (On iOS a timer that is due enters it only once the queue is empty, because timers fire from the run loop of the JS thread itself.) React's scheduled renders are usually normal priority, and idle callbacks are idle priority.
 2. **Run the task** on the Hermes runtime.
 3. **Microtask checkpoint**: React Native asks the engine to drain its microtask queue (through JSI's `drainMicrotasks`), repeating until it is empty.
 4. **Update the rendering**: apply the UI updates that the task produced (React commits that need mounting), and run steps such as `IntersectionObserver` updates and event timing entries. The Fabric commit has already computed layout on the JS thread during the commit, so the mounting work handed to the UI thread is a consistent, finished tree.
@@ -241,7 +241,7 @@ export function useIdlePrefetch(ids: readonly string[], prefetcher: Prefetcher) 
       if (index < ids.length) handle = requestIdleCallback(step, { timeout: 2000 });
     };
 
-    handle = requestIdleCallback(step, { timeout: 2000 }); // run within 2 s even if never idle
+    handle = requestIdleCallback(step, { timeout: 2000 }); // runs in the end even if never idle, but not within 2 s
     return () => {
       if (handle !== null) cancelIdleCallback(handle); // stop when the list changes or unmounts
     };

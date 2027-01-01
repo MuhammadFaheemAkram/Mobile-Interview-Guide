@@ -14,7 +14,7 @@ Every puzzle below is a question card. The code is visible; the answer is collap
 
 Ground rules for every puzzle unless it says otherwise:
 
-- The JavaScript puzzles run as an ES module, so **strict mode** is on, as it is in every React Native source file after Babel. They use only standard APIs (`setTimeout`, `queueMicrotask`, promises), so Hermes in React Native and Node agree on the output, except in Q20, Q25 and Q26, where the answer says what an app prints instead. Node-only APIs such as `process.nextTick` and `setImmediate` behave differently in React Native and are deliberately left out.
+- The JavaScript puzzles run as an ES module, so **strict mode** is on, as it is in every React Native source file after Babel. They use only standard APIs (`setTimeout`, `queueMicrotask`, promises), so Hermes in React Native and Node agree on the output, except in Q20, Q21, Q25 and Q26, where the answer says what an app prints instead. Node-only APIs such as `process.nextTick` and `setImmediate` behave differently in React Native and are deliberately left out.
 - The React puzzles assume React 19 in a development build, **without** `<StrictMode>` unless the puzzle shows it. "Effects" means `useEffect` unless it says `useLayoutEffect`.
 - Each output was checked by running the code in Node, and the React puzzles in Jest. Where the order depends on timing, the answer says what is guaranteed and what is not.
 
@@ -219,7 +219,7 @@ t3
 t1
 ```
 
-After the script, the microtask `p2` runs and schedules `t4`. The first due timer is `t2`; its microtask `p1` runs straight after it. `t4` was scheduled before `t3` with the same delay, so it runs first. `t1` has a 100 ms delay, so it is last. (With a delay as short as 10 ms this would not be safe: if start-up is slow, `t1` can be due before `t4` and `t3`.) Timers with equal delays run in the order they were created; timers with different delays run by due time.
+After the script, the microtask `p2` runs and schedules `t4`. The first due timer is `t2`; its microtask `p1` runs straight after it. `t4` was scheduled before `t3` with the same delay, so it runs first. `t1` has a 100 ms delay, so it is last. (With a delay as short as 10 ms this would not be safe: if start-up is slow, `t1` can be due before `t4` and `t3`.) Timers with equal delays normally run in the order they were created (on Android, three or more due in the same millisecond can swap places); timers with different delays run by due time.
 
 ### Q6. A busy loop and a 10 ms timer: what does this print?
 
@@ -635,7 +635,7 @@ let 1
 let 2
 ```
 
-`var` creates one variable for the whole function; all three callbacks close over it and read it after the loop has set it to 3. `let` in a `for` header creates a new binding for each iteration, so each callback captures its own value. Older code fixed the `var` version with an IIFE that passed `i` as an argument; today the fix is `let`.
+`var` creates one variable for the whole function; all three callbacks close over it and read it after the loop has set it to 3. `let` in a `for` header creates a new binding for each iteration, so each callback captures its own value. (In an app on Android the six timers can fire in another order, because they are due in the same millisecond. What each one prints stays the same.) Older code fixed the `var` version with an IIFE that passed `i` as an argument; today the fix is `let`.
 
 ### Q22. Two counters from one factory: what does this print?
 

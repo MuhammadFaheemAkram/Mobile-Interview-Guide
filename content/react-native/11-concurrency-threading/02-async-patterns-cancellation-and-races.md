@@ -99,7 +99,6 @@ Since React 18 there is no warning when you set state on an unmounted component;
 You **can** rely on:
 
 - Microtasks run in the order they were queued; promise callbacks registered on the same promise run in registration order.
-- `setTimeout` callbacks with the same delay run in scheduling order.
 - Within one event handler, React batches state updates and applies them in call order (updater functions run in order).
 - `useActionState` runs queued actions **one after another**: a second dispatch waits for the first action's promise. That is a built-in serial queue for a component's actions.
 
@@ -109,6 +108,7 @@ You **cannot** rely on:
 - Two independent native module calls finishing in call order (they usually start in order on a shared queue, but most modules hand the real work to their own threads, so completion order is open).
 - Websocket messages and REST responses about the same entity arriving in causal order.
 - Timers firing on time when the JS thread is busy, or at all while the app is in the background.
+- `setTimeout` callbacks with the same delay keeping their scheduling order: on Android, three or more that are due in the same millisecond can swap places.
 
 ### Transitions and async work in React 19
 

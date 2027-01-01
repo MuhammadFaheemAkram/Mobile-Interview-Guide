@@ -65,7 +65,7 @@ flowchart LR
 Anyone can download an APK (or decrypt an IPA from a jailbroken device), unzip it and look at that file. Three things are immediately visible:
 
 1. **The string table.** Every string literal in your code (API base URLs, keys, feature flag names, error messages, GraphQL queries) is stored in a table. Running `strings` on the file shows most of them in seconds.
-2. **Function and property names.** Minification shortens local variable names, but object property names, many function names and module paths survive.
+2. **Function and property names.** Local variable names are gone, but the names of functions, classes and object properties survive.
 3. **The program logic.** Tools such as `hermes-dec` disassemble the bytecode and produce pseudo-code. In 2026 some community decompilers go further and rebuild loops, conditions, classes and async functions as readable JavaScript. Tools can lag behind new bytecode versions, which is a delay, not protection.
 
 The conclusion is not "React Native is insecure". Native binaries are also readable with Ghidra, Hopper or jadx. The conclusion is that **the bundle cannot hold secrets**, and any check that runs only on the client can be removed.
@@ -163,7 +163,7 @@ Two traps specific to React Native:
 
 Layers you can add, from cheapest to most expensive:
 
-1. **Minification** (on by default in release Metro builds) shortens local names.
+1. **Minification** shortens names, but Metro skips it for Hermes, and bytecode keeps no local variable names anyway.
 2. **Hermes bytecode** removes the original source and comments. Readable with tools, but less pleasant than plain JavaScript.
 3. **R8** on Android shrinks and obfuscates Kotlin and Java code (`minifyEnabled true`). It does nothing for the JS bundle.
 4. **JavaScript obfuscators** (for example `javascript-obfuscator` run through a Metro transformer) rename properties, encode strings and flatten control flow. They cost bundle size and runtime speed, and can break code that relies on property names, reflection or `Function.prototype.name`.
@@ -678,7 +678,7 @@ Sometimes. It raises the cost of understanding and modifying the app: useful for
 
 The costs are real. Obfuscators increase bundle size and startup time, can break code that relies on property names or function names, complicate crash symbolication unless you keep the mapping, and add a build step that can fail. Commercial tools add runtime checks such as anti-debugging and hook detection, which help but also need maintenance across OS versions.
 
-My approach: minification and Hermes by default, R8 for native Android code, and dedicated protection only when a threat model or a fraud metric justifies it, measured before and after.
+My approach: Hermes bytecode by default, R8 for native Android code, and dedicated protection only when a threat model or a fraud metric justifies it, measured before and after.
 
 ### Q13. What does the OWASP MASVS cover, and how would you use it?
 

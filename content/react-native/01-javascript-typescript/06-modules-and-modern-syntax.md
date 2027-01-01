@@ -94,7 +94,7 @@ Because Babel's module transform compiles each use of an imported name to a prop
 
 ### Tree shaking and barrel files
 
-**Tree shaking** removes exports nobody imports. It needs static ES modules, so a bundler that converts everything to CommonJS early cannot do it. Historically Metro did not tree shake at all. Expo added tree shaking on top of Metro: experimental from SDK 52 and enabled by default from SDK 54, running only for production bundles and only on modules that use `import`/`export`. Plain React Native CLI apps rely on Metro's own minifier and dead-code elimination, which removes unreachable code inside a module but not unused modules.
+**Tree shaking** removes exports nobody imports. It needs static ES modules, so a bundler that converts everything to CommonJS early cannot do it. Historically Metro did not tree shake at all. Expo added tree shaking on top of Metro: experimental from SDK 52 and enabled by default from SDK 54, running only for production bundles and only on modules that use `import`/`export`. Plain React Native CLI apps rely on Metro's own dead-code elimination, which removes unreachable code inside a module but not unused modules.
 
 A **barrel file** is an `index.ts` that re-exports everything in a folder:
 

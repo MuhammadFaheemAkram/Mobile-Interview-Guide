@@ -54,7 +54,7 @@ The lesson interviewers like: modern navigation transitions run natively (native
 
 #### `requestIdleCallback`
 
-`requestIdleCallback(cb, { timeout })` runs `cb` when the JS thread has no more urgent work, passing a deadline object with `timeRemaining()` (milliseconds left in the idle period) and `didTimeout`. The `timeout` option guarantees the callback eventually runs even if the thread is never idle. `cancelIdleCallback(id)` cancels it. React Native implements it as a global with the web API's shape, but it has no real idle periods: every callback gets its own 50 ms deadline, so `timeRemaining()` is a fixed budget counting down, not a measure of how free the thread is. Stopping earlier than 50 ms is your job if a frame matters.
+`requestIdleCallback(cb, { timeout })` runs `cb` when the JS thread has no more urgent work, passing a deadline object with `timeRemaining()` (milliseconds left in the idle period) and `didTimeout`. The `timeout` option guarantees the callback eventually runs even if the thread is never idle. It is not an exact limit: the callback's deadline is the timeout plus 10 seconds, and the scheduler always runs the task with the earliest deadline, so on a busy thread the callback starts seconds after the timeout. `cancelIdleCallback(id)` cancels it. React Native implements it as a global with the web API's shape, but it has no real idle periods: every callback gets its own 50 ms deadline, so `timeRemaining()` is a fixed budget counting down, not a measure of how free the thread is. Stopping earlier than 50 ms is your job if a frame matters. On iOS a callback that keeps rescheduling itself also holds back timers and `requestAnimationFrame` until its last step, because iOS fires them only when no other task is waiting. Touches and renders still get through.
 
 Good uses: prefetching the next screen's data, warming caches, sending analytics batches, building secondary indexes. Bad uses: anything the user is waiting for.
 
@@ -62,7 +62,7 @@ Good uses: prefetching the next screen's data, warming caches, sending analytics
 
 JavaScript is run to completion, so the only way to let input and rendering in between steps of a long computation is to **split it into tasks**. Process a slice, then yield back to the event loop with a macrotask (`setTimeout(resolve, 0)` or an idle callback), then continue. A microtask (`await Promise.resolve()`, `queueMicrotask`) does **not** yield: the microtask queue is drained before the event loop takes the next task, so awaiting a resolved promise in a loop still blocks everything.
 
-Chunking turns one 800 ms block into, say, 80 tasks of 10 ms. Total time goes up slightly, but touches and frames get handled between chunks. It is the right tool when the work is moderately heavy, must use JavaScript data, and the user can tolerate it finishing a bit later.
+Chunking turns one 800 ms block into, say, 80 tasks of 10 ms. Total time goes up, here to about 1.3 s, because each `setTimeout(0)` waits for the next frame. But touches and frames get handled between chunks. It is the right tool when the work is moderately heavy, must use JavaScript data, and the user can tolerate it finishing a bit later.
 
 #### Letting React do the scheduling
 
@@ -186,7 +186,7 @@ The Expo module for deferrable periodic work, which replaced the deprecated `exp
 - `minimumInterval` is in **minutes**, defaults to 12 hours, and cannot go below 15 minutes. It is a minimum: the OS decides the real schedule, and on iOS short intervals are often ignored.
 - One worker runs all registered JavaScript tasks, and the last registered task's interval sets the worker's schedule.
 - iOS needs the `processing` background mode and the module's task identifier in `BGTaskSchedulerPermittedIdentifiers`; prebuild adds both when you use Continuous Native Generation.
-- The iOS background tasks API does not work in the simulator; test on a device. `triggerTaskWorkerForTestingAsync()` runs tasks on demand in development builds only.
+- The iOS background tasks API does not work in the simulator; test on a device. `triggerTaskWorkerForTestingAsync()` runs tasks on demand in development builds only, and on Android only while the app is in the background.
 - Tasks stop if the user kills the app and resume after it is opened again. On iOS, `addExpirationListener` tells you the system is about to stop the task.
 
 #### `react-native-background-fetch`
@@ -244,7 +244,7 @@ export function OrderDetailsScreen({ navigation, route }: Props) {
     // Fires when the push animation has finished (native stack runs it natively).
     const unsubscribe = navigation.addListener('transitionEnd', (e) => {
       if (e.data.closing) return;
-      // Then wait for the JS thread to be idle, but no longer than 2 s.
+      // Then wait for the JS thread to be idle. The timeout makes sure it runs in the end.
       idleId = requestIdleCallback(() => prefetchRelatedOrders(route.params.orderId), {
         timeout: 2000,
       });
@@ -532,7 +532,7 @@ It is good for work that is useful but not urgent: prefetching, cache warming, a
 
 ### Q4. Why does chunking work, and why must you yield with a macrotask?
 
-JavaScript runs each task to completion. The event loop handles input, timers and rendering only between tasks. So a single 800 ms computation blocks everything for 800 ms, but the same work split into 80 tasks of 10 ms each lets the event loop handle a touch or a frame between any two of them. The total time is slightly longer, but the app stays responsive.
+JavaScript runs each task to completion. The event loop handles input, timers and rendering only between tasks. So a single 800 ms computation blocks everything for 800 ms, but the same work split into 80 tasks of 10 ms each lets the event loop handle a touch or a frame between any two of them. The total time is longer, about 1.3 s, because each zero-delay timer waits for the next frame, but the app stays responsive.
 
 The yield has to be a new task. Awaiting a resolved promise schedules a microtask, and the microtask queue is drained completely before the event loop moves on, so a loop of `await Promise.resolve()` is still one long block from the event loop's point of view. `setTimeout(resolve, 0)` or an idle callback ends the current task and lets the event loop run other tasks before continuing. A time budget per slice (for example 8 ms) adapts better than a fixed number of items.
 
@@ -584,7 +584,7 @@ The differences are ergonomic and in the escape hatches. Worklets capture closur
 
 All three run a worklet on the UI runtime. `scheduleOnUI` queues it and returns immediately with no result. `runOnUIAsync` queues it and returns a promise of the result. `runOnUISync` runs it and blocks the calling thread until it finishes, returning the result directly.
 
-`runOnUISync` called from the JS thread makes the JS thread wait for the main thread. That is fine for a quick read when the main thread is free. But the main thread may be busy for a frame or more, so the JS thread stalls, and if the main thread is ever waiting synchronously for the JS thread at the same time, the two deadlock. Prefer the asynchronous forms; use synchronous cross-thread calls only for trivial reads, and never in code that might run while the other thread is waiting on you.
+`runOnUISync` called from the JS thread runs the worklet right there, on the JS thread, while it holds the lock of the UI runtime. So it does not wait for native work on the main thread, but it does wait for a worklet that is running on the UI runtime at that moment. If that worklet takes long, the JS thread stalls, and if it waits synchronously for the JS thread (`runOnRNSync`), the two deadlock. Prefer the asynchronous forms; use synchronous cross-thread calls only for trivial reads, and never in code that might run while the other thread is waiting on you.
 
 ### Q11. What are `Shareable` and `Synchronizable` for, and why are they not the default?
 

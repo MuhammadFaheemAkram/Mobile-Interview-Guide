@@ -470,7 +470,7 @@ The one that bites most is `flexShrink: 0`: in a row with a long text and an ico
 </View>
 ```
 
-Yoga measures the text with the container's 200 points as the maximum, so it wraps and takes the full 200 points. Because `flexShrink` defaults to 0, it does not give any of that back for its sibling: the red square is placed at x = 200, completely outside the container, where it is drawn past the edge or clipped. Adding `flexShrink: 1` to the `Text` lets Yoga shrink it to the remaining 176 points, so it wraps there and the square stays inside; adding `numberOfLines={1}` truncates instead.
+Yoga measures the text with the container's 200 points as the maximum, so it wraps and takes the full 200 points. Because `flexShrink` defaults to 0, it does not give any of that back for its sibling: the red square is placed at x = 200, completely outside the container, where it is drawn past the edge or clipped. Adding `flexShrink: 1` to the `Text` lets Yoga shrink it to the remaining 176 points, so it wraps there and the square stays inside; adding `numberOfLines={1}` as well truncates it instead of wrapping.
 
 ### Q14. How are touch events delivered in Fabric, and what changed in 0.88?
 

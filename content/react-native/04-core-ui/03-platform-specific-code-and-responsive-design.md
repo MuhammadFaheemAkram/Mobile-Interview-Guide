@@ -36,7 +36,7 @@ Out-of-tree platforms (React Native Windows and macOS, react-native-web) report 
 
 Comparing `Platform.Version` needs care because the type differs per platform: `Platform.Version >= 33` is meaningful on Android only, and on iOS you parse the string (`parseInt(Platform.Version, 10) >= 17`).
 
-When Metro builds a release bundle for one platform, it **inlines** `Platform.OS` (and simple `Platform.select` calls) as constants. A branch like `if (Platform.OS === 'ios') { ... }` becomes `if (false) { ... }` in the Android bundle and the minifier removes it. So simple platform checks cost nothing at runtime in production and do not ship the other platform's branch. Indirect checks (storing `Platform.OS` in a variable and comparing later, or computed keys) are not inlined.
+When Metro builds a release bundle for one platform, it **inlines** `Platform.OS` (and simple `Platform.select` calls) as constants. A branch like `if (Platform.OS === 'ios') { ... }` becomes `if (false) { ... }` in the Android bundle and Metro removes it. So simple platform checks cost nothing at runtime in production and do not ship the other platform's branch. Indirect checks (storing `Platform.OS` in a variable and comparing later, or computed keys) are not inlined.
 
 ### Platform-specific files
 
@@ -471,7 +471,7 @@ For a given import, Metro tries the platform extension first (`.ios.tsx` when bu
 
 ### Q3. Does `if (Platform.OS === 'ios')` cost anything at runtime or ship iOS code to Android?
 
-Not in production builds. Metro inlines `Platform.OS`, and simple `Platform.select` calls, as constants when it builds a release bundle for one platform. The condition becomes `if (false)` and the minifier removes the dead branch, so neither the check nor the other platform's code ships. In development builds the check is evaluated at runtime, which is negligible.
+Not in production builds. Metro inlines `Platform.OS`, and simple `Platform.select` calls, as constants when it builds a release bundle for one platform. The condition becomes `if (false)` and Metro removes the dead branch, so neither the check nor the other platform's code ships. In development builds the check is evaluated at runtime, which is negligible.
 
 The caveat is that inlining only works for direct, static usage. `const os = Platform.OS; if (os === 'ios')` or a computed `Platform.select` with a dynamic key may not be inlined, and a large iOS-only dependency imported at the top of a shared file is still bundled for Android even if the code path is dead, because the import itself is not conditional. Put platform-heavy imports in platform files.
 

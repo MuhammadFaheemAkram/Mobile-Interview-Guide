@@ -36,7 +36,7 @@ flowchart LR
 When JavaScript renders `<RatingView value={4} />`:
 
 1. **Render** (JS thread): React produces an element; Fabric creates a C++ shadow node holding typed `RatingViewProps` parsed from the JavaScript props.
-2. **Commit** (JS thread or background): Yoga computes layout for the new tree; Fabric diffs it against the previous one and produces mount instructions (create, update props, update layout, insert, delete).
+2. **Commit** (JS thread or background): Yoga computes layout for the new tree. Fabric then diffs it against the previous one to produce mount instructions (create, update props, update layout, insert, delete): on Android still on this thread, on iOS on the main thread as the first part of the mount.
 3. **Mount** (main thread): on iOS the component view's `updateProps:oldProps:`, `updateLayoutMetrics:` and friends are called; on Android the `ViewManagerDelegate` calls the typed setters on your `ViewManager` (`setValue`, `setTintColor`) and then lays the view out with the frame Yoga computed.
 
 Props are therefore **typed in C++** on both platforms. If JavaScript still passes a wrong type at run time, iOS logs an error and uses the default value; on Android the generated delegate casts the value before calling your setter, so a wrong type throws there. TypeScript is the real guard.

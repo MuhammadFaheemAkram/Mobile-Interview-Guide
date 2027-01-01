@@ -290,7 +290,7 @@ Embedding a native view is also cheaper than in Flutter. A Flutter `PlatformView
 | End-to-end | XCUITest | `integration_test`, Patrol | Detox, Maestro |
 | Cloud builds | Xcode Cloud | Codemagic | EAS Build, or any CI with fastlane |
 | Code updates without review | Not allowed for native code | Third-party (for example Shorebird) | EAS Update or a self-hosted CodePush server for JavaScript and assets |
-| Crash reporting | Crashlytics, Sentry, MetricKit | Crashlytics, Sentry | Sentry, Crashlytics, with JavaScript source maps and native symbols |
+| Crash reporting | Crashlytics, Sentry, MetricKit | Crashlytics, Sentry | Sentry with JavaScript source maps and native symbols, or Crashlytics (native symbols only) |
 
 > [!WARNING]
 > An OTA update can change JavaScript and assets only. Anything that changes native code (a new native module, a native library upgrade, a permission in `Info.plist`) needs a new store build. Expo's runtime version and fingerprint exist to stop an OTA bundle reaching a binary whose native code does not match it. Microsoft App Center, which hosted CodePush, was retired on 31 March 2025.
@@ -870,7 +870,7 @@ Compared with `NavigationStack`: a screen also stays mounted when you push on to
 
 In development, Metro serves the JavaScript bundle to the app. Fast Refresh re-executes changed modules and re-renders, preserving the state of function components when the edit is safe; it is the equivalent of Flutter's hot reload. Like hot reload, it cannot apply native changes, which need a rebuild.
 
-In release, Metro bundles and minifies the JavaScript, and the Hermes compiler turns it into bytecode at build time. The app ships the bytecode, so startup skips parsing and compiling JavaScript on the device, and Hermes can map the bytecode lazily from disk. Hermes V1 has been the default engine since React Native 0.84. Compared with Dart AOT and Swift, this is still an interpreted bytecode VM rather than native machine code, so raw compute in JavaScript is slower; in practice most UI work is dominated by rendering and native work, and heavy compute belongs in native code anyway.
+In release, Metro bundles the JavaScript, and the Hermes compiler turns it into bytecode at build time. The app ships the bytecode, so startup skips parsing and compiling JavaScript on the device, and Hermes can map the bytecode lazily from disk. Hermes V1 has been the default engine since React Native 0.84. Compared with Dart AOT and Swift, this is still an interpreted bytecode VM rather than native machine code, so raw compute in JavaScript is slower; in practice most UI work is dominated by rendering and native work, and heavy compute belongs in native code anyway.
 
 The upside of shipping bytecode is OTA updates: the JavaScript bundle can be replaced without a store release, which Flutter and native apps cannot do natively.
 

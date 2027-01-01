@@ -291,7 +291,7 @@ Background JavaScript is rationed and unreliable. `expo-background-task` uses `B
 
 #### Analytics, logging, crash reporting
 
-Batched analytics events written to a local queue and flushed on a timer or in the background. Crash reporting for both JS and native crashes (Sentry or Crashlytics), with **source maps uploaded for every binary and every OTA update**, tagged with the update ID.
+Batched analytics events written to a local queue and flushed on a timer or in the background. Crash reporting for both JS and native crashes (Sentry, for example), with **source maps uploaded for every binary and every OTA update**, tagged with the update ID.
 
 #### Feature flags and remote config
 

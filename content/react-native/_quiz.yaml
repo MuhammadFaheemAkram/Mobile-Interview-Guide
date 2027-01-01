@@ -582,7 +582,7 @@
     - "Hermes is a JavaScript engine made for React Native on phones"
     - "Browser engines parse on the device and use a JIT, which costs start-up time and memory"
     - "Hermes moves parsing and compiling to the build, and the app ships bytecode"
-    - "The result: faster start, less memory and a smaller download"
+    - "The result: faster start and less memory, and a small engine keeps the Android app small"
     - "The price is lower top speed in hot loops, as it has no JIT"
   ask: "You unzip a release build that uses Hermes. What do you find in the app, and how does it run?"
   right:

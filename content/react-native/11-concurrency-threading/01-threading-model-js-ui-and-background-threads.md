@@ -28,7 +28,7 @@ Since React Native 0.82 every app runs the New Architecture in bridgeless mode; 
 | Thread | What runs there | Who owns it |
 | --- | --- | --- |
 | **Main / UI thread** | Touch delivery, native view creation and updates (the Fabric mount phase), scrolling, native-driver Animated, Reanimated UI worklets, UIKit and Android view APIs | The platform |
-| **JS thread** | The Hermes runtime: React render, reconciliation, effects, event handlers, timers, promise callbacks, your business logic, `JSON.parse`, most of Fabric's render and commit work (diffing and Yoga layout in C++) for React updates | React Native |
+| **JS thread** | The Hermes runtime: React render, reconciliation, effects, event handlers, timers, promise callbacks, your business logic, `JSON.parse`, most of Fabric's render and commit work (Yoga layout and, on Android, the tree diff, in C++) for React updates | React Native |
 | **Native module threads** | Asynchronous TurboModule methods. On iOS modules that do not supply their own `methodQueue` share one serial GCD queue; on Android async methods run on a shared native-modules background thread | React Native |
 | **Platform worker threads** | Networking (`NSURLSession`, OkHttp), image decoding and caching, file I/O, database drivers, media, anything a library dispatches itself | The platform and libraries |
 | **Hermes GC thread** | Most of the work of Hermes's concurrent garbage collector (Hades), so collections rarely pause the JS thread for long | Hermes |
@@ -38,7 +38,7 @@ A few points matter more than the table suggests.
 
 **The JS runtime is single-threaded by contract.** A Hermes `jsi::Runtime` is not thread-safe. Only one thread may touch it at a time, and in practice only the JS thread does. Native code that finishes work on another thread must schedule a callback back onto the JS thread (through the `CallInvoker` that every TurboModule receives) before it can resolve a promise or call a JavaScript function. This is why you never "call into JS from a background thread": you post a job to the JS thread and it runs when the event loop gets to it.
 
-**Fabric is thread-agnostic, React is not.** Fabric's shadow tree lives in C++ and its trees are immutable, so a commit can be computed on any thread and then swapped in atomically. For updates that start in React, the render (your components), the diff and the Yoga layout all happen on the JS thread, and only the final list of view mutations is applied on the UI thread. Libraries like Reanimated can also commit to the shadow tree from the UI thread. The details are in the "Fabric Renderer and Yoga" topic.
+**Fabric is thread-agnostic, React is not.** Fabric's shadow tree lives in C++ and its trees are immutable, so a commit can be computed on any thread and then swapped in atomically. For updates that start in React, the render (your components) and the Yoga layout happen on the JS thread, and the view mutations are applied on the UI thread. The tree diff in between, which produces the list of mutations, runs on the JS thread on Android and on the UI thread on iOS. Libraries like Reanimated can also commit to the shadow tree from the UI thread. The details are in the "Fabric Renderer and Yoga" topic.
 
 **There is no shadow thread any more.** In the legacy architecture, layout ran on a separate "shadow queue" and every call between JavaScript and native went through an asynchronous, batched JSON bridge. Both are gone: layout runs where the commit runs, and calls go through JSI. Interviewers still ask about the bridge to check that you know why it was replaced (covered in "The Legacy Bridge and the New Architecture").
 
@@ -52,8 +52,8 @@ sequenceDiagram
   UI->>JS: touch event dispatched
   JS->>JS: onPress runs and calls setState
   JS->>JS: React renders components
-  JS->>CPP: new shadow tree, diff, Yoga layout
-  CPP->>UI: schedule mount of view mutations
+  JS->>CPP: new shadow tree, Yoga layout
+  CPP->>UI: diff the trees, mount the view mutations
   UI->>UI: create and update native views
   UI->>UI: platform draws the next frame
 ```
@@ -61,11 +61,11 @@ sequenceDiagram
 1. A touch arrives on the UI thread. Fabric turns it into an event and dispatches it to JavaScript (since 0.88 with W3C-style capture and bubble phases).
 2. Your handler runs on the JS thread and calls `setState`.
 3. React renders the affected components (still on the JS thread), producing a new React element tree.
-4. Fabric clones the changed shadow nodes in C++, runs Yoga layout and diffs the new tree against the old one, producing a list of mutations (create, update props, insert, remove).
+4. Fabric clones the changed shadow nodes in C++, runs Yoga layout and diffs the new tree against the old one, producing a list of mutations (create, update props, insert, remove). On iOS this diff runs on the UI thread, at the start of step 5.
 5. The mutations are handed to the UI thread, which applies them to real native views in the **mount** phase.
 6. The platform draws the next frame.
 
-Steps 2 to 4 are JS-thread work, step 5 is UI-thread work. If the JS thread is busy when the touch arrives, step 2 waits. If step 3 takes 120 ms, nothing on screen changes for 120 ms. If step 5 is heavy (thousands of views mounted at once), the UI thread misses frames even though JavaScript is idle.
+Steps 2 to 4 are JS-thread work (except for the diff on iOS), step 5 is UI-thread work. If the JS thread is busy when the touch arrives, step 2 waits. If step 3 takes 120 ms, nothing on screen changes for 120 ms. If step 5 is heavy (thousands of views mounted at once), the UI thread misses frames even though JavaScript is idle.
 
 ### The frame budget and the two frame rates
 
@@ -81,7 +81,7 @@ This split explains a classic observation: **a `ScrollView` keeps scrolling smoo
 | If this is busy | Still works | Stops or lags |
 | --- | --- | --- |
 | **JS thread** (long reducer, big `JSON.parse`, heavy render, sync crypto in JS) | Native scrolling, native-driver Animated, Reanimated animations and gestures running on the UI runtime, native views, video playback | Touch handlers, `setState` updates, JS-driven animations, timers and promise callbacks, `FlatList` row rendering, navigation transitions that wait on JS, network results being applied |
-| **UI thread** (huge mount, main-thread native work, sync image decode, layout of a giant native view) | JavaScript keeps running and queueing updates | Everything visible: scrolling, animations of every kind, touches |
+| **UI thread** (huge mount, main-thread native work, sync image decode, layout of a giant native view) | JavaScript keeps running and queueing updates (on Android its timers wait too, because the UI thread fires them) | Everything visible: scrolling, animations of every kind, touches |
 | **The default native module queue** (slow disk or SQLite call in an async method) | JS and UI threads | Later async calls to every module on that queue, because it is serial; their promises resolve late |
 | **The JS thread waiting on a synchronous native call** | UI thread, unless the native call itself waits for the UI thread | Everything on the JS thread for the duration of the call |
 
@@ -240,7 +240,7 @@ const styles = StyleSheet.create({
 });
 ```
 
-Run it on a device and press the button: the left square stops, the right one keeps turning, and the button stays visually pressed because the "press out" event cannot be processed until the loop returns. This one demo answers half of the threading questions you will be asked.
+Run it on a device and press the button: the left square stops, the right one keeps turning, and the button stays visually pressed because showing it released needs the JS thread too, which is busy until the loop returns. This one demo answers half of the threading questions you will be asked.
 
 ### Keeping a native module's work off its serial queue (Kotlin)
 
@@ -347,7 +347,7 @@ In production you would use a bounded thread pool rather than a detached thread 
 
 ### Q1. Which threads does a React Native app use, and what runs on each?
 
-The main thread, also called the UI thread, is owned by the platform. It receives touches, scrolls native scroll views, runs native-driver and Reanimated animations, and applies Fabric's view mutations in the mount phase. The JS thread runs the Hermes runtime: all React rendering, effects, event handlers, timers, promise callbacks and business logic, plus, for React-initiated updates, Fabric's diffing and Yoga layout in C++. Native modules run their asynchronous methods off the JS thread: on iOS on one shared serial GCD queue by default, on Android on a shared background thread. Then there are platform and library threads: networking, image decoding, database drivers, and the Hermes concurrent GC thread.
+The main thread, also called the UI thread, is owned by the platform. It receives touches, scrolls native scroll views, runs native-driver and Reanimated animations, and applies Fabric's view mutations in the mount phase. The JS thread runs the Hermes runtime: all React rendering, effects, event handlers, timers, promise callbacks and business logic, plus, for React-initiated updates, Fabric's Yoga layout and, on Android, its tree diff in C++. Native modules run their asynchronous methods off the JS thread: on iOS on one shared serial GCD queue by default, on Android on a shared background thread. Then there are platform and library threads: networking, image decoding, database drivers, and the Hermes concurrent GC thread.
 
 In the New Architecture there is no separate shadow thread and no bridge: layout runs where the commit runs, and calls between JavaScript and C++ go through JSI. If the app uses `react-native-worklets`, there is also the UI runtime (a second JavaScript runtime executed on the main thread) and optionally worker runtimes on their own threads.
 
@@ -355,7 +355,7 @@ In the New Architecture there is no separate shadow thread and no bridge: layout
 
 The touch arrives on the UI thread. Fabric's event system turns it into an event and dispatches it to JavaScript, which since 0.88 follows the W3C model with capture and bubble phases. When the JS thread reaches that task in its event loop, the `onPress` handler runs and calls `setState`. React then renders the affected components on the JS thread and hands the new element tree to Fabric, which clones the changed shadow nodes in C++, runs Yoga layout, and diffs old against new to produce view mutations. Those mutations are scheduled onto the UI thread, which creates and updates the native views, and the platform draws the next frame.
 
-Everything up to the diff is JS-thread time. So the user perceives latency as "JS thread queue time plus handler time plus render time plus mount time". When someone says "taps feel laggy", I first ask whether the JS thread was busy before the tap (queue time), then whether the render is heavy, and only then look at mounting.
+Everything up to the layout is JS-thread time; the diff is too on Android, while on iOS it runs on the UI thread just before the mutations are applied. So the user perceives latency as "JS thread queue time plus handler time plus render time plus mount time". When someone says "taps feel laggy", I first ask whether the JS thread was busy before the tap (queue time), then whether the render is heavy, and only then look at mounting.
 
 ### Q3. Why does a ScrollView keep scrolling smoothly when the JS thread is blocked, but a FlatList shows blank rows?
 
@@ -511,7 +511,7 @@ const onExport = async () => {
 
 Each symptom maps to a thread:
 
-- **The button stays highlighted.** The "press out" event that would unhighlight it is a JS-thread task queued behind the handler. The handler runs synchronously for about 3 seconds before its first `await`, so nothing else on the JS thread can run.
+- **The button stays highlighted.** Removing the highlight is JS-thread work too (a render, or an animation started from JavaScript), so it has to wait for the handler. The handler runs synchronously for about 3 seconds before its first `await`, so nothing else on the JS thread can run.
 - **The indicator only flashes at the end.** `setExporting(true)` only schedules a React update. React can render it only once the handler yields, which first happens at `await saveFile(...)`, after the 3-second CPU work. The indicator therefore appears when the expensive part is already over, stays up only while the file is written, and disappears with `setExporting(false)`. Calling `setState` is not the same as painting.
 - **The list still scrolls.** Scrolling is native and lives on the UI thread, which is idle.
 
@@ -587,7 +587,7 @@ And remove the other half of the cycle if possible: native code should not synch
 ## Recap
 
 - All React and app JavaScript runs on **one JS thread** with one Hermes runtime; the runtime is not thread-safe and only the JS thread touches it.
-- The **UI thread** handles touches, native scrolling, native-driver and Reanimated animations, and the Fabric **mount** phase; React render, diffing and Yoga layout for React updates happen on the JS thread.
+- The **UI thread** handles touches, native scrolling, native-driver and Reanimated animations, and the Fabric **mount** phase; React render and Yoga layout for React updates happen on the JS thread, and so does the tree diff on Android (on iOS it is part of the mount).
 - **Async native methods** run by default on one shared serial GCD queue on iOS and one shared background thread on Android; **sync methods** run on and block the JS thread.
 - A busy JS thread freezes handlers, state updates and JS animations but not native scrolling or UI-thread animations; a busy UI thread freezes everything visible.
 - `async`, `await` and `Promise.all` give **concurrency, not parallelism**; parallel JavaScript only exists in separate runtimes that share nothing by default.

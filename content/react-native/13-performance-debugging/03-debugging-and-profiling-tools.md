@@ -135,7 +135,7 @@ Release JavaScript is compiled to Hermes bytecode, and sometimes minified first 
 - **Android**: source maps are on by default; the Hermes flags in `android/app/build.gradle` include `-output-source-map`.
 - **iOS**: source maps are off by default; set `SOURCEMAP_FILE` in the "Bundle React Native code and images" build phase.
 - Hermes builds produce a **composed** source map (Metro's map combined with the Hermes compiler's map); 0.89 made composing them at least ten times faster for large bundles.
-- Locally, `npx metro-symbolicate <map> < stacktrace.txt` symbolicates a trace. In practice, crash reporters such as Sentry or Firebase Crashlytics take the maps (and iOS dSYMs, Android R8 mapping files and native debug symbols) as a CI upload step and symbolicate automatically.
+- Locally, `npx metro-symbolicate <map> < stacktrace.txt` symbolicates a trace. In practice, a crash reporter such as Sentry takes the maps (and iOS dSYMs, Android R8 mapping files and native debug symbols) as a CI upload step and symbolicates automatically. Firebase Crashlytics takes only the native files: it has no upload for a React Native app's JavaScript source maps.
 
 The source map must match the exact build. With OTA updates, every update is a new bundle with its own map, so the upload must be part of the update pipeline too. This is covered further in the Observability & Release Quality topic.
 
@@ -270,11 +270,12 @@ export function useProfileScenario(enabled: boolean, scenario: () => Promise<voi
 ```
 
 ```bash
-# Android: pull the profile from Downloads and convert it
-npx react-native-release-profiler --fromDownload --appId com.example.app
+# Android: copy the newest profile from Downloads
+adb pull "/sdcard/Download/$(adb shell ls -t /sdcard/Download | grep cpuprofile | head -1)" ./profile.cpuprofile
 
-# iOS: convert a profile file you copied from the device
-npx react-native-release-profiler --local ./profile.cpuprofile
+# Android and iOS: convert the copied file, with the source map of that build.
+# Without the map, version 0.4.5 stops on React Native 0.89 (ERR_PACKAGE_PATH_NOT_EXPORTED).
+npx react-native-release-profiler --local ./profile.cpuprofile --sourcemap-path ./index.android.bundle.map
 ```
 
 Open the converted file in Speedscope, the Perfetto UI or a Chrome-compatible Performance panel. Load source maps for readable function names where the tool supports it.
@@ -409,7 +410,7 @@ If the JS thread is busy across frame boundaries, the problem is JavaScript and 
 
 ### Q9. A production crash report shows `p@1:132161` in the stack. What do you do?
 
-That is a frame from a release bundle: `p` is a function name shortened by minification, and `1:132161` is a position in the bundle (a bytecode offset with Hermes), not a line in my code. I need the source map from the exact build or OTA update that crashed. If our crash reporter is set up properly, it symbolicates automatically because CI uploaded the composed Hermes source map with the release identifier. If not, I find the map for that build and run `npx metro-symbolicate` on it with the stack trace.
+That is a frame from a release bundle: `p` is the function's name, so short because this bundle was minified (a standard Hermes build keeps the real name), and `1:132161` is a position in the bundle (a bytecode offset with Hermes), not a line in my code. I need the source map from the exact build or OTA update that crashed. If our crash reporter is set up properly, it symbolicates automatically because CI uploaded the composed Hermes source map with the release identifier. If not, I find the map for that build and run `npx metro-symbolicate` on it with the stack trace.
 
 The real fix is process: source maps on for both platforms (Android by default, iOS via `SOURCEMAP_FILE`), uploaded in CI for every store build and every OTA update, keyed by release and distribution, plus dSYMs and R8 mapping files for native frames. A crash you cannot read is a crash you cannot fix.
 
@@ -496,7 +497,7 @@ For each report, say which tool you open first and what you expect to see.
 
 ### Problem 2: Make production stack traces readable
 
-Your crash reporter shows only minified JS stacks for an app that ships store releases every two weeks and OTA updates several times a week. Design the pipeline.
+Your crash reporter shows only unreadable JS stacks for an app that ships store releases every two weeks and OTA updates several times a week. Design the pipeline.
 
 #### Solution
 

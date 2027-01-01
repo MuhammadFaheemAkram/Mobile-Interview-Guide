@@ -151,8 +151,8 @@ Codegen understands a subset of TypeScript. The common mappings:
 | Spec type | Android (Java) | iOS (Objective-C) | Notes |
 | --- | --- | --- | --- |
 | `string` | `String` | `NSString *` | `string \| null` for nullable |
-| `boolean` | `boolean` / `Boolean` | `BOOL` / `NSNumber *` | |
-| `number` | `double` / `Double` | `double` / `NSNumber *` | Boxed type when nullable |
+| `boolean` | `boolean` / `Boolean` | `BOOL` / `NSNumber *` | Boxed type when nullable; on iOS also for synchronous results |
+| `number` | `double` / `Double` | `double` / `NSNumber *` | Same as `boolean` |
 | `CodegenTypes.Int32`, `CodegenTypes.Float`, `CodegenTypes.Double` | `double` for all three | `NSInteger`, `float`, `double` | Android modules always receive a `double` |
 | Object literal type `{ id: string; count: number }` | `ReadableMap` | Generated C++ struct for arguments, `NSDictionary` for results | Preferred over `Object`: typed in TypeScript and on iOS, but still an untyped map on Android |
 | `Object` or `CodegenTypes.UnsafeObject` | `ReadableMap` | `NSDictionary *` | Untyped, an escape hatch |
