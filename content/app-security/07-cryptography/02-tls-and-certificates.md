@@ -178,7 +178,7 @@ Search your code, tests included, for these:
 
 Most arrive for a good reason: a test server with a self-made certificate. The right answer is to add **that** CA to the client for that environment. In an Android app this goes in the `debug-overrides` part of the network security configuration, which release builds ignore.
 
-Dart shows how complete the loss is. Same server, with the wrong name, first without and then with a callback that returns `true`:
+Dart shows how complete the loss is. Same server, with the wrong name, on Android, first without and then with a callback that returns `true`:
 
 ```text
 refused: HandshakeException: ... CERTIFICATE_VERIFY_FAILED: Hostname mismatch

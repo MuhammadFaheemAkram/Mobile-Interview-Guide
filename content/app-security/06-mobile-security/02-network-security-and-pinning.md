@@ -14,7 +14,7 @@ One line in a Flutter app was added for a staging server without a proper certif
 client.badCertificateCallback = (cert, host, port) => true;
 ```
 
-It went to production. The app works, every address starts with `https`, and no test fails. Now put a server with a home-made certificate in front of the same code. The first line is what that server logs, the second is what the app prints without the callback:
+It went to production. The app works, every address starts with `https`, and no test fails. Now put a server with a home-made certificate in front of the same code. The first line is what that server logs, the second is what the app prints on Android without the callback:
 
 ```text
 /login {"email":"ana@example.com","password":"blue-kettle-42"}
@@ -152,7 +152,7 @@ HttpClient apiClient({List<int>? stagingCa}) {
 }
 ```
 
-Against a server signed by that root, the plain client failed with `unable to get local issuer certificate` and the staging client got `200`. On Android the same idea is a few lines of XML, together with a pin set for a team that must pin:
+Against a server signed by that root, the plain client failed with `unable to get local issuer certificate` (on iOS always `application verification failure`) and the staging client got `200`. On Android the same idea is a few lines of XML, together with a pin set for a team that must pin:
 
 ```xml
 <network-security-config>
