@@ -123,7 +123,7 @@ Hermes is the engine, not the host. Its jobs in this picture:
 - It runs those microtasks only when the host asks: React Native's RuntimeScheduler calls the JSI `drainMicrotasks` API at each checkpoint. Hermes does not run a loop of its own.
 - It compiles JavaScript to bytecode ahead of time in release builds, so startup does not parse source. That reduces time to the first task, but it does not change ordering.
 
-Hermes V1, the default since 0.84, supports modern syntax such as classes, block scoping and `async` functions natively. What reaches it depends on Babel: in 0.89 the default React Native preset keeps classes but still lowers `let` and `const` to `var` and `async` functions to generators plus promises, while the SDK 59 Expo preset keeps `async` functions. The observable ordering is meant to be the same, which is one more reason not to write code that depends on exact tick counts.
+Hermes V1, the default since 0.84, supports modern syntax such as classes and `async` functions natively (block scoping is still behind a flag that 0.89 leaves off). What reaches it depends on Babel: in 0.89 the default React Native preset keeps classes but still lowers `let` and `const` to `var` and `async` functions to generators plus promises, while the SDK 59 Expo preset keeps `async` functions. The observable ordering is meant to be the same, which is one more reason not to write code that depends on exact tick counts.
 
 ### Timer and scheduling APIs in React Native 0.89
 

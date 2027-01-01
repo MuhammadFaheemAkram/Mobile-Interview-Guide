@@ -329,7 +329,7 @@ expo-sqlite can notify a listener when a table changes (open the database with `
 - **Coalesce notifications.** Applying 200 events fires many row notifications, and they fire before the transaction commits. Rerun once, a short moment after the last one, not once per row.
 - **Keep object identity for unchanged rows.** Map rows into message objects and reuse the previous object when the row's version (state, seq, edited_at) is unchanged, so memoised bubbles do not re-render. The React Compiler or `memo` relies on that identity.
 
-Drizzle's `useLiveQuery` for expo-sqlite gives you the same idea with a typed query builder.
+Drizzle's `useLiveQuery` for expo-sqlite gives you the same idea with a typed query builder, but without the first detail: it reruns per notification, and can miss the commit.
 
 ### The chat screen: list, keyboard and gestures
 

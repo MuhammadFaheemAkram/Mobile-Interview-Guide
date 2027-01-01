@@ -61,7 +61,7 @@ Arrays can have **holes**. `new Array(3)` has length 3 and no elements, and `map
 
 Strings are immutable sequences of **UTF-16 code units**. `s.length` and `s[i]` work on code units, so an emoji outside the Basic Multilingual Plane has length 2 and `s[0]` is half of it. Iterating with `for...of` or spreading (`[...s]`) walks **code points**, which keeps surrogate pairs together but still splits a family emoji or a flag into several pieces. User-perceived characters (grapheme clusters) need `Intl.Segmenter` where the engine provides it; check support on your Hermes version before relying on it in production.
 
-Because strings are immutable, `s[i] = 'x'` silently does nothing. Convert to an array when you need to mutate (`const chars = [...s]`), then `join('')`. Repeated `+=` in a loop is fine in practice (engines use ropes or builders), but `parts.push(...)` plus `join` reads better and is predictable.
+Because strings are immutable, `s[i] = 'x'` never changes the string: it throws a `TypeError` in strict mode and is silently ignored without it. Convert to an array when you need to mutate (`const chars = [...s]`), then `join('')`. Repeated `+=` in a loop is fine in practice (engines use ropes or builders), but `parts.push(...)` plus `join` reads better and is predictable.
 
 ### Objects, Map and Set
 

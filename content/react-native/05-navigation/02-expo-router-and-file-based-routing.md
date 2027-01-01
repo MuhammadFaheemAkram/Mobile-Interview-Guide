@@ -349,7 +349,7 @@ Data loaders require `web.output` to be `'static'` or `'server'` in the app conf
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> Redirecting from an effect of the root layout on its first render: `useEffect(() => { if (!user) router.replace('/sign-in'); }, [])`. The router is not ready yet, so Expo Router throws ("Attempted to navigate before mounting the Root Layout component"; in SDK 59 "The imperative router is unavailable before the first render has finished"). Use `Stack.Protected`, or a `<Redirect />` inside a mounted layout, instead.
+> Redirecting from an effect of the root layout on its first render: `useEffect(() => { if (!user) router.replace('/sign-in'); }, [])`. The router is not ready yet, so Expo Router throws ("Attempted to navigate before mounting the Root Layout component"; since SDK 58 also "The imperative router is unavailable before the first render has finished"). Use `Stack.Protected`, or a `<Redirect />` inside a mounted layout, instead.
 
 > [!TRAP]
 > Using `useGlobalSearchParams` in every screen "to be safe". It re-renders every mounted screen that calls it on every navigation, including screens deep in the stack, and returns the focused route's params, which may not be this screen's. Use `useLocalSearchParams` by default.
@@ -414,7 +414,7 @@ export default function RootLayout() {
 }
 ```
 
-It navigates from an effect in the root layout. If `loading` is already false on the first render (the session was cached), the effect runs before Expo Router has finished mounting, and `router.replace` throws: "Attempted to navigate before mounting the Root Layout component", or in SDK 59 "The imperative router is unavailable before the first render has finished". If `loading` starts true, the call works, but only after `<Stack />` has mounted the home screen: a signed-out user sees it for a moment, and its effects and requests run.
+It navigates from an effect in the root layout. If `loading` is already false on the first render (the session was cached), the effect runs before Expo Router has finished mounting, and `router.replace` throws: "Attempted to navigate before mounting the Root Layout component", or since SDK 58 "The imperative router is unavailable before the first render has finished". If `loading` starts true, the call works, but only after `<Stack />` has mounted the home screen: a signed-out user sees it for a moment, and its effects and requests run.
 
 Fixes: keep the native splash screen up with `expo-splash-screen` while restoring auth instead of rendering a JS splash, and let `Stack.Protected` guards decide which screens exist. If you need an imperative redirect, render `<Redirect href="/sign-in" />` from a layout that is already mounted. The principle is declarative routing by state, not imperative navigation in effects.
 

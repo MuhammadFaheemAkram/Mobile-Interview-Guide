@@ -39,7 +39,7 @@ Properties of ES modules that matter in interviews:
 - **Hoisted.** All imports are resolved and the imported modules evaluated before any code of the importing module runs, regardless of where the `import` lines appear.
 - **Evaluated once.** A module's top-level code runs the first time it is needed; every importer shares the same instance. A module-level `const cache = new Map()` is effectively a singleton.
 - **Live bindings.** An import is not a copy of the value. It is a read-only view of the exporting module's variable. If the exporter reassigns an exported `let`, importers see the new value. Importers cannot assign to it.
-- **Strict mode** is always on.
+- **Strict mode** is always on by the specification. Expo keeps it; the Babel preset of a bare React Native app leaves it out, except in class bodies.
 
 ### CommonJS: dynamic and by value
 
@@ -139,10 +139,10 @@ When `session.ts` imports `api.ts` and `api.ts` imports `session.ts`, whichever 
 | `1_000_000` | Numeric separators | Purely visual |
 | `arr.at(-1)` | Relative indexing (ES2022) | Negative indexes from the end |
 | `toSorted`, `toReversed`, `toSpliced`, `with` | Change array by copy (ES2023) | Return a new array; originals untouched |
-| `Object.groupBy`, `Map.groupBy` | Grouping (ES2024) | Check engine support before use |
+| `Object.groupBy`, `Map.groupBy` | Grouping (ES2024) | In the Hermes of 0.89; check older releases |
 | `structuredClone(value)` | Deep copy | A global in React Native since 0.89 |
 
-Syntax is transformed by Babel through `@react-native/babel-preset` (or `babel-preset-expo`) when the engine needs it. **Built-in functions and methods are not transformed**: if the Hermes version in your React Native release does not implement `Object.groupBy` or a newer `Set` method, Babel cannot add it, and the call throws `TypeError: ... is not a function` at runtime, often only on the path that uses it. Check the engine for recent built-ins, and polyfill deliberately if needed.
+Syntax is transformed by Babel through `@react-native/babel-preset` (or `babel-preset-expo`) when the engine needs it. **Built-in functions and methods are not transformed**: if the Hermes version in your React Native release does not implement a method such as `Array.fromAsync` (0.89 does not), Babel cannot add it, and the call throws `TypeError: ... is not a function` at runtime, often only on the path that uses it. Check the engine for recent built-ins, and polyfill deliberately if needed.
 
 ### Immutability: why copying style is a correctness issue
 
@@ -308,7 +308,7 @@ export function AnalyticsScreen() {
 > "Imports copy values." ES module imports are live bindings, and Babel's CommonJS conversion preserves that by reading from the module object each time. But destructuring a `require` result, or reading an export into a local at module load, copies the value at that moment.
 
 > [!WARNING]
-> Calling a built-in your engine lacks. Babel transforms syntax, not library methods. A newer method like `Object.groupBy` can work in Jest on Node and in a browser-based test but throw at runtime on device. Run important flows on a real build, and add an explicit polyfill where you rely on recent built-ins.
+> Calling a built-in your engine lacks. Babel transforms syntax, not library methods. A newer method like `Array.fromAsync` can work in Jest on Node and in a browser-based test but throw at runtime on device. Run important flows on a real build, and add an explicit polyfill where you rely on recent built-ins.
 
 > [!TRAP]
 > `arr.sort()` in a reducer or setter. `sort` and `reverse` mutate the array in place and return the same reference. Sorting a state array this way mutates state; and `setItems(items.sort(...))` passes the same reference, so React may bail out. Use `toSorted`, or copy first with `[...items].sort(...)`.
@@ -320,7 +320,7 @@ export function AnalyticsScreen() {
 
 ### Q1. What is the difference between ES modules and CommonJS?
 
-ES modules use `import` and `export`. They are static: imports are top-level declarations, so tools know the whole dependency graph without running code. They are hoisted, so dependencies are evaluated before the importing module's body. Imports are live, read-only bindings to the exporter's variables, and modules are always in strict mode.
+ES modules use `import` and `export`. They are static: imports are top-level declarations, so tools know the whole dependency graph without running code. They are hoisted, so dependencies are evaluated before the importing module's body. Imports are live, read-only bindings to the exporter's variables, and by the specification modules are always in strict mode (a bare React Native app's Babel preset leaves it out).
 
 CommonJS uses `require()` and `module.exports`. `require` is a normal function evaluated at runtime, can appear anywhere, and returns an object; destructuring it copies values at that moment. It is synchronous and dynamic, which makes static analysis and tree shaking very hard.
 
@@ -455,9 +455,9 @@ Defaults are still required by some APIs: `React.lazy` expects a module whose de
 
 ### Q15. How would you detect and fix a missing built-in that crashes only on device?
 
-The symptom is `TypeError: undefined is not a function` on a line like `Object.groupBy(...)`, often reported from production and not seen in Jest, because Jest runs on Node, whose V8 has the method.
+The symptom is `TypeError: undefined is not a function` on a line like `Array.fromAsync(...)`, often reported from production and not seen in Jest, because Jest runs on Node, whose V8 has the method.
 
-First I confirm with a quick check on a device build: `typeof Object.groupBy`. Then I choose: replace the call with an equivalent that the engine has (a `reduce`), add a targeted polyfill for that one method early in the entry file, or upgrade React Native to a release whose Hermes implements it.
+First I confirm with a quick check on a device build: `typeof Array.fromAsync`. Then I choose: replace the call with an equivalent that the engine has (a `for await` loop), add a targeted polyfill for that one method early in the entry file, or upgrade React Native to a release whose Hermes implements it.
 
 To prevent it, I align the TypeScript `lib` setting with what the engine provides, so the type checker rejects methods we do not have, rather than leaving `lib` on the latest ECMAScript. And I run critical flows on real release builds in CI with an end-to-end tool, because only that exercises the real engine.
 
@@ -633,6 +633,6 @@ Details worth saying: the return type is `Partial` because a key with no items i
 - `import()` and `React.lazy` defer evaluation in native release builds; they do not split the download.
 - `??` falls back only for `null`/`undefined`; `||` for every falsy value. Destructuring defaults apply only to `undefined`. `?.` short-circuits the whole rest of the chain.
 - Spread is shallow. React compares by reference, so update state by copying the changed path (structural sharing). Use `toSorted`, `toReversed`, `toSpliced`, `with`; avoid `sort` on state.
-- Babel transforms syntax, not built-ins: check the Hermes version for recent methods such as `Object.groupBy`, align TypeScript's `lib` with the engine, and polyfill deliberately.
+- Babel transforms syntax, not built-ins: check the Hermes version for recent methods such as `Array.fromAsync`, align TypeScript's `lib` with the engine, and polyfill deliberately.
 - Use `import type` and `verbatimModuleSyntax` so type-only imports never become runtime dependencies.
 - `{count && <X />}` can render a bare `0`, which is an error in React Native outside `<Text>`; use a boolean condition.

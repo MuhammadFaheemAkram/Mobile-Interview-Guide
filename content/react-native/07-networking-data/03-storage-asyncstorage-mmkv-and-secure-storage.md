@@ -460,7 +460,7 @@ import { tokenStore } from './tokenStore';
 import { queryClient } from '../api/queryClient';
 import { closeAndDeleteDatabase } from '../db';
 import { deleteUserFiles } from '../files';
-import CookieManager from '@react-native-cookies/cookies';
+import { Networking } from 'react-native';
 
 export async function wipeUserData() {
   await queryClient.cancelQueries();            // a late response must not refill the cache
@@ -472,7 +472,7 @@ export async function wipeUserData() {
     tokenStore.clear(),                         // Keychain or Keystore
     closeAndDeleteDatabase(),                   // SQLite file
     deleteUserFiles(),                          // downloads, cached attachments
-    CookieManager.clearAll(),                   // native cookie store
+    new Promise((resolve) => Networking.clearCookies(resolve)),   // native cookie store
   ]);
   for (const r of results) if (r.status === 'rejected') console.error('Wipe step failed', r.reason);
 }

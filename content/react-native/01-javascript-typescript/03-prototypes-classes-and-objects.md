@@ -116,7 +116,7 @@ All three are shallow.
 
 **`WeakMap`** holds its keys weakly: an entry does not keep its key alive, and when the key object becomes unreachable, the entry disappears. It is the right tool for attaching data to objects you do not own without leaking: caching a computed value per object, tracking which objects have been processed, or storing private data per instance in pre-`#` code.
 
-**`WeakRef`** holds a weak reference to a single object, which you read with `deref()` (returns `undefined` once the object has been collected). **`FinalizationRegistry`** runs a callback some time after an object is collected. Both are non-deterministic and the specification discourages relying on them for program logic. Hermes has historically not shipped `FinalizationRegistry`, so feature-detect both (`typeof FinalizationRegistry !== 'undefined'`) before using them in React Native, and never use them for app logic such as closing resources: use explicit `close()` or `dispose()` methods.
+**`WeakRef`** holds a weak reference to a single object, which you read with `deref()` (returns `undefined` once the object has been collected). **`FinalizationRegistry`** runs a callback some time after an object is collected. Both are non-deterministic and the specification discourages relying on them for program logic. Hermes in React Native 0.89 has both, but older Hermes versions did not ship `FinalizationRegistry`, so feature-detect it (`typeof FinalizationRegistry !== 'undefined'`) in code that supports older releases, and never use them for app logic such as closing resources: use explicit `close()` or `dispose()` methods.
 
 ### Iterators and generators
 
@@ -433,7 +433,7 @@ It is the right tool for associating data with objects whose lifetime you do not
 
 `WeakRef` holds a reference that does not prevent garbage collection; `deref()` returns the object or `undefined` once it has been collected. `FinalizationRegistry` lets you register a callback that runs at some point after an object is collected. Both are deliberately non-deterministic: the specification does not promise when, or even whether, a finaliser runs, and engines differ.
 
-In a React Native app I would almost never use them for application logic. Hermes has historically not shipped `FinalizationRegistry`, so libraries that use it must feature-detect it, and even where it exists, releasing resources like sockets, file handles or native objects must be explicit: a `close()` or `dispose()` method called from effect cleanup. Where they do appear is in libraries bridging JavaScript and native memory, as a safety net behind explicit disposal, and in caches that want to drop entries under memory pressure. Native engineers may recognise the idea from Swift's `weak` references, but the semantics differ: `weak` in Swift is tied to deterministic reference counting, whereas `WeakRef` depends on a tracing collector's schedule.
+In a React Native app I would almost never use them for application logic. Older Hermes versions did not ship `FinalizationRegistry` (React Native 0.89 has it), so libraries that support them must feature-detect it, and even where it exists, releasing resources like sockets, file handles or native objects must be explicit: a `close()` or `dispose()` method called from effect cleanup. Where they do appear is in libraries bridging JavaScript and native memory, as a safety net behind explicit disposal, and in caches that want to drop entries under memory pressure. Native engineers may recognise the idea from Swift's `weak` references, but the semantics differ: `weak` in Swift is tied to deterministic reference counting, whereas `WeakRef` depends on a tracing collector's schedule.
 
 ### Q10. Explain the iterator protocol and generators.
 
@@ -656,5 +656,5 @@ The key points are laziness (a generator runs only when `next()` is called), ear
 - `#private` is real runtime privacy with `#x in obj` brand checks; TypeScript `private` is erased.
 - Getters and methods live on the prototype: spread, `JSON.stringify` and persistence drop them. Keep state plain.
 - Objects order integer keys first; `Map` keeps insertion order for all key types and is better for dynamic keys.
-- `WeakMap` caches per object without leaks; `WeakRef` and `FinalizationRegistry` are non-deterministic, and Hermes has historically lacked `FinalizationRegistry`, so never use them for app logic.
+- `WeakMap` caches per object without leaks; `WeakRef` and `FinalizationRegistry` are non-deterministic, and older Hermes versions lack `FinalizationRegistry`, so never use them for app logic.
 - Iterables power `for...of` and spread; generators are lazy, stateful iterators, and async generators model paginated streams with clean early exit.

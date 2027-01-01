@@ -123,7 +123,7 @@ Every non-arrow function call receives a hidden `this` value. It is determined b
 | 3. Implicit binding | `obj.fn()` | `obj`, the object before the dot at the moment of the call |
 | 4. Default binding | `fn()` | `undefined` in strict mode, `globalThis` in sloppy mode |
 
-ES modules and class bodies are always strict, and Metro-bundled app code comes from modules, so in practice the default binding is `undefined`, and calling a method that uses `this` without a receiver throws `TypeError: Cannot read property 'x' of undefined` (Hermes' wording).
+Class bodies are always strict, and so are ES modules in an Expo app, so there the default binding is `undefined`, and calling a method that uses `this` without a receiver throws `TypeError: Cannot read property 'x' of undefined` (Hermes' wording). The Babel preset of a bare React Native app leaves strict mode out of modules, so outside classes the default binding is the global object there, and the same call fails silently.
 
 Implicit binding is **lost** whenever the function is separated from the object before being called:
 

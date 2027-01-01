@@ -65,7 +65,7 @@ Consequences you should be able to name in an interview:
 | The actual I/O runs on native background threads | The network itself never blocks the JS thread. Waiting is free. |
 | The body arrives in JavaScript as a whole string (or a blob handle) | `response.json()` runs `JSON.parse` on the JS thread. A 4 MB response can cost tens of milliseconds and drop frames on a mid-range Android phone. |
 | `response.body` is not a readable stream in core React Native | You cannot read a response chunk by chunk with `getReader()` from the built-in `fetch`. Streaming (for example server-sent events or token-by-token responses) needs another path, see below. |
-| `fetch` has no timeout option | A request that never answers waits as long as the native stack lets it. On iOS `NSURLSession`'s default of about 60 seconds without data normally ends it; on Android React Native creates its OkHttp client with the connect, read and write timeouts set to 0, which means none. Always set your own. |
+| `fetch` has no timeout option | A request that never answers can wait forever, on both platforms. On iOS React Native sets the request's `timeoutInterval` to 0, which turns off `NSURLSession`'s usual 60 seconds; on Android it creates its OkHttp client with the connect, read and write timeouts set to 0, which means none. Always set your own. |
 | Cookies live in the native cookie store | They are stored and sent automatically, and those with an expiry date survive app restarts. There is no browser origin, so `credentials: 'same-origin'` has no real meaning. Logging out must clear cookies too. |
 | HTTP/2, TLS, proxies, the system trust store | All handled by the native stack. HTTP/2 multiplexing and connection reuse are free. |
 | Cleartext HTTP is blocked by default | iOS App Transport Security and Android's network security config (API 28+) reject `http://` URLs in release builds. Debug builds allow the Metro server. |
@@ -733,7 +733,7 @@ export function RideScreen({ rideId }: { rideId: string }) {
 > "`fetch` in React Native is the native browser implementation." In core it is a JavaScript polyfill over React Native's `XMLHttpRequest`, which calls the native `Networking` module (`NSURLSession` on iOS, OkHttp on Android). That is why there is no streaming `response.body` in core, no timeout option, and why cookies come from the native cookie store. Expo apps get Expo's own native `fetch` as the global since SDK 56, which does stream.
 
 > [!WARNING]
-> No timeout means a request can hang. On Android React Native's default OkHttp client has no read timeout (it is set to 0), so a server that accepts the connection and never answers leaves a spinner forever. Every request goes through a client with a timeout.
+> No timeout means a request can hang. React Native sets the native timeouts to 0 on iOS and Android, which means none, so a server that accepts the connection and never answers leaves a spinner forever. Every request goes through a client with a timeout.
 
 > [!TRAP]
 > Refreshing the token separately for every 401. With refresh token rotation, parallel refreshes invalidate each other and log the user out at random. Use a single in-flight refresh promise that every 401 awaits.
@@ -791,7 +791,7 @@ Cancellation is not only for performance. Without it, a slow response for an old
 
 ### Q4. Your app sometimes shows an infinite spinner on Android but never on iOS. What do you suspect?
 
-A request with no timeout. iOS `NSURLSession` applies a default request timeout (about 60 seconds without data), so a stuck request eventually fails and the error UI shows. The OkHttp client that React Native configures on Android has its timeouts set to 0, which means none, so if the server or a middlebox accepts the connection and never sends a response, the request waits forever and the promise never settles.
+First a request with no timeout: if the server or a middlebox accepts the connection and never sends a response, the request waits forever and the promise never settles. That alone does not explain the difference, though. Many people say that iOS gives up after 60 seconds, but that is only `NSURLSession`'s default: React Native sets the timeout to 0, which means none, on iOS as well as in Android's OkHttp client. So the same request can hang on iOS too, and I look for what differs on Android: the network those phones are on, or a native module whose Android code never settles its promise.
 
 I confirm it in the Network panel of React Native DevTools or with a proxy such as Charles or Proxyman: the request stays pending. The fix is structural: every request goes through the API client, which applies a default timeout with `AbortController` and maps it to a `timeout` error the UI can render with a retry button. For uploads I set a longer timeout per call rather than none.
 
@@ -900,7 +900,7 @@ On the UI side I batch updates: appending to React state for every token can mea
 
 In the native cookie store: `NSHTTPCookieStorage` on iOS and a cookie jar on Android that React Native bridges to the system's WebView cookie manager. The native stack stores `Set-Cookie` responses and attaches cookies to later requests automatically, and they persist across app launches.
 
-Problems: logging out does not clear them unless you do it explicitly (`@react-native-cookies/cookies` or a native call), so a "logged out" user can still be authenticated by a session cookie; cookies set by a WebView and by `fetch` may or may not be shared depending on the platform and WebView configuration, which breaks hybrid login flows; and cookie-based CSRF protections designed for browsers do not map cleanly to an app. For mobile APIs I prefer bearer tokens in the `Authorization` header, which the client controls completely, and I use cookies only when an embedded web flow requires them.
+Problems: logging out does not clear them unless you do it explicitly (`Networking.clearCookies` from `react-native`, or a maintained cookie library; `@react-native-cookies/cookies` is deprecated and no longer builds on Android with Gradle 9), so a "logged out" user can still be authenticated by a session cookie; cookies set by a WebView and by `fetch` may or may not be shared depending on the platform and WebView configuration, which breaks hybrid login flows; and cookie-based CSRF protections designed for browsers do not map cleanly to an app. For mobile APIs I prefer bearer tokens in the `Authorization` header, which the client controls completely, and I use cookies only when an embedded web flow requires them.
 
 ### Q16. How do you detect offline and react to connectivity changes?
 
@@ -1058,7 +1058,7 @@ http.interceptors.response.use(undefined, async (error) => {
 
 - React Native's own `fetch` is a polyfill over `XMLHttpRequest` (Expo replaces it with a native one since SDK 56), which calls the native `Networking` module (`NSURLSession` on iOS, OkHttp on Android). I/O is native and off the JS thread; parsing is not.
 - `fetch` resolves on HTTP errors and rejects only on transport failures and aborts. Always check `ok`, ideally once, in a client.
-- No timeout by default, and none at the native level on Android: apply timeouts with `AbortController`; `AbortSignal.timeout` and `AbortSignal.any` exist in core since 0.87.
+- No timeout by default, and none at the native level on iOS or Android: apply timeouts with `AbortController`; `AbortSignal.timeout` and `AbortSignal.any` exist in core since 0.87.
 - No streaming `response.body` in core's `fetch`: use `expo/fetch`, XHR `onprogress`, an SSE library or a WebSocket.
 - One API client owns base URL, auth, timeouts, retries, validation and error mapping. Model errors as a discriminated union (`network`, `timeout`, `cancelled`, `http`, `decoding`).
 - Token refresh is single-flight; sign out only when the refresh endpoint says the session is invalid.

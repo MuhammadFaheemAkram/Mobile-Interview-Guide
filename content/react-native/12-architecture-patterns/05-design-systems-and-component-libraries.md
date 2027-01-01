@@ -493,7 +493,7 @@ const meta = {
 } satisfies Meta<typeof Button>;
 
 export default meta;
-type Story = StoryObj<typeof meta>;
+type Story = StoryObj<typeof Button>;   // not typeof meta: with this button's union props its args become `never`
 
 export const Primary: Story = {};
 export const Secondary: Story = { args: { variant: 'secondary' } };
