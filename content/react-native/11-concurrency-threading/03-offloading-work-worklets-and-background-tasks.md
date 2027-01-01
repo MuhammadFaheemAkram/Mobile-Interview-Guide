@@ -68,7 +68,7 @@ Chunking turns one 800 ms block into, say, 80 tasks of 10 ms. Total time goes up
 
 React's concurrent features are a form of deferral for **rendering**:
 
-- `startTransition` and `useDeferredValue` mark updates as non-urgent. React renders them in time slices, yielding to the event loop every few milliseconds, and abandons a stale render if newer input arrives.
+- `startTransition` and `useDeferredValue` mark updates as non-urgent. React renders them in small units, yields to the event loop when another task is waiting, and abandons a stale render if newer input arrives.
 - `<Activity mode="hidden">` (React 19.2) keeps a subtree mounted but hidden and renders updates to it at low priority, so a likely next screen can be prepared without blocking the visible one.
 
 What React cannot do is interrupt **your** code: a 300 ms `sort` inside a component body or a `useMemo` is one indivisible piece of work. Transitions help when the cost is spread across many components, not when one function is slow. Details are in the "Concurrent React, Suspense and React 19" topic.

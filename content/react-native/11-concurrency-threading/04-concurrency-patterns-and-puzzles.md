@@ -103,7 +103,7 @@ React renders parent then child (a parent must render to produce its children). 
 
 ### Q6. Why does Strict Mode run my effects twice, and what should I conclude from it?
 
-In development, Strict Mode mounts every component, runs its effects, simulates an unmount by running the cleanups, then runs the effects again. It does this to surface effects that do not clean up properly: a subscription that is added twice, a request that is not cancelled, a timer that leaks. If your app behaves differently with the double invocation, it will also misbehave when React reuses state in real scenarios, such as `<Activity>` hiding and showing a screen or Fast Refresh.
+In development, Strict Mode mounts a component, runs its effects, simulates an unmount by running the cleanups, then runs the effects again (in React Native this starts with what mounts after the app's first render). It does this to surface effects that do not clean up properly: a subscription that is added twice, a request that is not cancelled, a timer that leaks. If your app behaves differently with the double invocation, it will also misbehave when React reuses state in real scenarios, such as `<Activity>` hiding and showing a screen or Fast Refresh.
 
 The conclusion is never "remove Strict Mode"; it is "make the effect symmetric": whatever setup does, cleanup undoes. It only happens in development, so it costs nothing in production.
 
@@ -143,7 +143,7 @@ Then I test the adversarial orders deliberately: response B before A, failure of
 
 Yielding means ending the current task so the event loop can run other tasks (touches, timers, native callbacks) and the rendering step before your work continues. Only scheduling a new task does that: `setTimeout(fn, 0)`, `requestIdleCallback`, a message from native code. (On iOS, timers get their turn only when no other task is waiting, so a chain of `requestIdleCallback` steps lets touches through but no timers.) Awaiting a resolved promise or calling `queueMicrotask` does not yield, because the microtask queue is drained before the event loop moves on, and in bridgeless React Native `setImmediate` is built on microtasks too, so it does not yield either.
 
-React yields on your behalf during concurrent rendering (transitions, deferred values): it renders a few milliseconds of components, checks whether something more urgent is waiting, and continues later. That only works between components. A single slow function never yields unless you split it yourself.
+React yields on your behalf during concurrent rendering (transitions, deferred values): it renders component by component, checks in between whether another task is waiting, lets it run and continues later. That only works between components. A single slow function never yields unless you split it yourself.
 
 ### Q14. Why might a child's render log disappear after enabling the React Compiler?
 

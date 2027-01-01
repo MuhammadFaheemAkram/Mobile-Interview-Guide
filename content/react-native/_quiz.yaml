@@ -1781,7 +1781,7 @@
     why: "The field updates at once. The list renders with the old query first and catches up in the background."
   wrong:
     - text: "Wrap `setQuery` in `startTransition`, so that the update can be interrupted"
-      why: "Then the field's own text waits too: characters lag and, on Android, can end up in the wrong order. A controlled input must update urgently."
+      why: "Then the field's own text waits too: characters lag and, on Android, can get lost. A controlled input must update urgently."
     - text: "Pass `useDeferredValue(query)` to the field and `query` to the list"
       why: "The right hook in the wrong place: the slow list stays urgent, and the field shows old text."
     - text: "Put the list in `Suspense`, so that it can't hold up the field"

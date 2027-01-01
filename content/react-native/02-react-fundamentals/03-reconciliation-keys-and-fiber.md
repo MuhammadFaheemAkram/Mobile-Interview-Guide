@@ -173,7 +173,7 @@ Render processes fibers depth-first:
 - **`beginWork(fiber)`** on the way down: compare with current, bail out if nothing changed in this subtree (`lanes` and `childLanes` empty, props identical), otherwise call the component or process the host props and reconcile its children. Returns the first child to work on next.
 - **`completeWork(fiber)`** on the way up, when a fiber has no more children to process: for host components, create or update the host instance. In React Native this calls into Fabric's `UIManager` to create a new shadow node or clone the existing one with new props or children. It also bubbles `subtreeFlags` up.
 
-In concurrent mode the loop checks `shouldYield()` between fibers. React's scheduler yields roughly every 5 milliseconds so that the JavaScript thread can handle other tasks, such as touch events from the native side, before continuing.
+In concurrent mode the loop checks `shouldYield()` between fibers. On the web React's scheduler yields roughly every 5 milliseconds. React Native's runtime scheduler yields only when another task is waiting, such as a touch event from the native side, handles it and then continues.
 
 ### Commit: synchronous and in phases
 
@@ -184,7 +184,7 @@ Commit is never interrupted, because a half-applied UI would be inconsistent. It
 3. **Layout**: attach refs, run `useLayoutEffect` setups and class `componentDidMount`/`componentDidUpdate`.
 4. **Passive effects**: `useEffect` cleanups and setups, scheduled after the commit (covered in the useEffect topic).
 
-Fabric then takes the new shadow tree, computes layout with Yoga, diffs it against the mounted tree and sends mount instructions to the UI thread. So in React Native there are **two diffs**: React's reconciliation of elements against fibers, which decides what changed in your component tree, and Fabric's diff of shadow trees, which decides which native view operations to perform. The second is covered in the Fabric renderer and Yoga topic.
+Fabric then takes the new shadow tree, computes layout with Yoga, and diffs it against the mounted tree; the UI thread applies the resulting mount instructions. So in React Native there are **two diffs**: React's reconciliation of elements against fibers, which decides what changed in your component tree, and Fabric's diff of shadow trees, which decides which native view operations to perform. The second is covered in the Fabric renderer and Yoga topic.
 
 ```mermaid
 sequenceDiagram
@@ -208,13 +208,13 @@ A **lane** is a bit in a 31-bit mask that represents a priority. Each update get
 | Source of the update | Lane family | Behaviour |
 | --- | --- | --- |
 | Discrete events: press, key press, focus | Sync lane | Rendered synchronously, not interruptible |
-| Continuous events: scroll, drag, pointer move | Input continuous lane | High priority, can batch frequent updates |
-| Updates outside events: timers, network callbacks | Default lane | Normal priority |
+| Continuous events on the web: scroll, drag, pointer move | Input continuous lane | High priority, can batch frequent updates |
+| Updates outside events: timers, network callbacks; in React Native also `onScroll` | Default lane | Normal priority |
 | `startTransition`, `useTransition`, `useDeferredValue` | Transition lanes | Interruptible, can be abandoned when urgent work arrives |
 | Suspense retries | Retry lanes | Re-render after data arrives |
 | `<Activity mode="hidden">` and offscreen work | Offscreen and idle lanes | Lowest priority |
 
-In React Native, the event priority comes from the native event: Fabric tags touch events as discrete or continuous when it dispatches them to JavaScript, so a `Pressable` press gets the sync lane and a scroll handler gets the continuous lane. Transitions and concurrent features are covered in the concurrent React, Suspense and React 19 topic.
+In React Native, the event priority comes from the native event: Fabric tags each event when it dispatches it to JavaScript. A `Pressable` press is discrete and gets the sync lane; in React Native 0.89 `onScroll` and `onTouchMove` get the default lane, and on Android so does `onChangeText`. Transitions and concurrent features are covered in the concurrent React, Suspense and React 19 topic.
 
 Lanes also explain **starvation protection**: a low-priority lane that keeps being interrupted is eventually marked expired and rendered synchronously, so transitions cannot be postponed forever.
 
@@ -466,7 +466,7 @@ This is also why render must be pure and effects must go in the commit phase: co
 
 ### Q9. What are lanes?
 
-Lanes are React's priority model: each pending update is tagged with a lane, a bit in a 31-bit mask. Discrete input like a press gets the sync lane, continuous input like scrolling gets an input continuous lane, normal updates get the default lane, `startTransition` updates get transition lanes, and offscreen work gets the lowest lanes. Fibers record the lanes of their pending updates and the lanes in their subtree.
+Lanes are React's priority model: each pending update is tagged with a lane, a bit in a 31-bit mask. Discrete input like a press gets the sync lane, continuous input like dragging gets an input continuous lane on the web, normal updates, and scroll events in React Native, get the default lane, `startTransition` updates get transition lanes, and offscreen work gets the lowest lanes. Fibers record the lanes of their pending updates and the lanes in their subtree.
 
 When React picks work, it chooses the highest-priority lanes, can render several lanes together, and can interrupt a lower-lane render when a higher-lane update arrives. Bitmasks make these operations (merge, check, remove) cheap. Lanes replaced the earlier expiration-time model because they can express batches of independent priorities, which transitions need. Starved lanes eventually expire and render synchronously, so low-priority work is not postponed forever.
 
@@ -669,7 +669,7 @@ The lasting fix is cursor-based pagination on the server, so pages do not overla
 - Keys are for correctness first: index keys move state to the wrong items when lists insert, delete, sort or filter; random keys remount everything. Use stable ids created with the data.
 - Change a `key` to reset a component deliberately; keep container types stable to preserve state.
 - Fiber is a linked tree of work units (`child`, `sibling`, `return`) with hooks, flags and lanes, double-buffered through `alternate`.
-- Render is interruptible and yields about every 5 ms; commit is synchronous in phases (before mutation, mutation, layout), then passive effects.
-- Lanes are priority bits: discrete input is sync, continuous input is high, transitions are interruptible, offscreen is lowest; starved lanes expire.
+- Render is interruptible and yields between fibers when other work is waiting (on the web about every 5 ms); commit is synchronous in phases (before mutation, mutation, layout), then passive effects.
+- Lanes are priority bits: discrete input is sync, continuous input on the web is high, scroll in React Native is default, transitions are interruptible, offscreen is lowest; starved lanes expire.
 - Bailouts: pending-work flags plus identical props let React skip whole subtrees; `memo` and the React Compiler extend this.
 - React Native has two diffs: React's reconciliation produces a new Fabric shadow tree, and Fabric diffs shadow trees to produce native mount instructions on the UI thread.

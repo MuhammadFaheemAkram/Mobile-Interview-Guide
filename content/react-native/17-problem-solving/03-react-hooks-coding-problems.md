@@ -149,7 +149,7 @@ Because an effect runs after the render, so syncing creates one render where the
 
 ### Q8. What does Strict Mode do to a custom hook, and how do you make the hook resilient?
 
-In development, Strict Mode renders components twice to catch impure render logic, and mounts every component, unmounts it and mounts it again to catch missing cleanups. A hook is resilient when its effect is symmetrical: everything it starts, its cleanup stops, and starting again after a stop works. Concretely, timers are cleared, subscriptions removed, sockets closed and requests aborted, and module-level counters or singletons are not mutated during render. A useful test is to imagine the user navigating away and back instantly: that is exactly what Strict Mode simulates, and production will do it for real with `<Activity>` hiding and showing a subtree in React 19.2.
+In development, Strict Mode renders components twice to catch impure render logic, and mounts a component, unmounts it and mounts it again to catch missing cleanups (in React Native from the first component that mounts after the app's first render). A hook is resilient when its effect is symmetrical: everything it starts, its cleanup stops, and starting again after a stop works. Concretely, timers are cleared, subscriptions removed, sockets closed and requests aborted, and module-level counters or singletons are not mutated during render. A useful test is to imagine the user navigating away and back instantly: that is exactly what Strict Mode simulates, and production will do it for real with `<Activity>` hiding and showing a subtree in React 19.2.
 
 ### Q9. What does this print on the first mount, without Strict Mode?
 

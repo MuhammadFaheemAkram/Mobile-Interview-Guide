@@ -495,7 +495,7 @@ export function TodoList() {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **Creating an atom inside a component body.** `const a = atom(0)` inside a component creates a **new atom config on every render**, so the component reads a brand new atom each time: the value resets, effects that depend on it loop, and the store accumulates garbage. Declare atoms at module scope, or memoise per-instance atoms with `useMemo(() => atom(0), [])` (or a `useState` initialiser) when you genuinely need component-scoped atoms.
+> **Creating an atom inside a component body.** `const a = atom(0)` inside a component creates a **new atom config on every render**, so the component reads a brand new atom each time: the value resets, effects that depend on it run again after every render (an endless loop if they set state), and the store accumulates garbage. Declare atoms at module scope, or memoise per-instance atoms with `useMemo(() => atom(0), [])` (or a `useState` initialiser) when you genuinely need component-scoped atoms.
 
 > [!TRAP]
 > **"Jotai state resets when the screen unmounts."** It does not. The value lives in the store keyed by the atom config; module-level atoms keep their values for the store's lifetime. If you expect Riverpod `autoDispose` behaviour (fresh state when you re-enter a screen), you must reset explicitly (write `RESET` to an `atomWithReset`/`atomWithDefault`, or give the screen its own `<Provider>` store so state dies with the subtree).

@@ -535,7 +535,7 @@ You can also seed a detail query from list data with `placeholderData` so the de
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **Confusing `staleTime` and `gcTime`.** `gcTime` does not stop refetching; it only controls how long unused data stays in memory. If the interviewer says "the app refetches the same list on every screen visit, so I increased `cacheTime`", the answer is: increase `staleTime`. And for persistence, `gcTime` must be at least the persister's `maxAge`, or restored data is garbage collected immediately.
+> **Confusing `staleTime` and `gcTime`.** `gcTime` does not stop refetching; it only controls how long unused data stays in memory. If the interviewer says "the app refetches the same list on every screen visit, so I increased `cacheTime`", the answer is: increase `staleTime`. And for persistence, `gcTime` must be at least the persister's `maxAge`, or restored data that no screen uses is garbage collected after `gcTime` (5 minutes by default).
 
 > [!TRAP]
 > **Forgetting the React Native adapters.** Without wiring `AppState` to `focusManager`, `refetchOnWindowFocus` never fires on a phone, so data stays stale after the user returns from the background. Without NetInfo in `onlineManager`, the library does not know about offline, so queries fail and burn retries instead of pausing.
@@ -646,7 +646,7 @@ With `FlatList`, I flatten `data.pages.flatMap(p => p.items)` in a `useMemo`, ca
 
 Use `PersistQueryClientProvider` from `@tanstack/react-query-persist-client` instead of `QueryClientProvider`, with a persister from `@tanstack/query-async-storage-persister` backed by AsyncStorage or an MMKV wrapper. On start it restores the dehydrated cache (queries wait for restoration rather than fetching), then subscribes to cache changes and writes them, throttled.
 
-Pitfalls: `gcTime` must be at least `maxAge` (default 24 hours), otherwise restored entries are garbage collected straight away. Use `buster` with the app version so a new release does not hydrate old response shapes into new code. Filter with `dehydrateOptions.shouldDehydrateQuery` to persist only successful, non-sensitive queries, because the cache is stored unencrypted. Restored data still goes stale normally, so it is shown instantly and then refreshed, which is the experience you want. The sync storage persister is deprecated; use the async one. For large caches, the experimental per-query persister avoids rewriting one big blob.
+Pitfalls: `gcTime` must be at least `maxAge` (default 24 hours), otherwise restored entries that no screen uses are garbage collected after `gcTime`, by default 5 minutes, and disappear from storage too. Use `buster` with the app version so a new release does not hydrate old response shapes into new code. Filter with `dehydrateOptions.shouldDehydrateQuery` to persist only successful, non-sensitive queries, because the cache is stored unencrypted. Restored data still goes stale normally, so it is shown instantly and then refreshed, which is the experience you want. The sync storage persister is deprecated; use the async one. For large caches, the experimental per-query persister avoids rewriting one big blob.
 
 ### Q12. How do you make a mutation survive the app being killed while offline?
 

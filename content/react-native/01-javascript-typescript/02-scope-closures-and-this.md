@@ -431,7 +431,7 @@ for (var i = 0; i < 3; i++) {
 
 It prints `3`, `3`, `3`. `var` creates one function-scoped `i`. The loop finishes synchronously, leaving `i` at `3`, and only then do the timer callbacks run; all three closures reference the same binding and read `3`.
 
-The fix is `let i`: the specification creates a fresh binding for each iteration and copies the value forward, so each callback captures its own `i` and it prints `0 1 2`. The pre-2015 fix was an immediately invoked function that took `i` as a parameter, which creates a new scope per iteration. Dart's `for` loop behaves like `let` here, so a Dart engineer's intuition is correct for `let` and wrong for `var`.
+The fix is `let i`: the specification creates a fresh binding for each iteration and copies the value forward, so each callback captures its own `i` and it prints `0 1 2` (on an Android device `1` and `2` can swap, because the three timers are due in the same millisecond). The pre-2015 fix was an immediately invoked function that took `i` as a parameter, which creates a new scope per iteration. Dart's `for` loop behaves like `let` here, so a Dart engineer's intuition is correct for `let` and wrong for `var`.
 
 ### Q6. Do closures capture values or variables?
 

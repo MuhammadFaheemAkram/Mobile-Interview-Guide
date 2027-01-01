@@ -14,7 +14,7 @@ Every puzzle below is a question card. The code is visible; the answer is collap
 
 Ground rules for every puzzle unless it says otherwise:
 
-- The JavaScript puzzles run as an ES module, so **strict mode** is on, as it is in every React Native source file after Babel. They use only standard APIs (`setTimeout`, `queueMicrotask`, promises), so Hermes in React Native and Node agree on the output, except in Q20, Q21, Q25 and Q26, where the answer says what an app prints instead. Node-only APIs such as `process.nextTick` and `setImmediate` behave differently in React Native and are deliberately left out.
+- The JavaScript puzzles run as an ES module, so **strict mode** is on, as it is in an Expo app (the Babel preset of a bare React Native app leaves it out). They use only standard APIs (`setTimeout`, `queueMicrotask`, promises), so Hermes in React Native and Node agree on the output, except in Q20, Q21, Q25 and Q26, where the answer says what an app prints instead. Node-only APIs such as `process.nextTick` and `setImmediate` behave differently in React Native and are deliberately left out.
 - The React puzzles assume React 19 in a development build, **without** `<StrictMode>` unless the puzzle shows it. "Effects" means `useEffect` unless it says `useLayoutEffect`.
 - Each output was checked by running the code in Node, and the React puzzles in Jest. Where the order depends on timing, the answer says what is guaranteed and what is not.
 
@@ -1528,7 +1528,7 @@ for (var k = 0; k < 3; k += 1) {
 }
 ```
 
-Use `let`. The other two show you understand *why* it works: each callback needs its own binding or its own copy of the value. In React the equivalent bug is a callback created once that reads state from the first render, and the equivalent fix is a functional update or a ref.
+Use `let`. The other two show you understand *why* it works: each callback needs its own binding or its own copy of the value. (In an app on Android `1` and `2` can swap, because the three timers are due in the same millisecond.) In React the equivalent bug is a callback created once that reads state from the first render, and the equivalent fix is a functional update or a ref.
 
 ### Problem 2: Make the uploads finish before "done"
 
