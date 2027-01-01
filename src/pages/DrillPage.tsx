@@ -434,7 +434,7 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
         <div className="flex-1">
           <ProgressBar value={position} max={queue.length} label="Questions answered" />
         </div>
-        <Link to={`/${platform.id}/drill`} className="text-sm font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100">
+        <Link to={`/${platform.id}/drill`} className="tap text-sm font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100">
           Stop
         </Link>
       </div>
@@ -444,7 +444,7 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
       </p>
 
       <div className="flex-1 pb-6">
-        <h1 ref={title} tabIndex={-1} className="mt-5 text-2xl font-semibold leading-snug tracking-tight text-slate-900 !outline-none !ring-0 dark:text-slate-100 sm:text-3xl sm:leading-snug">
+        <h1 ref={title} tabIndex={-1} className="mt-5 break-words text-2xl font-semibold leading-snug tracking-tight text-slate-900 !outline-none !ring-0 dark:text-slate-100 sm:text-3xl sm:leading-snug">
           <InlineCode text={question.text} />
         </h1>
         {open ? (
@@ -568,7 +568,7 @@ function Timer() {
           )}
         </p>
         {left > 0 && (
-          <button type="button" className="-ml-1 inline-flex min-h-9 items-center gap-1 rounded-lg px-1 text-sm font-semibold text-slate-600 hover:underline dark:text-slate-400" onClick={() => setPaused((value) => !value)}>
+          <button type="button" className="tap -ml-1 inline-flex min-h-9 items-center gap-1 rounded-lg px-1 text-sm font-semibold text-slate-600 hover:underline dark:text-slate-400" onClick={() => setPaused((value) => !value)}>
             <ClockIcon width={15} height={15} /> {paused ? 'Start the timer again' : 'Pause'}
           </button>
         )}
@@ -619,7 +619,7 @@ function Summary({ platform, set, answers, onAgain }: { platform: Platform; set:
               <li key={question.id}>
                 <Link to={`/${question.topic}?view=short`} className="group flex items-start gap-3 px-5 py-4">
                   <span className="min-w-0 flex-1">
-                    <span className="block font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">
+                    <span className="block break-words font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">
                       <InlineCode text={question.text} />
                     </span>
                     <span className="mt-1 block text-sm text-slate-600 dark:text-slate-400">

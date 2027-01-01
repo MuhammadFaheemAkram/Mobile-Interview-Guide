@@ -402,7 +402,7 @@ function StepBar({ view, seconds, notes, onPick }: { view: number; seconds: numb
               onClick={() => onPick(index)}
               aria-current={view === index ? 'step' : undefined}
               aria-label={`Step ${index + 1}: ${step.name}, ${step.minutes} minutes${notes[index].trim() ? ', has notes' : ''}`}
-              className="group block w-full py-1 text-left"
+              className="group block min-h-11 w-full py-1 text-left"
             >
               <span className="block h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
                 <span className="block h-full bg-brand-500" style={{ width: `${filled * 100}%` }} />
